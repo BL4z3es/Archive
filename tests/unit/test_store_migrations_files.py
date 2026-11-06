@@ -16,7 +16,7 @@ def _code(text: str) -> str:
 
 
 def offending(text: str) -> list[str]:
-    if "-- contract-phase:" in text:
+    if re.search(r"-- contract-phase:[ \t]*\S", text):
         return []
     return FORBIDDEN.findall(_code(text))
 
@@ -36,6 +36,7 @@ def test_guard_catches_drop_and_rename_and_allows_contract_phase():
     assert (
         offending("-- contract-phase: stopped using x in T-031\nALTER TABLE t DROP COLUMN x;") == []
     )
+    assert offending("-- contract-phase:\nALTER TABLE t DROP COLUMN x;") == ["DROP"]
 
 
 def test_versions_are_contiguous_and_named():

@@ -79,6 +79,8 @@ CONTENT_COLUMNS = {
     "memories": ["text"],
     "entities": ["canonical_name", "summary"],
     "working_set_items": ["inline_text"],
+    "working_sets": ["goal"],
+    "consolidation_runs": ["report"],
 }
 FOLDED = [
     ("episodes", "content", "content_folded"),

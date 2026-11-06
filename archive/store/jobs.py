@@ -109,9 +109,10 @@ async def claim(conn: AsyncConnection, kinds: Sequence[str], lease_seconds: floa
 
 
 async def complete(conn: AsyncConnection, job_id: UUID, result: dict[str, Any]) -> None:
+    """Mark a running job done. A job no longer running (finished elsewhere) is left alone."""
     await conn.execute(
         "UPDATE jobs SET status = 'done', result = %s, error = NULL, lease_until = NULL, "
-        "updated_at = now() WHERE id = %s",
+        "updated_at = now() WHERE id = %s AND status = 'running'",
         (Jsonb(result), job_id),
     )
 
@@ -122,7 +123,7 @@ async def fail(conn: AsyncConnection, job_id: UUID, error: str, retry: bool) -> 
         """
         UPDATE jobs SET error = %s, lease_until = NULL, updated_at = now(),
                status = CASE WHEN %s AND attempts < %s THEN 'queued' ELSE 'failed' END
-        WHERE id = %s
+        WHERE id = %s AND status = 'running'
         """,
         (error[:2000], retry, MAX_ATTEMPTS, job_id),
     )

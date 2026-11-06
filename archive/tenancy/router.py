@@ -6,8 +6,11 @@
   provisions the same person; the steps are idempotent, so a crash halfway
   (status left at `provisioning`) is finished by the next caller.
 - Pools are per tenant, autocommit, lazily created, LRU-evicted at
-  `settings.pool_cache`. An evicted pool is closed: hold a TenantArchive for one
-  request or one job, then ask `for_person` again.
+  `settings.pool_cache`. An evicted pool is closed (a connection already checked
+  out keeps working; new checkouts raise PoolClosed): hold a TenantArchive for
+  one request or one job, then ask `for_person` again.
+- A `deleted` tenant stays unavailable: the same person_id is not silently
+  re-provisioned after the person was deleted (manager decision, BOARD).
 """
 
 from __future__ import annotations
@@ -145,13 +148,11 @@ class TenantRouter:
         if existing and existing.status == "active":
             return existing
         local = self._local_locks.setdefault(person_id, asyncio.Lock())
-        async with local, self.control.connection() as conn:
+        async with local, self.control.connection() as conn, conn.transaction():
             key = _lock_key(self.db_name_for(person_id))
-            await conn.execute("SELECT pg_advisory_lock(%s, %s)", (ADVISORY_NAMESPACE, key))
-            try:
-                return await self._provision_locked(conn, person_id)
-            finally:
-                await conn.execute("SELECT pg_advisory_unlock(%s, %s)", (ADVISORY_NAMESPACE, key))
+            # transaction-scoped: released on commit, rollback or a dropped connection
+            await conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (ADVISORY_NAMESPACE, key))
+            return await self._provision_locked(conn, person_id)
 
     async def _provision_locked(self, conn: AsyncConnection, person_id: str) -> Tenant:
         cur = conn.cursor(row_factory=class_row(Tenant))
@@ -269,14 +270,15 @@ class TenantRouter:
             )
 
     async def upgrade_all(self, directory: Path | None = None) -> dict[str, list[int]]:
-        """Apply pending tenant migrations to every active tenant, one at a time.
+        """Apply pending tenant migrations to every active or suspended tenant, one at a time.
 
         Every tenant is attempted; if any fails, TenantUpgradeError names them
         (and carries what was applied elsewhere).
         """
         applied: dict[str, list[int]] = {}
         failures: dict[str, str] = {}
-        for tenant in await self.tenants("active"):
+        targets = await self.tenants("active") + await self.tenants("suspended")
+        for tenant in targets:
             try:
                 async with await AsyncConnection.connect(
                     self.settings.dsn(tenant.db_name), autocommit=True

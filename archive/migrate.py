@@ -25,10 +25,11 @@ async def status(router: TenantRouter) -> int:
     print(f"control {router.control_db}: {control} / {migrate.latest_version('control')}")
     pending = 0
     for t in await router.tenants(None):
-        mark = "" if t.schema_version >= latest or t.status != "active" else "  (pending)"
+        behind = t.schema_version < latest and t.status in ("active", "suspended")
+        mark = "  (pending)" if behind else ""
         pending += bool(mark)
         print(f"tenant {t.db_name} [{t.status}]: {t.schema_version} / {latest}{mark}")
-    print(f"{pending} active tenant(s) with pending migrations")
+    print(f"{pending} active or suspended tenant(s) with pending migrations")
     return 0
 
 
