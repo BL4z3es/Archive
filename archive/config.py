@@ -1,7 +1,8 @@
 """Settings from the environment (and `.env`), prefix `ARCHIVE_`.
 
-Defaults point at the dev cluster on loopback, so a worker clone works after
-`cp .env.example .env` or with no `.env` at all. Production overrides every
+Defaults point at the dev cluster on loopback (role and password `archive_dev`,
+not a secret, RULES R18), so a worker clone works after `cp .env.example .env`
+or with no `.env` at all. Production overrides every
 database setting in `/etc/archive/archive.env` (socket host, peer auth).
 """
 
@@ -9,7 +10,6 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from psycopg.conninfo import make_conninfo
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     pg_host: str = "127.0.0.1"  # a hostname, an IP, or a unix-socket directory
     pg_port: int = 5434
     pg_user: str = "archive_dev"
-    pg_password: SecretStr | None = None
+    pg_password: SecretStr | None = SecretStr("archive_dev")  # empty = none (peer auth)
     db_prefix: str = "archive_dev"
     auto_provision: bool = True
     pool_min: int = 0
@@ -67,6 +67,8 @@ class Settings(BaseSettings):
 
     def dsn(self, dbname: str) -> str:
         """libpq conninfo for `dbname`; works for a TCP host and a socket directory."""
+        from psycopg.conninfo import make_conninfo  # lazy: `import archive` needs no libpq
+
         params: dict[str, str | int] = {
             "host": self.pg_host,
             "port": self.pg_port,

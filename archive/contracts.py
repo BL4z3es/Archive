@@ -357,14 +357,20 @@ class GraphBundle(_Out):
 # ------------------------------------------------------------ extraction ---
 
 
-class ExtractedEntity(_In):
+class _Lenient(_In):
+    """Extractor output: an LLM may add keys; they are dropped, not fatal."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class ExtractedEntity(_Lenient):
     name: str = Field(min_length=1)  # original language and spelling
     kind: EntityKind = "thing"
     aliases: list[str] = Field(default_factory=list)
     summary: str = ""
 
 
-class ExtractionResult(_In):
+class ExtractionResult(_Lenient):
     entities: list[ExtractedEntity] = Field(default_factory=list)
     learnings: list[Learning] = Field(default_factory=list)  # facts, procedures, preferences
     model_id: str | None = None

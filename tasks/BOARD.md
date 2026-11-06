@@ -8,11 +8,11 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 
 | Wave | Task | Title | Milestone | Agent | Executor | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| 0 | [T-000](T-000-provision-postgres.md) | Provision native Postgres clusters on the VPS (Unal runs it) | M0 | unal | human | - | todo |
-| 0 | [T-001](T-001-bootstrap-tooling.md) | Bootstrap tooling: easy-deploy init, installer.py, requirements, pytest/ruff, CI without containers | M1 | manager | manager | T-000 | todo |
-| 0 | [T-002](T-002-contracts-module.md) | Encode contracts: contracts.py, errors.py, core.py facade | M1 | architect | manager | T-001 | todo |
-| 1 | [T-003](T-003-prior-art-research.md) | Research prior art in agent memory systems and benchmarks | M1 | researcher | local | - | todo |
-| 1 | [T-004](T-004-schema-migrations.md) | Schema, migration runner, job queue | M1 | db-engineer | worker | T-002 | todo |
+| 0 | [T-000](T-000-provision-postgres.md) | Provision native Postgres clusters on the VPS (Unal runs it) | M0 | unal | human | - | blocked |
+| 0 | [T-001](T-001-bootstrap-tooling.md) | Bootstrap tooling: easy-deploy init, installer.py, requirements, pytest/ruff, CI without containers | M1 | manager | manager | T-000 | review |
+| 0 | [T-002](T-002-contracts-module.md) | Encode contracts: contracts.py, errors.py, core.py facade | M1 | architect | manager | T-001 | review |
+| 1 | [T-003](T-003-prior-art-research.md) | Research prior art in agent memory systems and benchmarks | M1 | researcher | local | - | in_progress |
+| 1 | [T-004](T-004-schema-migrations.md) | Schema, migration runner, job queue | M1 | db-engineer | worker | T-002 | review |
 | 1 | [T-006](T-006-eval-harness.md) | Eval harness, seed dataset, report writer | M1 | eval-engineer | worker | T-002 | todo |
 | 1 | [T-010](T-010-extractor-adapter.md) | Extractor adapter (OpenAI-compatible) and FakeExtractor | M1 | pipeline-engineer | worker | T-002 | todo |
 | 2 | [T-005](T-005-tenancy-router.md) | TenantRouter, provisioning, per-tenant pools, Archive.for_person | M1 | db-engineer | worker | T-004 | todo |
@@ -102,9 +102,16 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 
 | Date | Item | Decision | By |
 |---|---|---|---|
+| 2026-11-06 | Integration branch | The manager session may push only to `claude/determined-volta-36ja4u`, so that branch is the integration branch (the role MANAGER.md gives `integration/archive`). Never merged to `main` by the manager. | manager |
+| 2026-11-06 | T-000 | Worker probe on the VPS: 127.0.0.1:5434 refuses connections, so T-000 has not run. T-000 stays `blocked` on Unal. The manager builds and tests against a private stand-in cluster in its own container (PostgreSQL 16.15, pgvector 0.6.0 from the Ubuntu 24.04 package, UTF8/C.UTF-8, extensions in template1, role archive_dev), and CI runs `deploy/postgres-setup.sh` on the runner. | manager |
+| 2026-11-06 | Executors | Workers cannot run integration tests until T-000 is done, so DB-bound `worker` tasks are executed by the manager (recorded per task as `manager (T-000 blocked)`); only DB-free tasks go to workers. Reviews run as a fresh reviewer sub-agent per wave over every task of the wave. `.claude/agents/` does not exist in the repo, so sub-agents are general-purpose agents given the role in their brief (Proposed below). | manager |
+| 2026-11-06 | T-001 | easy-deploy engine from tag `v1` (= easy-deploy `main`, 61e83e4), not the GitHub default branch (a stale feature branch). `.env.example` and the init.sh-written `.gitignore` are T-001's until T-008. `deploy/postgres-setup.sh` set executable (it was committed 100644, so `sudo deploy/postgres-setup.sh` failed with "command not found"); mode only, no content change. | manager; reviewer round 1 REJECT (findings fixed in round 2) |
+| 2026-11-06 | T-002 | The one-time contract fill-in: internal models, `TenantArchive.job_status`, value constraints and the facade documented in API.md. Reviewer finding: facade targets were missing from task contracts, so the Contract lines of T-005 (`TenantRouter(settings)`, `open`, `close`), T-011 (`job_status`), T-012 (`entity`, `tenant_neighbors`) and T-019 (`tenant_export`) were amended to name them. | manager; reviewer round 1 REJECT (findings fixed in round 2) |
 
 ## Proposed
 Work discovered during tasks. Not started until the manager promotes it to a numbered task.
 
 | Proposed by | Description | Decision |
 |---|---|---|
+| manager | Add `.claude/agents/*.md` (architect, reviewer, researcher, db-engineer, eval-engineer, ...) that MANAGER.md and the task files reference; they are missing from the repo | waits for Unal |
+| reviewer (T-001) | T-022: `create_app` is used with `--factory` (no args), so it must default `settings` to `get_settings()`; set `PY_CHECK`; drop the template's `Before=caddy.service` | folded into T-022 brief |

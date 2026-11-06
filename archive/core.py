@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -113,7 +113,6 @@ class TenantArchive:
     embedder: Embedder | None = None
     extractor: Extractor | None = None
     counter: TokenCounter | None = None
-    extras: dict[str, Any] = field(default_factory=dict, repr=False)
 
     async def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
         return await implementation(method)(self, *args, **kwargs)

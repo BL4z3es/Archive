@@ -32,7 +32,7 @@ The heart of Archive: turn a VerifiedOutcome into provenance, entities, bitempor
 - tests/integration/test_commit_*.py
 
 ## Contract
-`commit.service.commit(tenant, VerifiedOutcome) -> CommitAccepted` (enqueue); `commit.service.status(tenant, job_id) -> CommitStatus`; job handler `commit.jobs.handle_commit(conn, payload) -> CommitResult`. `graph.casefold.fold(s) -> str` is Turkish-aware and reused by recall.
+`commit.service.commit(tenant, VerifiedOutcome) -> CommitAccepted` (enqueue); `commit.service.status(tenant, job_id) -> CommitStatus`; `commit.service.job_status(tenant, job_id) -> JobStatus` (any job kind, for `GET /jobs/{job_id}`); job handler `commit.jobs.handle_commit(conn, payload) -> CommitResult`. `graph.casefold.fold(s) -> str` is Turkish-aware and reused by recall.
 
 ## Requirements
 - `graph.casefold.fold` implements RULES R15 exactly. Every write fills the `*_folded` columns (invariant I9).

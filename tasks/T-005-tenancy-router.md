@@ -28,7 +28,7 @@ Make `await archive.for_person(pid)` return a working, isolated TenantArchive ba
 - tests/unit/test_tenancy_*.py
 
 ## Contract
-`tenancy.TenantRouter`: `db_name_for(person_id) -> str`, `async provision(person_id) -> Tenant`, `async pool(person_id) -> AsyncConnectionPool`, `async drop(person_id)`, `async upgrade_all() -> dict[str, list[int]]`. `Archive.connect` and `Archive.for_person` in core.py already call these lazily (T-002); no core.py edit is needed.
+`tenancy.router.TenantRouter(settings)`: `async open()` (control db pool + control migrations), `async close()`, `db_name_for(person_id) -> str`, `async provision(person_id) -> Tenant`, `async pool(person_id) -> AsyncConnectionPool`, `async drop(person_id)`, `async upgrade_all() -> dict[str, list[int]]`. `Archive.connect` and `Archive.for_person` in core.py already call these lazily (T-002); no core.py edit is needed.
 
 ## Requirements
 - Provide `archive/migrate.py`: `python -m archive.migrate --control --all-tenants [--status]`, the command easy-deploy's `before_restart` hook runs. Exit non-zero on any failure, printing which tenant failed.

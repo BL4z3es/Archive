@@ -13,7 +13,6 @@ a leaked database from its name, with no privileges beyond the dev role.
 
 from __future__ import annotations
 
-import os
 import secrets
 import time
 from collections.abc import Iterator
@@ -35,15 +34,22 @@ def make_test_prefix(now: float | None = None) -> str:
 
 
 def _require_db() -> bool:
-    return os.environ.get("ARCHIVE_REQUIRE_DB", "").strip().lower() in ("1", "true", "yes")
+    return base_settings().require_db  # ARCHIVE_REQUIRE_DB from the environment or .env
 
 
 def base_settings() -> Settings:
     return Settings()
 
 
+AUTH_HINTS = ("password", "authentication", "role ", "permission denied", "does not exist")
+
+
 def _db_error() -> str | None:
-    """None if the dev cluster answers, else the reason (checked once per session)."""
+    """None if the dev cluster answers, else the reason (checked once per session).
+
+    A cluster that answers but refuses us (bad password, missing role) is a
+    misconfiguration, not an absent cluster: that fails instead of skipping.
+    """
     if "error" not in _db_state:
         s = base_settings()
         try:
@@ -52,14 +58,20 @@ def _db_error() -> str | None:
             _db_state["error"] = None
         except psycopg.Error as exc:
             first = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+            if any(h in first.lower() for h in AUTH_HINTS) and "connection refused" not in first:
+                pytest.exit(f"dev cluster {s.pg_host}:{s.pg_port} refused login: {first}", 1)
             _db_state["error"] = f"dev cluster {s.pg_host}:{s.pg_port} unreachable: {first}"
     return _db_state["error"]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    tests_dir = Path(config.rootpath) / "tests"
     for item in items:
-        parts = Path(str(item.fspath)).parts
-        if any(d in parts for d in DB_TEST_DIRS):
+        try:
+            parts = Path(str(item.fspath)).resolve().relative_to(tests_dir.resolve()).parts
+        except ValueError:
+            continue
+        if parts and parts[0] in DB_TEST_DIRS:
             item.add_marker(pytest.mark.integration)
 
 
@@ -92,10 +104,21 @@ def drop_databases(settings: Settings, prefix: str) -> list[str]:
     return dropped
 
 
+def _prefix_taken(settings: Settings, prefix: str) -> bool:
+    with psycopg.connect(settings.dsn("postgres")) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM pg_database WHERE starts_with(datname, %s) LIMIT 1", (prefix,)
+        ).fetchone()
+    return row is not None
+
+
 @pytest.fixture(scope="session")
 def db_prefix() -> Iterator[str]:
     """`archive_t_<8 hex>` for this session; its databases are dropped at teardown."""
     prefix = make_test_prefix()
+    if _db_error() is None:
+        while _prefix_taken(base_settings(), prefix):  # 16 random bits a day: check, never share
+            prefix = make_test_prefix()
     yield prefix
     if _db_error() is None:
         drop_databases(base_settings(), prefix)

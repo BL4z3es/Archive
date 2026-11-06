@@ -13,7 +13,13 @@ def test_settings_defaults_point_at_dev_cluster(monkeypatch):
 def test_dsn_tcp_and_socket():
     tcp = Settings(_env_file=None, pg_host="127.0.0.1", pg_password="pw").dsn("x")
     assert "host=127.0.0.1" in tcp and "dbname=x" in tcp and "password=pw" in tcp
-    sock = Settings(_env_file=None, pg_host="/var/run/postgresql", pg_port=5433, pg_user="archive")
+    sock = Settings(
+        _env_file=None,
+        pg_host="/var/run/postgresql",
+        pg_port=5433,
+        pg_user="archive",
+        pg_password="",
+    )
     dsn = sock.dsn("archive_control")
     assert "host=/var/run/postgresql" in dsn and "port=5433" in dsn and "password" not in dsn
 

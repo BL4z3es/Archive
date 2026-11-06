@@ -159,7 +159,9 @@ class ForgetRequest(BaseModel):
 
 ### Models API.md references but did not spell out (added in T-002)
 
-Encoded in `archive/contracts.py` with the models above; frozen with them (R1). Inputs forbid unknown fields and read naive datetimes as UTC; outputs ignore unknown fields.
+Encoded in `archive/contracts.py` with the models above; frozen with them (R1). Inputs forbid unknown fields and read naive datetimes as UTC; outputs ignore unknown fields; `ExtractedEntity` and `ExtractionResult` ignore unknown fields (LLM output).
+
+Value constraints encoded beyond the sketches above: `Learning.confidence` and `VerifiedOutcome.importance_hint` in 0..1; `VerifiedOutcome.outcome_id`, `WorkingSetOpen.task_id`, `ExtractedEntity.name` non-empty; `RecallQuery.k` 1..100; `RecallQuery.token_budget`, `WorkingSetOpen.token_budget`, `WorkingSetOpen.ttl_seconds`, `RehydrateRequest.token_budget` > 0; `ForgetRequest` needs a non-blank selector (`confirmed` is checked by `forget`, which raises `NotConfirmed`).
 
 | Model | Fields |
 |---|---|
@@ -181,7 +183,7 @@ Encoded in `archive/contracts.py` with the models above; frozen with them (R1). 
 
 ### Facade (`archive/core.py`)
 
-`TenantArchive` has `person_id`, `pool`, `settings`, `embedder`, `extractor`, `counter`. Each method calls `archive.<module>.<function>(tenant, ...)` as listed in `core.IMPLEMENTATIONS`, and raises `NotImplementedError("T-XXX")` while that task has not landed (HTTP: 501). `Archive.connect(settings, *, embedder=None, extractor=None, counter=None)` uses `archive.tenancy.router.TenantRouter(settings)` (`open`, `pool`, `close`), and `archive.embed.load` / `archive.extract.load` / `archive.tokens.CharEstimateCounter` when present.
+`TenantArchive` has `person_id`, `pool`, `settings`, `embedder`, `extractor`, `counter`. Each method calls `archive.<module>.<function>(tenant, ...)` as listed in `core.IMPLEMENTATIONS`, and raises `NotImplementedError("T-XXX")` while that task has not landed (HTTP: 501). `rehydrate(request, counter=None)` uses `counter`, else `tenant.counter`, else the default (T-014). `Archive.connect(settings, *, embedder=None, extractor=None, counter=None)` uses `archive.tenancy.router.TenantRouter(settings)` (`open`, `pool`, `close`), and `archive.embed.load` / `archive.extract.load` / `archive.tokens.CharEstimateCounter` when present.
 
 ### Protocols (pluggable)
 

@@ -28,7 +28,7 @@ Let the user make Archive truly forget, and define the GraphBundle format for fu
 - tests/integration/test_export.py
 
 ## Contract
-`forget.service.forget(tenant, ForgetRequest) -> JobRef`; requires `confirmed=True` else `NotConfirmed`. `graph.export.export_subgraph(conn, entity_ids, depth) -> GraphBundle` (versioned JSON).
+`forget.service.forget(tenant, ForgetRequest) -> JobRef`; requires `confirmed=True` else `NotConfirmed`. `graph.export.export_subgraph(conn, entity_ids, depth) -> GraphBundle` (versioned JSON), and the facade entry point `graph.export.tenant_export(tenant, entity_ids, depth) -> GraphBundle`.
 
 ## Requirements
 - Forget removes memories, facts, embeddings, working-set items, and episode content that reference the selector; episodes are redacted to `[FORGOTTEN]` rather than deleted if other memories cite them (document the rule).

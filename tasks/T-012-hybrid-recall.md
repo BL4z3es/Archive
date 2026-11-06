@@ -29,7 +29,7 @@ Return the right memories, current by default, explainable, within 300 ms p95.
 - evals/reports/*
 
 ## Contract
-`recall.service.recall(tenant, RecallQuery) -> RecallResult`. `graph.traverse.neighbors(conn, entity_id, depth, as_of) -> GraphView`. Ranking parameters in `recall.params.RankParams` (defaults from ARCHITECTURE §5).
+`recall.service.recall(tenant, RecallQuery) -> RecallResult`. `graph.traverse.neighbors(conn, entity_id, depth, as_of) -> GraphView`, plus the facade entry points `graph.traverse.entity(tenant, name_or_id) -> EntityView | None` and `graph.traverse.tenant_neighbors(tenant, entity_id, depth, as_of) -> GraphView`. Ranking parameters in `recall.params.RankParams` (defaults from ARCHITECTURE §5).
 
 ## Requirements
 - Full-text and trigram retrievers query `*_folded` columns with folded query text only (R15).
