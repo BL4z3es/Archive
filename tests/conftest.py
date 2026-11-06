@@ -41,7 +41,7 @@ def base_settings() -> Settings:
     return Settings()
 
 
-AUTH_HINTS = ("password", "authentication", "role ", "permission denied", "does not exist")
+AUTH_HINTS = ("password", "authentication", "role ")
 
 
 def _db_error() -> str | None:
