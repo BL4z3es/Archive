@@ -18,6 +18,7 @@ brain = await archive.for_person("person_123")     # TenantArchive; provisions o
 | `log_episode` | `(EpisodeIn) -> EpisodeRef` | Immediate write |
 | `commit` | `(VerifiedOutcome) -> CommitAccepted` | Enqueues job; idempotent on `outcome_id` |
 | `commit_status` | `(job_id) -> CommitStatus` | Read |
+| `job_status` | `(job_id) -> JobStatus` | Read; any job kind (added in T-002 for `GET /jobs/{job_id}`) |
 | `recall` | `(RecallQuery) -> RecallResult` | Immediate read; if `task_id` set, also adds to that working set |
 | `open_working_set` | `(WorkingSetOpen) -> WorkingSet` | Immediate |
 | `add_to_working_set` | `(task_id, WorkingSetAdd) -> WorkingSet` | Immediate, evicts to budget |
@@ -156,6 +157,32 @@ class ForgetRequest(BaseModel):
     confirmed: bool                     # must be True; Authorization Gate confirmed with the user
 ```
 
+### Models API.md references but did not spell out (added in T-002)
+
+Encoded in `archive/contracts.py` with the models above; frozen with them (R1). Inputs forbid unknown fields and read naive datetimes as UTC; outputs ignore unknown fields.
+
+| Model | Fields |
+|---|---|
+| `EpisodeRef` | `id: UUID`, `recorded_at: datetime` |
+| `JobRef` | `job_id: UUID`, `kind: commit\|consolidate\|reembed\|forget`, `status: queued\|running\|done\|failed = queued`, `duplicate: bool = False` |
+| `JobStatus` | `job_id`, `kind`, `status`, `attempts: int`, `result: dict \| None`, `error: str \| None` |
+| `WorkingSetItem` | `id: UUID`, `memory_id: UUID \| None`, `inline_text: str \| None`, `text: str` (memory text or note), `pinned: bool`, `score: float`, `tokens: int`, `added_at: datetime`, `inherited_from: str \| None` (parent task id, for a parent's pinned item) |
+| `SignalRef` | `id: UUID`, `warnings: list[str]` (e.g. unknown memory ids, ignored) |
+| `ConsolidateRequest` | `window_from: datetime \| None` (default: previous run's `window_to`, else 24 h ago), `window_to: datetime \| None` (default: now) |
+| `ConsolidationReport` | `run_id: UUID`, `started_at`, `finished_at \| None`, `window_from`, `window_to`, `stats: dict`, `report: str` |
+| `FactView` | `id`, `subject_id`, `predicate`, `object_id \| None`, `object_value \| None`, `statement`, `confidence`, `valid_from`, `valid_to \| None`, `recorded_at`, `status`, `conflict_group \| None` |
+| `EntityView` | `id`, `kind`, `canonical_name`, `aliases`, `summary`, `attributes`, `importance`, `merged_into \| None`, `facts: list[FactView]` (current facts with this subject) |
+| `GraphView` | `root_id`, `depth`, `as_of \| None`, `entities: list[EntityView]` (facts empty), `facts: list[FactView]` (the edges) |
+| `ProvenanceSummary` | `id`, `source_kind`, `verified_by`, `outcome_id`, `task_id`, `agent_id`, `extractor_model`, `episode_count: int`, `created_at` |
+| `GraphBundle` | `format = "archive.graphbundle"`, `version: int = 1`, `exported_at`, `root_entity_ids`, `depth`, `entities`, `facts`, `provenance: list[ProvenanceSummary]` (never episode text) |
+| `ExtractedEntity` | `name` (original language and spelling), `kind: person\|org\|place\|project\|thing\|concept\|event\|self = thing`, `aliases`, `summary` |
+| `ExtractionResult` | `entities: list[ExtractedEntity]`, `learnings: list[Learning]` (facts, procedures, preferences, events), `model_id: str \| None` |
+| `OutboxEvent` | `id: int`, `type: str`, `payload: dict` (ids and counts only, I8), `created_at` |
+
+### Facade (`archive/core.py`)
+
+`TenantArchive` has `person_id`, `pool`, `settings`, `embedder`, `extractor`, `counter`. Each method calls `archive.<module>.<function>(tenant, ...)` as listed in `core.IMPLEMENTATIONS`, and raises `NotImplementedError("T-XXX")` while that task has not landed (HTTP: 501). `Archive.connect(settings, *, embedder=None, extractor=None, counter=None)` uses `archive.tenancy.router.TenantRouter(settings)` (`open`, `pool`, `close`), and `archive.embed.load` / `archive.extract.load` / `archive.tokens.CharEstimateCounter` when present.
+
 ### Protocols (pluggable)
 
 ```python
@@ -196,7 +223,7 @@ class EventSink(Protocol):              # outbox dispatcher target
 | `GET` | `/v1/health` | → `{status, db, embedder_id, commit}`. **No auth** (easy-deploy and Remote Manager probe it on loopback); returns no memory content and no person ids |
 | `POST` | `/v1/persons/{pid}/episodes` | `EpisodeIn` → `201 EpisodeRef` |
 | `POST` | `/v1/persons/{pid}/outcomes` | `VerifiedOutcome` → `202 CommitAccepted` |
-| `GET` | `/v1/persons/{pid}/jobs/{job_id}` | → `CommitStatus` / job status |
+| `GET` | `/v1/persons/{pid}/jobs/{job_id}` | → `CommitStatus` for a commit job, `JobStatus` for any other kind |
 | `POST` | `/v1/persons/{pid}/recall` | `RecallQuery` → `RecallResult` |
 | `POST` | `/v1/persons/{pid}/working-sets` | `WorkingSetOpen` → `201 WorkingSet` |
 | `GET` | `/v1/persons/{pid}/working-sets/{task_id}` | → `WorkingSet` |
