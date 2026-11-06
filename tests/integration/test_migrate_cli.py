@@ -30,7 +30,9 @@ async def test_cli_migrates_control_and_tenants(test_settings):
     assert out.returncode == 0, out.stderr
     assert "1 tenant(s) up to date" in out.stdout
     status = run(test_settings, "--status")
-    assert status.returncode == 0 and "0 active tenant(s) with pending" in status.stdout
+    assert (
+        status.returncode == 0 and "0 active or suspended tenant(s) with pending" in status.stdout
+    )
 
 
 def test_cli_fails_loudly_when_db_unreachable(test_settings):

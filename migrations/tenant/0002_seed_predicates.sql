@@ -3,10 +3,11 @@
 -- The extractor may add predicates later; new ones default to non-functional
 -- until consolidation decides.
 --
---   functional:     lives_in, works_at, job_title, born_on, born_in, birthday,
+--   functional:     lives_in, works_at, job_title, born_on, born_in,
 --                   nationality, native_language, spouse_of, primary_email,
 --                   primary_phone, current_project, timezone, preferred_name,
---                   uses_laptop, uses_os, status_of, deadline_of, located_in, age
+--                   uses_laptop, uses_os, status_of, deadline_of, located_in
+--                   (no `age`: it goes stale; derive it from born_on)
 --   multi-valued:   leads, likes, dislikes, prefers, knows, friend_of, family_of,
 --                   member_of, works_on, speaks, owns, uses, visited,
 --                   interested_in, skilled_in, studies, part_of, related_to,
@@ -18,7 +19,6 @@ INSERT INTO predicates (name, functional, description) VALUES
   ('job_title',       true,  'current role or title'),
   ('born_on',         true,  'date of birth'),
   ('born_in',         true,  'place of birth'),
-  ('birthday',        true,  'birthday (day and month)'),
   ('nationality',     true,  'nationality'),
   ('native_language', true,  'first language'),
   ('spouse_of',       true,  'current spouse or partner'),
@@ -33,7 +33,6 @@ INSERT INTO predicates (name, functional, description) VALUES
   ('deadline_of',     true,  'current deadline of a project or event'),
   ('located_in',      true,  'where a place, org or thing is'),
   ('leads',           false, 'groups or projects the subject leads'),
-  ('age',             true,  'age in years'),
   ('likes',           false, 'things the subject likes'),
   ('dislikes',        false, 'things the subject dislikes'),
   ('prefers',         false, 'preferences, one fact per preference'),

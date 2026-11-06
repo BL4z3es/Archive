@@ -97,9 +97,10 @@ async def test_lru_eviction_closes_pools(test_settings):
     await r.open()
     try:
         p1 = await r.pool("lru-1")
-        await r.pool("lru-2")
+        p2 = await r.pool("lru-2")
         await r.pool("lru-1")  # touch: lru-2 is now oldest
         await r.pool("lru-3")
+        assert p2.closed  # evicted pools are closed
         assert r.cached_pools() == [r.db_name_for("lru-1"), r.db_name_for("lru-3")]
         assert not p1.closed
         p4 = await r.pool("lru-2")  # re-created after eviction
