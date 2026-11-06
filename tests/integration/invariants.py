@@ -82,6 +82,7 @@ CONTENT_COLUMNS = {
     "working_sets": ["goal"],
     "consolidation_runs": ["report"],
 }
+KEYS = {"working_sets": "task_id"}  # tables whose key is not `id`
 FOLDED = [
     ("episodes", "content", "content_folded"),
     ("memories", "text", "text_folded"),
@@ -120,9 +121,10 @@ async def _i7(conn: AsyncConnection) -> list[str]:
         return []
     bad: list[str] = []
     for table, columns in CONTENT_COLUMNS.items():
+        key = KEYS.get(table, "id")
         for col in columns:
-            q = sql.SQL("SELECT id::text, {} FROM {} WHERE {} IS NOT NULL").format(
-                sql.Identifier(col), sql.Identifier(table), sql.Identifier(col)
+            q = sql.SQL("SELECT {}::text, {} FROM {} WHERE {} IS NOT NULL").format(
+                sql.Identifier(key), sql.Identifier(col), sql.Identifier(table), sql.Identifier(col)
             )
             cur = await conn.execute(q)
             async for rid, text in cur:
