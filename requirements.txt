@@ -1,0 +1,12 @@
+# Runtime dependencies (ADR-0001 allowlist). Lower bounds, not pins.
+# psycopg-binary has no win-arm64 wheel (UNVERIFIED until Unal runs T-001's check):
+# on Windows ARM64 the pure-Python psycopg uses a system libpq instead.
+psycopg[pool]>=3.2
+psycopg[binary]>=3.2; platform_machine != "ARM64"
+pgvector>=0.3
+pydantic>=2.7
+pydantic-settings>=2.3
+python-dotenv>=1.0
+httpx>=0.27
+fastapi>=0.111
+uvicorn>=0.30

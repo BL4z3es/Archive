@@ -1,0 +1,4 @@
+# Dev tools (ADR-0001 allowlist). Lower bounds, not pins.
+pytest>=8.2
+pytest-asyncio>=0.24
+ruff>=0.6

@@ -1,0 +1,51 @@
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The gate. Native Postgres on the runner, made by the same script the VPS
+  # uses, so a broken deploy/postgres-setup.sh fails here, not on the server.
+  # No service containers and no containers anywhere (RULES R19).
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Postgres (archive + archivedev clusters)
+        run: sudo DEV_TAILNET=false deploy/postgres-setup.sh
+
+      # The environment the server builds, built the same way.
+      - name: installer.py
+        run: python3 installer.py --non-interactive --check none
+
+      - name: Dev requirements
+        run: env/bin/pip install -r requirements-dev.txt
+
+      - name: Ruff
+        run: env/bin/python -m ruff check . && env/bin/python -m ruff format --check .
+
+      - name: Pytest
+        env:
+          ARCHIVE_PG_HOST: 127.0.0.1
+          ARCHIVE_PG_PORT: '5434'
+          ARCHIVE_PG_USER: archive_dev
+          ARCHIVE_PG_PASSWORD: archive_dev
+          ARCHIVE_REQUIRE_DB: '1'
+        run: env/bin/python -m pytest -q
+
+  # enabled by T-022
+  # deploy:
+  #   needs: check
+  #   if: github.ref == 'refs/heads/main'
+  #   uses: BL4z3es/easy-deploy/.github/workflows/deploy.yml@v1
+  #   secrets: inherit

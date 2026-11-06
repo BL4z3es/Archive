@@ -1,0 +1,24 @@
+# Tool configuration only (ADR-0001). Dependencies live in requirements*.txt,
+# installed into env/ by installer.py.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# installer.py is managed by easy-deploy; *.md holds contract sketches, not code.
+extend-exclude = ["installer.py", "env", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+# Package placeholders predate T-001; each owning task rewrites its own.
+"archive/*/__init__.py" = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "integration: needs the dev cluster (archivedev); skipped when unreachable unless ARCHIVE_REQUIRE_DB=1",
+]
