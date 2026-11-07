@@ -33,7 +33,7 @@ CONTEXT.md (non-goals table) left the choice open: "Disk-level in M1, field-leve
 
 ### Measured cost of field-level encryption (pgcrypto)
 
-Stand-in cluster (PostgreSQL 16.15, 4 vCPU Xeon 2.30 GHz), 20,000 rows of about 131 characters, symmetric `pgp_sym_encrypt`:
+Stand-in cluster (PostgreSQL 16.15, 4 vCPU Xeon 2.30 GHz), 20,000 rows of about 131 characters, symmetric `pgp_sym_encrypt`. These are session observations from the T-021 security pass (probe kept outside the repo, throwaway database, dropped). The second reviewer reproduced the scale independently on another throwaway database: encrypt 20k rows 5.43 s, decrypt-and-scan 5,301 ms, plaintext indexed 1.4 ms, and the generated tsvector over `pgp_sym_decrypt` accepted with the key literal in the catalog:
 
 | Operation | Result |
 |---|---|
