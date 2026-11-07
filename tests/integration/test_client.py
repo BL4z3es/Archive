@@ -22,17 +22,21 @@ from archive import Archive
 from archive.api.app import create_app
 from archive.client import ArchiveClient, JobNotFound, Unauthorized
 from archive.commit.jobs import drain
+from archive.consolidate.jobs import handle
 from archive.contracts import (
+    CommitStatus,
     ConsolidateRequest,
     EpisodeIn,
     FeedbackSignalIn,
     ForgetRequest,
+    JobStatus,
     Learning,
     RecallQuery,
     VerifiedOutcome,
     WorkingSetAdd,
     WorkingSetOpen,
 )
+from archive.embed import FakeEmbedder
 from archive.errors import BudgetExceeded, WorkingSetNotFound
 
 TOKEN = "client-test-token"
@@ -45,6 +49,13 @@ def outcome(oid: str, city: str) -> VerifiedOutcome:
         learnings=[Learning(statement=f"Deniz lives in {city}.", subject="Deniz",
                             predicate="lives_in", object=city)],
     )  # fmt: skip
+
+
+@pytest.fixture
+async def archive(test_settings) -> AsyncIterator[Archive]:
+    a = await Archive.connect(test_settings, embedder=FakeEmbedder(32))
+    yield a
+    await a.close()
 
 
 @pytest.fixture
@@ -76,8 +87,8 @@ async def test_episode_commit_status_recall(brain):
     await drain(tenant)
     status = await s.commit_status(acc.job_id)
     assert status.status == "done" and len(status.result.created_memory_ids) == 2
-    job = await s.job_status(acc.job_id)
-    assert job.kind == "commit" and job.status == "done"
+    job = await s.job_status(acc.job_id)  # a commit job answers CommitStatus (API.md)
+    assert isinstance(job, CommitStatus) and job.status == "done"
     await s.commit(outcome("o2", "İzmir"))
     await drain(tenant)
     r = await s.recall(RecallQuery(text="where does Deniz live", k=5))
@@ -117,11 +128,17 @@ async def test_entity_none_and_neighbors(brain):
     assert graph.root_id == view.id and view.id in {e.id for e in graph.entities}
 
 
-async def test_latest_consolidation_none_then_501_consolidate(brain):
-    s, _ = brain
+async def test_consolidate_then_latest_report(brain):
+    s, tenant = brain
     assert await s.latest_consolidation() is None  # 404 not_found -> None
-    with pytest.raises(NotImplementedError, match="T-018"):
-        await s.consolidate(ConsolidateRequest())
+    ref = await s.consolidate(ConsolidateRequest())
+    assert ref.kind == "consolidate" and ref.duplicate is False
+    job = await s.job_status(ref.job_id)
+    assert isinstance(job, JobStatus) and job.kind == "consolidate" and job.status == "queued"
+    async with tenant.pool.connection() as conn:
+        await handle(conn, {}, tenant=tenant)
+    report = await s.latest_consolidation()
+    assert report is not None and report.finished_at is not None
 
 
 async def test_forget_501(brain):

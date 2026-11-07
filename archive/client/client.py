@@ -164,8 +164,15 @@ class RemoteTenant:
     async def commit_status(self, job_id: UUID) -> CommitStatus:
         return await self._get(f"/jobs/{_seg(job_id)}", CommitStatus)
 
-    async def job_status(self, job_id: UUID) -> JobStatus:
-        return await self._get(f"/jobs/{_seg(job_id)}", JobStatus)
+    async def job_status(self, job_id: UUID) -> JobStatus | CommitStatus:
+        """API.md: `GET /jobs/{id}` answers `CommitStatus` for a commit job, else `JobStatus`.
+
+        Over HTTP a commit job therefore comes back as `CommitStatus` (it has no
+        `kind` or `attempts`); every other kind as `JobStatus`, as in the library.
+        """
+        data = await self._request("GET", f"/jobs/{_seg(job_id)}", retry=True)
+        model = JobStatus if "kind" in data else CommitStatus
+        return model.model_validate(data)
 
     async def recall(self, query: RecallQuery) -> RecallResult:
         return await self._post("/recall", query, RecallResult)
