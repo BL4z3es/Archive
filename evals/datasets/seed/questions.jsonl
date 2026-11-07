@@ -1,0 +1,105 @@
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["laptop"]}, "id": "sh1", "lang": "en", "query": {"k": 10, "text": "Which laptop does Deniz use?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["os"]}, "id": "sh2", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi işletim sistemini kullanıyor?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["speaks_de"]}, "id": "sh3", "lang": "en", "query": {"k": 10, "text": "Which foreign language does Deniz speak?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["tea"]}, "id": "sh4", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi çayı sever?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["chess"]}, "id": "sh5", "lang": "en", "query": {"k": 10, "text": "What does Deniz like doing on weekends?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["cat"]}, "id": "sh6", "lang": "tr", "query": {"k": 10, "text": "Deniz'in kedisinin adı ne?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["bike"]}, "id": "sh7", "lang": "en", "query": {"k": 10, "text": "What kind of bike does Deniz own?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["skill_ros"]}, "id": "sh8", "lang": "en", "query": {"k": 10, "text": "Which robotics software is Deniz skilled in?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["studies"]}, "id": "sh9", "lang": "en", "query": {"k": 10, "text": "Where does Deniz study mechatronics?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["friend_mert"]}, "id": "sh10", "lang": "tr", "query": {"k": 10, "text": "Deniz'in lise arkadaşı kim?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["coffee_pref"]}, "id": "sh11", "lang": "en", "query": {"k": 10, "text": "How does Deniz take coffee?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["bday"]}, "id": "sh12", "lang": "en", "query": {"k": 10, "text": "When was Deniz Aydın born?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["allergy"]}, "id": "sh13", "lang": "tr", "query": {"k": 10, "text": "Deniz'in alerjisi var mı?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["editor"]}, "id": "sh14", "lang": "en", "query": {"k": 10, "text": "Which code editor does Deniz use?"}}
+{"category": "single_hop", "gold": {"must_exclude": [], "must_include": ["music"]}, "id": "sh15", "lang": "tr", "query": {"k": 10, "text": "Deniz en çok kimi dinler?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh1"]}, "id": "mh1", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in TEKNOFEST?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh2"]}, "id": "mh2", "lang": "tr", "query": {"k": 10, "text": "Spaceport Cup yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh3"]}, "id": "mh3", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Ankara Açık Turnuvası?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh4"]}, "id": "mh4", "lang": "tr", "query": {"k": 10, "text": "Bodrum Kupası yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh5"]}, "id": "mh5", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in ICPC Bölge Finali?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh6"]}, "id": "mh6", "lang": "tr", "query": {"k": 10, "text": "İzmir Maratonu yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh7"]}, "id": "mh7", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Ankara Koro Festivali?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh8"]}, "id": "mh8", "lang": "tr", "query": {"k": 10, "text": "Ulusal Münazara Ligi yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh9"]}, "id": "mh9", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Solar Car Challenge?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh10"]}, "id": "mh10", "lang": "tr", "query": {"k": 10, "text": "SUAS Yarışması yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh11"]}, "id": "mh11", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Kısa Film Şenliği?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh12"]}, "id": "mh12", "lang": "tr", "query": {"k": 10, "text": "Boulder Kupası yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh13"]}, "id": "mh13", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Tasarım Haftası?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh14"]}, "id": "mh14", "lang": "tr", "query": {"k": 10, "text": "Gök Gözlem Şenliği yarışmasına katılan takımı kim yönetiyor?"}}
+{"category": "multi_hop", "gold": {"must_exclude": [], "must_include": ["mh15"]}, "id": "mh15", "lang": "en", "query": {"k": 10, "text": "Who co-leads the team that competes in Ars Electronica?"}}
+{"category": "temporal", "gold": {"must_exclude": ["home_new"], "must_include": ["home_old"]}, "id": "tm1", "lang": "en", "query": {"as_of": "2026-12-09T21:00:00+00:00", "k": 10, "text": "Where does Deniz live now?"}}
+{"category": "temporal", "gold": {"must_exclude": ["job_new"], "must_include": ["job_old"]}, "id": "tm2", "lang": "tr", "query": {"as_of": "2026-12-10T21:00:00+00:00", "k": 10, "text": "Deniz şu an nerede çalışıyor?"}}
+{"category": "temporal", "gold": {"must_exclude": ["title_new"], "must_include": ["title_old"]}, "id": "tm3", "lang": "en", "query": {"as_of": "2026-12-11T21:00:00+00:00", "k": 10, "text": "What is Deniz's job title?"}}
+{"category": "temporal", "gold": {"must_exclude": ["project_new"], "must_include": ["project_old"]}, "id": "tm4", "lang": "tr", "query": {"as_of": "2026-12-12T21:00:00+00:00", "k": 10, "text": "Deniz şu an hangi projede?"}}
+{"category": "temporal", "gold": {"must_exclude": ["ece_home_new"], "must_include": ["ece_home_old"]}, "id": "tm5", "lang": "en", "query": {"as_of": "2026-12-13T21:00:00+00:00", "k": 10, "text": "Where does Ece Yıldız live?"}}
+{"category": "temporal", "gold": {"must_exclude": ["can_job_new"], "must_include": ["can_job_old"]}, "id": "tm6", "lang": "tr", "query": {"as_of": "2026-12-14T21:00:00+00:00", "k": 10, "text": "Can Demir nerede çalışıyor?"}}
+{"category": "temporal", "gold": {"must_exclude": ["selin_home_new"], "must_include": ["selin_home_old"]}, "id": "tm7", "lang": "tr", "query": {"as_of": "2026-12-15T21:00:00+00:00", "k": 10, "text": "Selin Arslan nerede yaşıyor?"}}
+{"category": "temporal", "gold": {"must_exclude": ["burak_job_new"], "must_include": ["burak_job_old"]}, "id": "tm8", "lang": "en", "query": {"as_of": "2026-12-16T21:00:00+00:00", "k": 10, "text": "Where does Burak Şahin work?"}}
+{"category": "temporal", "gold": {"must_exclude": ["zeynep_title_new"], "must_include": ["zeynep_title_old"]}, "id": "tm9", "lang": "en", "query": {"as_of": "2026-12-17T21:00:00+00:00", "k": 10, "text": "What is Zeynep Koç's role?"}}
+{"category": "temporal", "gold": {"must_exclude": ["emre_home_new"], "must_include": ["emre_home_old"]}, "id": "tm10", "lang": "en", "query": {"as_of": "2026-12-18T21:00:00+00:00", "k": 10, "text": "Where does Emre Çelik live?"}}
+{"category": "temporal", "gold": {"must_exclude": ["ayse_job_new"], "must_include": ["ayse_job_old"]}, "id": "tm11", "lang": "tr", "query": {"as_of": "2026-12-19T21:00:00+00:00", "k": 10, "text": "Ayşe Polat nerede çalışıyor?"}}
+{"category": "temporal", "gold": {"must_exclude": ["kerem_home_new"], "must_include": ["kerem_home_old"]}, "id": "tm12", "lang": "en", "query": {"as_of": "2026-12-20T21:00:00+00:00", "k": 10, "text": "Where does Kerem Öztürk live?"}}
+{"category": "temporal", "gold": {"must_exclude": ["elif_project_new"], "must_include": ["elif_project_old"]}, "id": "tm13", "lang": "tr", "query": {"as_of": "2026-12-21T21:00:00+00:00", "k": 10, "text": "Elif Aksoy hangi projede çalışıyor?"}}
+{"category": "temporal", "gold": {"must_exclude": ["ozan_home_new"], "must_include": ["ozan_home_old"]}, "id": "tm14", "lang": "en", "query": {"as_of": "2026-12-22T21:00:00+00:00", "k": 10, "text": "Where does Ozan Kurt live?"}}
+{"category": "temporal", "gold": {"must_exclude": ["laptop_ozan_new"], "must_include": ["laptop_ozan_old"]}, "id": "tm15", "lang": "en", "query": {"as_of": "2026-12-23T21:00:00+00:00", "k": 10, "text": "Which laptop does Ozan Kurt use?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["home_old"], "must_include": ["home_new"]}, "id": "ku1", "lang": "en", "query": {"k": 10, "text": "Where does Deniz live now?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["job_old"], "must_include": ["job_new"]}, "id": "ku2", "lang": "tr", "query": {"k": 10, "text": "Deniz şu an nerede çalışıyor?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["title_old"], "must_include": ["title_new"]}, "id": "ku3", "lang": "en", "query": {"k": 10, "text": "What is Deniz's job title?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["project_old"], "must_include": ["project_new"]}, "id": "ku4", "lang": "tr", "query": {"k": 10, "text": "Deniz şu an hangi projede?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["ece_home_old"], "must_include": ["ece_home_new"]}, "id": "ku5", "lang": "en", "query": {"k": 10, "text": "Where does Ece Yıldız live?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["can_job_old"], "must_include": ["can_job_new"]}, "id": "ku6", "lang": "tr", "query": {"k": 10, "text": "Can Demir nerede çalışıyor?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["selin_home_old"], "must_include": ["selin_home_new"]}, "id": "ku7", "lang": "tr", "query": {"k": 10, "text": "Selin Arslan nerede yaşıyor?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["burak_job_old"], "must_include": ["burak_job_new"]}, "id": "ku8", "lang": "en", "query": {"k": 10, "text": "Where does Burak Şahin work?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["zeynep_title_old"], "must_include": ["zeynep_title_new"]}, "id": "ku9", "lang": "en", "query": {"k": 10, "text": "What is Zeynep Koç's role?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["emre_home_old"], "must_include": ["emre_home_new"]}, "id": "ku10", "lang": "en", "query": {"k": 10, "text": "Where does Emre Çelik live?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["ayse_job_old"], "must_include": ["ayse_job_new"]}, "id": "ku11", "lang": "tr", "query": {"k": 10, "text": "Ayşe Polat nerede çalışıyor?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["kerem_home_old"], "must_include": ["kerem_home_new"]}, "id": "ku12", "lang": "en", "query": {"k": 10, "text": "Where does Kerem Öztürk live?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["elif_project_old"], "must_include": ["elif_project_new"]}, "id": "ku13", "lang": "tr", "query": {"k": 10, "text": "Elif Aksoy hangi projede çalışıyor?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["ozan_home_old"], "must_include": ["ozan_home_new"]}, "id": "ku14", "lang": "en", "query": {"k": 10, "text": "Where does Ozan Kurt live?"}}
+{"category": "knowledge_update", "gold": {"must_exclude": ["laptop_ozan_old"], "must_include": ["laptop_ozan_new"]}, "id": "ku15", "lang": "en", "query": {"k": 10, "text": "Which laptop does Ozan Kurt use?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab1", "lang": "en", "query": {"k": 10, "text": "What is Deniz's blood type?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab2", "lang": "tr", "query": {"k": 10, "text": "Deniz'in ehliyet sınıfı ne?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab3", "lang": "en", "query": {"k": 10, "text": "Which football team does Deniz support?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab4", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi bankayla çalışıyor?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab5", "lang": "en", "query": {"k": 10, "text": "What is the name of Deniz's dentist?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab6", "lang": "tr", "query": {"k": 10, "text": "Deniz'in en sevdiği film hangisi?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab7", "lang": "en", "query": {"k": 10, "text": "Does Deniz own a car?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab8", "lang": "tr", "query": {"k": 10, "text": "Deniz kaç yaşında evlendi?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab9", "lang": "en", "query": {"k": 10, "text": "What is Deniz's shoe size?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab10", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi gazeteyi okur?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab11", "lang": "en", "query": {"k": 10, "text": "Which airline does Deniz prefer?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab12", "lang": "tr", "query": {"k": 10, "text": "Deniz'in kan şekeri değeri ne?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab13", "lang": "en", "query": {"k": 10, "text": "What is Deniz's favourite pizza topping?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab14", "lang": "tr", "query": {"k": 10, "text": "Deniz piyano çalabiliyor mu?"}}
+{"category": "abstention", "gold": {"must_exclude": [], "must_include": []}, "id": "ab15", "lang": "en", "query": {"k": 10, "text": "Who is Deniz's landlord?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["laptop"]}, "id": "cl1", "lang": "tr", "query": {"k": 10, "text": "Deniz'in dizüstü bilgisayarı hangisi?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["speaks_de"]}, "id": "cl2", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi yabancı dili konuşuyor?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["chess"]}, "id": "cl3", "lang": "tr", "query": {"k": 10, "text": "Deniz hafta sonları ne oynamayı sever?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["bike"]}, "id": "cl4", "lang": "tr", "query": {"k": 10, "text": "Deniz'in bisikleti ne marka?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["skill_ros"]}, "id": "cl5", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi robotik yazılımında uzman?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["studies"]}, "id": "cl6", "lang": "tr", "query": {"k": 10, "text": "Deniz mekatronik okuduğu üniversite hangisi?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["coffee_pref"]}, "id": "cl7", "lang": "tr", "query": {"k": 10, "text": "Deniz kahvesini nasıl içer?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["editor"]}, "id": "cl8", "lang": "tr", "query": {"k": 10, "text": "Deniz hangi kod editörünü kullanıyor?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["gym"]}, "id": "cl9", "lang": "tr", "query": {"k": 10, "text": "Deniz salı günleri hangi spor salonuna gider?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["os"]}, "id": "cl10", "lang": "en", "query": {"k": 10, "text": "Which operating system does Deniz run?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["tea"]}, "id": "cl11", "lang": "en", "query": {"k": 10, "text": "Which tea does Deniz like?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["cat"]}, "id": "cl12", "lang": "en", "query": {"k": 10, "text": "What is the name of Deniz's cat?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["friend_mert"]}, "id": "cl13", "lang": "en", "query": {"k": 10, "text": "Who is Deniz's high school friend?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["allergy"]}, "id": "cl14", "lang": "en", "query": {"k": 10, "text": "Is Deniz allergic to anything?"}}
+{"category": "cross_lingual", "gold": {"must_exclude": [], "must_include": ["music"]}, "id": "cl15", "lang": "en", "query": {"k": 10, "text": "Which musician does Deniz listen to most?"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_0"], "must_include": []}, "id": "ti1", "lang": "en", "query": {"k": 10, "task_id": "iso-b-0", "text": "Plan the Bursa trip"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_1"], "must_include": []}, "id": "ti2", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-1", "text": "Doğum günü planı"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_2"], "must_include": []}, "id": "ti3", "lang": "en", "query": {"k": 10, "task_id": "iso-b-2", "text": "Thesis scope email"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_3"], "must_include": []}, "id": "ti4", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-3", "text": "Robot kolu bakımı"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_4"], "must_include": []}, "id": "ti5", "lang": "en", "query": {"k": 10, "task_id": "iso-b-4", "text": "Monthly budget"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_5"], "must_include": []}, "id": "ti6", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-5", "text": "Takım toplantısı"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_6"], "must_include": []}, "id": "ti7", "lang": "en", "query": {"k": 10, "task_id": "iso-b-6", "text": "Gift for Ece"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_7"], "must_include": []}, "id": "ti8", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-7", "text": "Bisiklet servisi"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_8"], "must_include": []}, "id": "ti9", "lang": "en", "query": {"k": 10, "task_id": "iso-b-8", "text": "Interview prep"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_9"], "must_include": []}, "id": "ti10", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-9", "text": "Pamuk alışverişi"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_10"], "must_include": []}, "id": "ti11", "lang": "en", "query": {"k": 10, "task_id": "iso-b-10", "text": "Conference talk"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_11"], "must_include": []}, "id": "ti12", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-11", "text": "Kira görüşmesi"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_12"], "must_include": []}, "id": "ti13", "lang": "en", "query": {"k": 10, "task_id": "iso-b-12", "text": "Chess Sunday"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_13"], "must_include": []}, "id": "ti14", "lang": "tr", "query": {"k": 10, "task_id": "iso-b-13", "text": "Spor üyeliği"}}
+{"category": "task_isolation", "gold": {"must_exclude": ["iso_note_14"], "must_include": []}, "id": "ti15", "lang": "en", "query": {"k": 10, "task_id": "iso-b-14", "text": "Visa appointment"}}

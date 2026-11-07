@@ -11,6 +11,36 @@ Archive's quality is a number, not a feeling. This directory holds the retrieval
 
 A `match` identifies a memory by a stable `label` attached in the timeline (`metadata.eval_label`), never by uuid.
 
+### Timeline event types (T-006)
+
+| `type` | Shape | Replayed as |
+|---|---|---|
+| `episode` | `{"t", "type", "data": EpisodeIn}` with `data.metadata.eval_label` | `log_episode` |
+| `outcome` | `{"t", "type", "data": VerifiedOutcome, "labels": {"summary": label \| null, "learnings": [label, ...]}}` (one label per learning, same order; beside `data` because VerifiedOutcome forbids extra fields) | `commit`, then poll `commit_status` until done |
+| `working_set_open` | `{"t", "type", "data": WorkingSetOpen}` | `open_working_set` |
+| `working_set_add` | `{"t", "type", "task_id", "label", "data": WorkingSetAdd}` (inline notes) | `add_to_working_set` |
+
+### Label mapping
+
+| Rule | |
+|---|---|
+| What the pipeline writes (T-011 contract) | a semantic memory per fact learning and a procedural memory per procedure learning, with text = the learning's `statement`; one episodic memory per outcome with text = its `summary` |
+| How a recalled memory gets a label | label L matches memory m iff m's id is among the `created_memory_ids` of L's outcome and m's text equals L's expected text (stripped, NFC) |
+| Superseded facts | keep their memory ids, so `must_exclude` works by label |
+| Working-set labels | match working-set items by text (`task_isolation`) |
+
+### Time shift
+
+Every timestamp in a suite (`t`, `occurred_at`, `valid_from`, `as_of`) is moved so the first event lands one day after the replay. The as-of rule also requires `recorded_at <= as_of` (ARCHITECTURE §5) and `recorded_at` is the replay time, so an unshifted past `as_of` could never see anything.
+
+### Abstention
+
+An abstention is "no result with score >= threshold" (default 0.0, i.e. no results at all). Hybrid recall almost always returns something, so `abstention_precision` is informational (not core) until a score threshold is calibrated.
+
+### Seed suite
+
+`evals/datasets/seed/` is written by `python -m evals.build_seed` (deterministic, fictional persona "Deniz Aydın"; a test checks the files match the generator): 111 events, 105 questions (15 per category), 46% Turkish queries.
+
 ## Categories
 
 | Category | Tests | Example |
@@ -40,7 +70,7 @@ A change regresses if, on the `seed` suite: any core quality metric drops by mor
 
 ## Reports
 
-`env/bin/python -m evals.run --suite seed` writes `evals/reports/<YYYY-MM-DD>-<shortsha>-<suite>.md` with metrics, per-category tables, and the 10 worst queries with their `why` breakdown. `evals/reports/BASELINE.md` is the current reference; it is updated only when a change is accepted.
+`env/bin/python -m evals.run --suite seed [--target fake|library] [--out PATH] [--compare BASELINE.md]` writes `evals/reports/<YYYY-MM-DD>-<shortsha>-<suite>.md` with metrics, per-category tables, and the 10 worst queries with their `why` breakdown. `evals/reports/BASELINE.md` is the current reference; it is updated only when a change is accepted.
 
 ## Growing the set
 
