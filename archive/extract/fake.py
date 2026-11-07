@@ -14,20 +14,20 @@ Rule format (`Rule`, a list of objects of this design):
   callable of the same signature.
 
 Default rules (confidence 0.9 each; entity names keep the original spelling,
-so Istanbul stays Istanbul and Istanbul stays Istanbul):
+so İstanbul stays İstanbul and Iğdır stays Iğdır):
 
 | Predicate | English pattern | Turkish pattern |
 |---|---|---|
-| lives_in | "X lives in Y", "X moved to Y" | "X Y'de yasiyor" (-da/-de/-ta/-te) |
-| lives_in | | "X Y'ye tasindi" (-a/-e/-ya/-ye) |
-| works_at | "X works at Y" | "X Y'de calisiyor" |
-| likes | "X likes Y" | "X Y'yi seviyor" (-yi/-yi/-yu/-yu) |
+| lives_in | "X lives in Y", "X moved to Y" | "X Y'de yaşıyor" (-da/-de/-ta/-te) |
+| lives_in | | "X Y'ye taşındı" (-a/-e/-ya/-ye) |
+| works_at | "X works at Y" | "X Y'de çalışıyor" |
+| likes | "X likes Y" | "X Y'yi seviyor" (-yı/-yi/-yu/-yü) |
 | prefers | "X prefers Y" | (none) |
 | procedure (predicate null) | "To <do something>, <steps>" at line start | same |
 
-Turkish suffixes match both the apostrophe forms (Istanbul'da) and the bare
+Turkish suffixes match both the apostrophe forms (İstanbul'da) and the bare
 forms (Ankarada); the dative and accusative also accept the y-forms
-(Ankara'ya, Ankarayi). Subject and object must be capitalized words (proper
+(Ankara'ya, Ankarayı). Subject and object must be capitalized words (proper
 nouns), except the object of likes/prefers, which may be any single word that
 is not a stopword. Sentences no rule matches produce no learnings.
 """
