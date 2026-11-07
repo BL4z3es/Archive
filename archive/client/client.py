@@ -1,0 +1,261 @@
+"""`ArchiveClient`: a typed async HTTP client with the library's method names.
+
+The orchestrator calls Archive over HTTP through this SDK (ADR-0008):
+
+    async with ArchiveClient("http://127.0.0.1:8795", token) as client:
+        brain = client.for_person("person_123")
+        await brain.log_episode(EpisodeIn(...))
+
+Error mapping (mirrors archive.api.app's error bodies):
+
+- known `error` code -> that class in archive.errors (message from the body);
+- `not_implemented` (501) -> NotImplementedError naming the task;
+- `unauthorized` (401) -> Unauthorized (defined here, mirroring the server's);
+- `not_found` (404) -> None for entity() and latest_consolidation();
+- `job_not_found` (404) -> JobNotFound (defined here, mirroring the server's);
+- anything else -> ArchiveError.
+
+Retries (never for non-idempotent calls): every GET and `commit` (idempotent on
+outcome_id) retry connection errors, timeouts and 502/503/504, up to 3 attempts
+with exponential backoff from `retry_backoff` seconds. `open_working_set` and
+`close_working_set` are never retried (a retried DELETE of a closed set would
+turn a 404 into a surprise); every other POST is not idempotent and is never
+retried.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from typing import Any, TypeVar
+from urllib.parse import quote
+from uuid import UUID
+
+import httpx
+from pydantic import BaseModel
+
+from archive.contracts import (
+    CommitAccepted,
+    CommitStatus,
+    ConsolidateRequest,
+    ConsolidationReport,
+    ContextPack,
+    EntityView,
+    EpisodeIn,
+    EpisodeRef,
+    FeedbackSignalIn,
+    ForgetRequest,
+    GraphBundle,
+    GraphView,
+    JobRef,
+    JobStatus,
+    RecallQuery,
+    RecallResult,
+    RehydrateRequest,
+    SignalRef,
+    VerifiedOutcome,
+    WorkingSet,
+    WorkingSetAdd,
+    WorkingSetOpen,
+)
+from archive.errors import ERRORS_BY_CODE, ArchiveError
+
+T = TypeVar("T")
+
+RETRYABLE_STATUS = frozenset({502, 503, 504})
+
+
+def _seg(value: Any) -> str:
+    """Path segment for a task id, entity name or uuid (httpx decodes %2F in raw paths)."""
+    return quote(str(value), safe="")
+
+
+class Unauthorized(ArchiveError):
+    """401: missing or invalid bearer token (mirrors archive.api.app.Unauthorized)."""
+
+    http_status = 401
+    code = "unauthorized"
+
+
+class JobNotFound(ArchiveError):
+    """404 job_not_found: unknown job id, or not a commit job for commit_status."""
+
+    http_status = 404
+    code = "job_not_found"
+
+
+_EXTRA_BY_CODE: dict[str, type[ArchiveError]] = {
+    "unauthorized": Unauthorized,
+    "job_not_found": JobNotFound,
+}
+
+
+def _raise_for_status(response: httpx.Response) -> None:
+    """Map an HTTP error body to the matching archive.errors exception."""
+    if response.status_code < 400:
+        return
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    code = body.get("error") if isinstance(body, dict) else None
+    message = body.get("message", "") if isinstance(body, dict) else ""
+    if response.status_code == 501 or code == "not_implemented":
+        task = body.get("task") if isinstance(body, dict) else None
+        raise NotImplementedError(str(task) if task else (message or "not implemented"))
+    cls = _EXTRA_BY_CODE.get(code or "") or ERRORS_BY_CODE.get(code or "") or ArchiveError
+    exc = cls(message or code or f"HTTP {response.status_code}")
+    if code and cls is ArchiveError:
+        exc.code = code  # instance attr: callers (entity, latest_consolidation) see the wire code
+    raise exc
+
+
+class RemoteTenant:
+    """One person's brain over HTTP; the client half of TenantArchive."""
+
+    def __init__(self, client: ArchiveClient, person_id: str) -> None:
+        self._client = client
+        self.person_id = person_id
+
+    @property
+    def _base(self) -> str:
+        return f"/v1/persons/{_seg(self.person_id)}"
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: BaseModel | None = None,
+        params: dict[str, Any] | None = None,
+        retry: bool = False,
+    ) -> Any:
+        payload = body.model_dump(mode="json") if body is not None else None
+        attempts = 3 if retry else 1
+        for attempt in range(attempts):
+            try:
+                response = await self._client._http.request(
+                    method, self._base + path, json=payload, params=params
+                )
+            except httpx.TransportError:  # connection errors, timeouts, reset reads
+                if attempt + 1 >= attempts:
+                    raise
+                await asyncio.sleep(self._client.retry_backoff * 2**attempt)
+                continue
+            if retry and response.status_code in RETRYABLE_STATUS and attempt + 1 < attempts:
+                await asyncio.sleep(self._client.retry_backoff * 2**attempt)
+                continue
+            _raise_for_status(response)
+            return response.json() if response.content else None
+        raise ArchiveError("unreachable")  # pragma: no cover
+
+    async def _get(self, path: str, model: type[T], params: dict[str, Any] | None = None) -> T:
+        return model.model_validate(await self._request("GET", path, params=params, retry=True))
+
+    async def _post(self, path: str, body: BaseModel, model: type[T], *, retry: bool = False) -> T:
+        return model.model_validate(await self._request("POST", path, body=body, retry=retry))
+
+    async def log_episode(self, episode: EpisodeIn) -> EpisodeRef:
+        return await self._post("/episodes", episode, EpisodeRef)
+
+    async def commit(self, outcome: VerifiedOutcome) -> CommitAccepted:
+        return await self._post("/outcomes", outcome, CommitAccepted, retry=True)
+
+    async def commit_status(self, job_id: UUID) -> CommitStatus:
+        return await self._get(f"/jobs/{_seg(job_id)}", CommitStatus)
+
+    async def job_status(self, job_id: UUID) -> JobStatus:
+        return await self._get(f"/jobs/{_seg(job_id)}", JobStatus)
+
+    async def recall(self, query: RecallQuery) -> RecallResult:
+        return await self._post("/recall", query, RecallResult)
+
+    async def open_working_set(self, request: WorkingSetOpen) -> WorkingSet:
+        return await self._post("/working-sets", request, WorkingSet)
+
+    async def add_to_working_set(self, task_id: str, item: WorkingSetAdd) -> WorkingSet:
+        return await self._post(f"/working-sets/{_seg(task_id)}/items", item, WorkingSet)
+
+    async def get_working_set(self, task_id: str) -> WorkingSet:
+        return await self._get(f"/working-sets/{_seg(task_id)}", WorkingSet)
+
+    async def close_working_set(self, task_id: str) -> None:
+        await self._request("DELETE", f"/working-sets/{_seg(task_id)}")
+
+    async def rehydrate(self, request: RehydrateRequest) -> ContextPack:
+        return await self._post("/rehydrate", request, ContextPack)
+
+    async def signal(self, signal: FeedbackSignalIn) -> SignalRef:
+        return await self._post("/signals", signal, SignalRef)
+
+    async def consolidate(self, request: ConsolidateRequest) -> JobRef:
+        return await self._post("/consolidate", request, JobRef)
+
+    async def latest_consolidation(self) -> ConsolidationReport | None:
+        try:
+            return await self._get("/consolidation/latest", ConsolidationReport)
+        except ArchiveError as exc:
+            if exc.code == "not_found":
+                return None
+            raise
+
+    async def forget(self, request: ForgetRequest) -> JobRef:
+        return await self._post("/forget", request, JobRef)
+
+    async def entity(self, name_or_id: str | UUID) -> EntityView | None:
+        try:
+            return await self._get(f"/entities/{_seg(name_or_id)}", EntityView)
+        except ArchiveError as exc:
+            if exc.code == "not_found":
+                return None
+            raise
+
+    async def neighbors(
+        self, entity_id: UUID, depth: int = 1, as_of: datetime | None = None
+    ) -> GraphView:
+        params: dict[str, Any] = {"depth": depth}
+        if as_of is not None:
+            params["as_of"] = as_of.isoformat()
+        return await self._get(f"/entities/{_seg(entity_id)}/neighbors", GraphView, params=params)
+
+    async def export_subgraph(self, entity_ids: list[UUID], depth: int) -> GraphBundle:
+        raise NotImplementedError("T-019")
+
+
+class ArchiveClient:
+    """Owns one `httpx.AsyncClient`; use as an async context manager.
+
+    `transport` lets tests pass `httpx.ASGITransport(app=...)` (or MockTransport);
+    `timeout` is the per-request httpx timeout; `retry_backoff` is the base of the
+    exponential backoff (0 in tests).
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        *,
+        timeout: float = 30.0,
+        retry_backoff: float = 0.2,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.retry_backoff = retry_backoff
+        self._http = httpx.AsyncClient(
+            base_url=base_url,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=timeout,
+            transport=transport,
+        )
+
+    def for_person(self, person_id: str) -> RemoteTenant:
+        """The person's remote TenantArchive (same method names as the library)."""
+        return RemoteTenant(self, person_id)
+
+    async def close(self) -> None:
+        await self._http.aclose()
+
+    async def __aenter__(self) -> ArchiveClient:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
