@@ -1,0 +1,73 @@
+# Remote Manager app manifest for Archive (ADR-0009 §Operate, RM docs/apps.md).
+# Installed by deploy/install.sh (on_install) as /etc/remote-manager/apps.d/archive.toml
+# after `--check-app` validates it. Every action runs as the archive OS user,
+# argv only, never a shell; parameters only as whole argv elements.
+
+id = "archive"
+name = "Archive"
+description = "Memory engine of Axiom-AGI (loopback API on 8795)"
+icon = "database"
+upstream = "http://127.0.0.1:8795"
+units = ["archive.service", "archive-worker.service"]
+# Unal's editable checkout on the VPS (UNVERIFIED path: adjust before install).
+# The running code is the CI-deployed /srv/archive, so `update` runs the deploy.
+repo = "/home/bl4z3/srv/Archive"
+health = { path = "/v1/health", expect_status = [200] }
+
+[[tabs]]
+id = "overview"
+label = "Overview"
+blocks = ["status", "actions", "unit", "logs", "runs"]
+
+[[actions]]
+id = "deploy"
+label = "Deploy"
+description = "Run easy-deploy's deploy.sh for origin/main (health-checked, rolled back on failure)"
+argv = ["/srv/archive/deploy/deploy.sh"]
+cwd = "/srv/archive"
+run_as = "archive"
+confirm = "Deploy origin/main to /srv/archive now?"
+timeout_seconds = 900
+
+[[actions]]
+id = "update"
+label = "Update"
+steps = ["action:deploy"]
+
+[[actions]]
+id = "migrate-status"
+label = "Migration status"
+description = "Schema versions of the control database and every tenant (read-only)"
+argv = ["/srv/archive/env/bin/python", "-m", "archive.migrate", "--status"]
+cwd = "/srv/archive"
+run_as = "archive"
+
+[[actions]]
+id = "consolidate-now"
+label = "Consolidate now"
+description = "Enqueue a consolidation job for one person"
+argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "consolidate", "{person_id}"]
+cwd = "/srv/archive"
+run_as = "archive"
+confirm = true
+params = [
+  { name = "person_id", label = "Person id", type = "string", pattern = "[A-Za-z0-9_.:@-]{1,200}", max_length = 200 },
+]
+
+[[actions]]
+id = "invariants"
+label = "Check invariants"
+description = "Read-only DATA_MODEL invariant check (I1 to I9) on every tenant"
+argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "invariants"]
+cwd = "/srv/archive"
+run_as = "archive"
+timeout_seconds = 600
+
+[[actions]]
+id = "eval-seed"
+label = "Eval (seed, dev cluster)"
+description = "Seed retrieval eval against the dev cluster (fictional data only, R18)"
+argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "eval-seed"]
+cwd = "/srv/archive"
+run_as = "archive"
+timeout_seconds = 900
