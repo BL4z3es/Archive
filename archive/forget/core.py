@@ -339,7 +339,9 @@ async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
             sql.SQL("DELETE FROM {} WHERE entity_id = ANY(%s)").format(
                 sql.Identifier(table + "_entities")
             ),
-            (ent,),
+            # a redacted survivor's vector was built from the old text: drop it too,
+            # the reembed backfill rebuilds missing rows from what is left
+            (ent + list(sel.entity_text),),
         )
         embeddings += cur.rowcount
     counts["embeddings"] = embeddings

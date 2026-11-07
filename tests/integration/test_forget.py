@@ -509,6 +509,13 @@ async def test_text_match_leaves_no_copy_anywhere(archive):
     recalled = await brain.recall(RecallQuery(text="izmir", k=10))
     assert all("zmir" not in m.text.lower() for m in recalled.memories)
     assert await brain.entity("Ayla Kaya") is not None  # the survivor stays
+    (table,) = await one(brain, "SELECT table_name FROM embedders")
+    ayla_vec = await rows(
+        brain,
+        f"SELECT 1 FROM {table}_entities v JOIN entities e ON e.id = v.entity_id "  # noqa: S608
+        "WHERE e.name_folded = 'ayla kaya'",
+    )
+    assert ayla_vec == []  # built from the redacted summary: dropped for the backfill
     assert await invariants(brain) == {}
 
 
