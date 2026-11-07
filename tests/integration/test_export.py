@@ -163,18 +163,17 @@ async def test_export_depth_2_graph_hops(archive):
         ),
     )
     (deniz,) = await one(brain, "SELECT id FROM entities WHERE name_folded = %s", ("deniz aydin",))
-    # depth 2: deniz -> Teknofest -> Robotik Kulubu -> Ayla Kaya
+    # depth 2 from Deniz: Teknofest at hop 1, Robotik Kulubu at hop 2.
+    # Ayla Kaya is hop 3 (via the co_leads fact on Robotik), so not exported.
     bundle = await brain.export_subgraph([deniz], depth=2)
     names = {e.canonical_name for e in bundle.entities}
-    assert names >= {"Deniz Aydin", "Ankara", "Teknofest", "Robotik Kulubu", "Ayla Kaya"}
-    # facts among them
-    subj_names = {f.subject_id for f in bundle.facts}
-    obj_names = {f.object_id for f in bundle.facts if f.object_id is not None}
+    assert names == {"Deniz Aydin", "Ankara", "Teknofest", "Robotik Kulubu"}
+    # facts kept: subject and object both exported; co_leads (Ayla) is dropped
+    assert {f.predicate for f in bundle.facts} == {"lives_in", "works_at", "competes_in"}
     all_ent = {e.id for e in bundle.entities}
-    for s in subj_names:
-        assert s in all_ent
-    for o in obj_names:
-        assert o in all_ent
+    for f in bundle.facts:
+        assert f.subject_id in all_ent
+        assert f.object_id is None or f.object_id in all_ent
     assert await invariants(brain) == {}
 
 
@@ -212,8 +211,8 @@ async def test_export_clamped_at_max_depth(archive):
     assert MAX_DEPTH == 2
     bundle = await brain.export_subgraph([deniz], depth=5)
     assert bundle.depth == 5
-    # traversal still stops at MAX_DEPTH hops; should be same as depth 2
-    assert len(bundle.entities) == 5  # Deniz, Ankara, Teknofest, Robotik Kulubu, Ayla Kaya
+    # traversal still stops at MAX_DEPTH hops; same set as depth 2 (Ayla is hop 3)
+    assert len(bundle.entities) == 4  # Deniz, Ankara, Teknofest, Robotik Kulubu
 
 
 async def test_export_excludes_merged_entities(archive):
