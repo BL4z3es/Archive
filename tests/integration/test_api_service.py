@@ -146,10 +146,11 @@ async def test_scheduler_enqueues_once_per_day(archive):
         assert await cur.fetchone() == (True, True)
         cur = await c.execute("SELECT kind, dedupe_key FROM jobs")
         assert await cur.fetchall() == [("consolidate", f"nightly:{day.isoformat()}")]
-    await Worker(archive).sweep_tenant("sched")  # consolidate is a no-op until T-018
+    await Worker(archive).sweep_tenant("sched")  # runs the real consolidation (T-018)
     async with brain.pool.connection() as c:
         cur = await c.execute("SELECT status, result FROM jobs")
-        assert await cur.fetchall() == [("done", {"noop": "T-018"})]
+        [(status, result)] = await cur.fetchall()
+        assert status == "done" and "run_id" in result and "stats" in result
 
 
 def test_next_run_dst_and_timezone():
