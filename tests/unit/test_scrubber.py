@@ -57,6 +57,18 @@ POSITIVES = [
     ("Bearer tok_live_51HxYzABCDEFGHIJ", "bearer_token"),
     ("ödeme kartı: 4242424242424242", "card_number"),
     ("my IBAN is FR14 2004 1010 0505 0001 3M02 606", "iban"),
+    ("my password is: hunter2", "password"),
+    ("wifi şifresi: KediMama2024", "password"),
+    ("ev parolası 1234abcd", "password"),
+    ("şifremiz = Gizli42", "password"),
+    ("db postgres://admin:S3cr3tPass@db.example.test/app", "password"),
+    ("config api_key: abcd1234efgh", "api_key"),
+    ("ACCESS_TOKEN=Zx9-abc.def_123", "api_key"),
+    ("gitlab glpat-AbCdEfGhIjKlMnOpQrSt12", "api_key"),
+    ("iban tr33 0006 1005 1978 6457 8413 26", "iban"),
+    ("IBAN TR33-0006-1005-1978-6457-8413-26", "iban"),
+    ("api key 6c4e1d3b9a8f7e6d5c4b3a2f1e0d9c8b", "secret"),
+    ("token: 0123456789abcdef0123456789abcdef01234567", "secret"),
 ]
 
 NEGATIVES = [
@@ -103,6 +115,9 @@ NEGATIVES = [
     "github.com/deniz/robot-arm reposu açık.",
     "aws region eu-central-1 seçildi.",
     "[REDACTED:api_key] was already removed.",
+    "Boarding pass: 12A, gate 7.",
+    "We had to pass: the ball was out.",
+    "Şifremi unuttum, yeni şifre alacağım.",
 ]
 
 
@@ -116,6 +131,11 @@ def test_positive_redacted(text, kind):
 @pytest.mark.parametrize("text", NEGATIVES)
 def test_negative_untouched(text):
     assert scrub(text) == (text, 0)
+
+
+def test_known_safe_side_false_positive():
+    # "password is <word>" redacts <word> even when it is not a secret: accepted (R9 first).
+    assert scrub("The password is required.")[1] == 1
 
 
 def test_corpus_size():

@@ -8,15 +8,15 @@ is labelled by the most precise detector that sees it.
 |---|---|
 | `private_key` | PEM private key blocks |
 | `aws_key` | AWS access key ids (AKIA, ASIA, ...) and `aws_secret_access_key = ...` values |
-| `api_key` | `sk-`, `sk-ant-`, `sk-proj-` keys; Slack `xox?-` tokens; Google `AIza` keys |
+| `api_key` | `sk-`, `glpat-`, Slack `xox?-`, Google `AIza` keys; `api_key: ...` assignments |
 | `github_token` | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_` tokens |
 | `jwt` | three base64url segments starting `eyJ` |
 | `bearer_token` | `Bearer <token>` |
-| `password` | the value after password, passwd, pwd, şifre(m), parola(m) and `:`, `=`, is, şu |
+| `password` | value after password/pwd/şifre*/parola* and `:`, `=`, is, şu; `scheme://user:PW@` |
 | `iban` | IBANs, TR included, validated with mod 97 |
 | `card_number` | 13 to 19 digits (spaces or dashes allowed), Luhn-valid |
 | `national_id` | Turkish national id (TC Kimlik): 11 digits, checksum-valid |
-| `secret` | other tokens of 32+ chars mixing upper, lower and digits with high entropy |
+| `secret` | 32+ char high-entropy mixed tokens; 32+ hex right after key/token/secret |
 
 Ordinary Turkish and English numbers (phone numbers, prices, dates, years,
 order numbers that fail the checksums) are left alone. Redaction markers
@@ -67,7 +67,7 @@ def tckn_ok(s: str) -> bool:
 
 
 def iban_ok(s: str) -> bool:
-    raw = re.sub(r"\s", "", s).upper()
+    raw = re.sub(r"[\s-]", "", s).upper()
     if not 15 <= len(raw) <= 34 or (raw.startswith("TR") and len(raw) != 26):
         return False
     moved = raw[4:] + raw[:4]
@@ -112,16 +112,40 @@ DETECTORS: list[Detector] = [
     Detector("bearer_token", re.compile(r"(?i)\bbearer\s+([A-Za-z0-9._~+/-]{16,}=*)"), group=1),
     Detector(
         "password",
+        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@]+:([^@\s/]+)@"),  # URL credentials
+        group=1,
+    ),
+    Detector(
+        "password",
         re.compile(
-            r"(?i)(?<!\w)(?:password|passwd|pwd|pass|şifre|şifrem|parola|parolam)"
-            r"\s*(?::|=|\bis\b|\bşu\b)\s*[\"']?([^\s\"',;]+)"
+            r"(?i)(?<!\w)(?:password|passwd|pwd|şifre\w*|parola\w*)"
+            r"\s*(?:(?:\bis\b|\bşu\b|:|=)\s*)+[\"']?([^\s\"',;:=]+)"
         ),
         group=1,
     ),
     Detector(
+        "password",
+        re.compile(r"(?i)(?<!\w)(?:şifre\w*|parola\w*)\s+([^\s\"',;]*\d[^\s\"',;]*)"),
+        group=1,
+    ),  # Turkish without a separator: "parolası 1234abcd" (a value with a digit)
+    Detector(
+        "api_key",
+        re.compile(
+            r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret)"
+            r"\s*[:=]\s*[\"']?([A-Za-z0-9._~+/-]{8,})"
+        ),
+        group=1,
+    ),
+    Detector("api_key", re.compile(B + r"glpat-[A-Za-z0-9_-]{20,}")),
+    Detector(
+        "secret",
+        re.compile(r"(?i)\b(?:key|token|secret)\b\W{0,3}([0-9a-f]{32,})" + E),
+        group=1,
+    ),  # hex secrets after a context word; bare hashes stay (they are not secrets)
+    Detector(
         "iban",
         re.compile(
-            r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?"
+            r"(?i)(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?"
             r"(?![A-Za-z0-9])"
         ),
         valid=iban_ok,
@@ -155,7 +179,7 @@ def _apply(det: Detector, text: str) -> tuple[str, int]:
         whole, offset = m.group(0), m.start(0)
         start, end = m.span(det.group)
         target = whole[start - offset : end - offset]
-        if MARKER.fullmatch(target):
+        if MARKER.fullmatch(target) or m.string.startswith("[REDACTED:", start):
             return whole
         if det.valid is not None:
             cut = _valid_prefix(target, det.valid)
@@ -192,8 +216,9 @@ def scrub_value(value: object) -> tuple[object, int]:
         res: dict[object, object] = {}
         total = 0
         for k, v in value.items():
+            key, m = scrub(k) if isinstance(k, str) else (k, 0)
             s, n = scrub_value(v)
-            res[k] = s
-            total += n
+            res[key] = s
+            total += n + m
         return res, total
     return value, 0
