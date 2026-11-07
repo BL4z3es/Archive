@@ -160,3 +160,44 @@ async def test_custom_rule_list_is_used():
 
 def test_default_rules_exist():
     assert len(default_rules()) >= 8
+
+
+import pytest  # noqa: E402
+
+from archive.extract.fake import FakeExtractor as _Fake  # noqa: E402
+from archive.extract.fake import strip_case  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("word", "case", "stem"),
+    [
+        ("çayı", "acc", "çay"),
+        ("kahveyi", "acc", "kahve"),
+        ("müziği", "acc", "müzik"),
+        ("köyü", "acc", "köy"),
+        ("İzmire", "dat", "İzmir"),
+        ("Bursaya", "dat", "Bursa"),
+        ("Bursa'ya", "dat", "Bursa"),
+        ("Ankarada", "loc", "Ankara"),
+        ("İzmir'de", "loc", "İzmir"),
+        ("Ankara", "loc", "Ankara"),
+    ],
+)
+def test_strip_case(word, case, stem):
+    assert strip_case(word, case) == stem
+
+
+@pytest.mark.parametrize(
+    ("text", "obj"),
+    [
+        ("Ece çayı seviyor.", "çay"),
+        ("Ece kahveyi seviyor.", "kahve"),
+        ("Ece müziği seviyor.", "müzik"),
+        ("Ayla İzmire taşındı.", "İzmir"),
+        ("Ayla Bursa'ya taşındı.", "Bursa"),
+        ("Kerem Ankarada çalışıyor.", "Ankara"),
+    ],
+)
+async def test_turkish_suffix_objects(text, obj):
+    result = await _Fake().extract(text, [], [])
+    assert [lr.object for lr in result.learnings] == [obj]

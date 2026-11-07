@@ -23,7 +23,7 @@ so İstanbul stays İstanbul and Iğdır stays Iğdır):
 | works_at | "X works at Y" | "X Y'de çalışıyor" |
 | likes | "X likes Y" | "X Y'yi seviyor" (-yı/-yi/-yu/-yü) |
 | prefers | "X prefers Y" | (none) |
-| procedure (predicate null) | "To <do something>, <steps>" at line start | same |
+| procedure (predicate null) | "To <goal>, <steps>" at line start | English only |
 
 Turkish suffixes match both the apostrophe forms (İstanbul'da) and the bare
 forms (Ankarada); the dative and accusative also accept the y-forms
@@ -57,11 +57,40 @@ _NAME = rf"{_CAP}{_LOW}+(?:\s+{_CAP}{_LOW}+)*"
 # Any single word, any case; likes/prefers objects may be common nouns.
 _WORD = "[A-Za-zÇĞİÖŞÜçğıöşü]+"
 _STOP = r"(?:to|the|a|an|and|of|in|at|on|for|with|bir|ve|ile|için)"
-# Turkish case suffixes: apostrophe forms (Istanbul'da) and bare forms
-# (Ankarada); dative/accusative also accept the y-forms (Ankara'ya, Ankarayi).
-_LOCATIVE = r"(?:['’][dt][ae]|[dt][ae])"
-_DATIVE = r"(?:['’]y?[ae]|y[ae])"
-_ACCUSATIVE = r"(?:['’]y?[ıiuü]|y[ıiuü])"
+# Turkish case suffixes are not split by the regex (a bare suffix makes the
+# regex backtrack into the stem: "çayı" would give "ça"). The rule captures the
+# whole word, optionally with an apostrophe suffix, and `strip_case` removes it.
+_SUFFIX = r"(?:['’][a-zçğıöşü]+)?"
+VOWELS = frozenset("aeıioöuü")
+
+
+def strip_case(word: str, case: str | None) -> str:
+    """Remove a Turkish locative (`loc`), dative (`dat`) or accusative (`acc`) suffix.
+
+    Apostrophe forms split at the apostrophe (İzmir'de, Bursa'ya). Bare forms:
+    the buffer-y form (kahve+yi, Bursa+ya) is taken only when the stem left
+    ends in a vowel and has at least 3 letters; otherwise the consonant form
+    (çay+ı, köy+ü, İzmir+e), with a final ğ read back as k (müziği -> müzik).
+    """
+    if case is None:
+        return word
+    for apostrophe in "'’":
+        if apostrophe in word:
+            return word.split(apostrophe, 1)[0]
+    w = word
+    if case == "loc":
+        if len(w) > 3 and w[-2] in "dt" and w[-1] in "ae":
+            return w[:-2]
+        return w
+    endings = "ae" if case == "dat" else "ıiuü"
+    if len(w) < 3 or w[-1] not in endings:
+        return w
+    if w[-2] == "y" and w[-3] in VOWELS and len(w) - 2 >= 3:
+        return w[:-2]
+    if w[-2] not in VOWELS:
+        stem = w[:-1]
+        return stem[:-1] + "k" if case == "acc" and stem.endswith("ğ") else stem
+    return w
 
 
 def _statement(match: re.Match[str]) -> str:
@@ -71,13 +100,17 @@ def _statement(match: re.Match[str]) -> str:
 
 
 def fact_builder(
-    predicate: str, kind: LearningKind, subject_kind: EntityKind, object_kind: EntityKind
+    predicate: str,
+    kind: LearningKind,
+    subject_kind: EntityKind,
+    object_kind: EntityKind,
+    case: str | None = None,
 ) -> Build:
     """Builder for two-entity facts: subject, object, statement, confidence."""
 
     def build(match: re.Match[str]) -> tuple[list[ExtractedEntity], list[Learning]]:
         subject = match.group("subject").strip()
-        obj = match.group("object").strip()
+        obj = strip_case(match.group("object").strip(), case)
         learning = Learning(
             statement=_statement(match),
             kind=kind,
@@ -126,10 +159,11 @@ def _fact_rule(
     kind: LearningKind,
     subject_kind: EntityKind,
     object_kind: EntityKind,
+    case: str | None = None,
 ) -> Rule:
     return Rule(
         pattern=re.compile(pattern),
-        build=fact_builder(predicate, kind, subject_kind, object_kind),
+        build=fact_builder(predicate, kind, subject_kind, object_kind, case),
     )
 
 
@@ -146,18 +180,20 @@ def default_rules() -> list[Rule]:
             place,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}){_LOCATIVE}\s+yaşıyor\b",
+            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+yaşıyor\b",
             "lives_in",
             fact,
             person,
             place,
+            "loc",
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}){_DATIVE}\s+taşındı\b",
+            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+taşındı\b",
             "lives_in",
             fact,
             person,
             place,
+            "dat",
         ),
         _fact_rule(
             rf"(?P<subject>{_NAME})\s+works?\s+at\s+(?P<object>{_NAME})\b",
@@ -167,11 +203,12 @@ def default_rules() -> list[Rule]:
             org,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}){_LOCATIVE}\s+çalışıyor\b",
+            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+çalışıyor\b",
             "works_at",
             fact,
             person,
             org,
+            "loc",
         ),
         _fact_rule(
             rf"(?P<subject>{_NAME})\s+likes?\s+(?P<object>(?!{_STOP}\b){_WORD})",
@@ -181,11 +218,12 @@ def default_rules() -> list[Rule]:
             thing,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_WORD}){_ACCUSATIVE}\s+seviyor\b",
+            rf"(?P<subject>{_NAME})\s+(?P<object>{_WORD}{_SUFFIX})\s+seviyor\b",
             "likes",
             pref,
             person,
             thing,
+            "acc",
         ),
         _fact_rule(
             rf"(?P<subject>{_NAME})\s+prefers?\s+(?P<object>(?!{_STOP}\b){_WORD})",

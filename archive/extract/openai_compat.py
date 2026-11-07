@@ -29,6 +29,18 @@ from .prompt import render_prompt
 from .schemas import DEFAULT_PREDICATES, parse_result
 
 _FENCE_START = "```"
+MAX_ERRORS = 10
+
+
+def describe_error(error: Exception) -> str:
+    """The validation problems, one per line, without the offending input values."""
+    if isinstance(error, ValidationError):
+        lines = []
+        for item in error.errors(include_input=False, include_url=False)[:MAX_ERRORS]:
+            loc = ".".join(str(part) for part in item.get("loc", ())) or "(root)"
+            lines.append(f"- {loc}: {item.get('msg', 'invalid')}")
+        return "\n".join(lines)
+    return f"- {error}"
 
 
 def strip_json_fence(content: str) -> str:
@@ -119,9 +131,9 @@ class OpenAICompatExtractor(Extractor):
         retried = json.loads(json.dumps(payload))  # deep copy
         messages = retried["messages"]
         messages[-1]["content"] += (
-            f"\n\nYour previous reply was not valid against the required schema "
-            f"({type(error).__name__}). Return exactly one JSON object that matches "
-            f"the schema; no markdown, no commentary."
+            "\n\nYour previous reply was not valid against the required schema:\n"
+            f"{describe_error(error)}\n"
+            "Return exactly one JSON object that matches the schema; no markdown, no commentary."
         )
         return retried
 

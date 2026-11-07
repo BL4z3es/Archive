@@ -327,3 +327,21 @@ async def test_extract_matches_extractor_protocol():
 
     extractor = _with_transport(Recorder(), "k")
     assert isinstance(extractor, Extractor)
+
+
+async def test_retry_message_carries_field_errors_not_values():
+    bad = {"entities": [], "learnings": [{"statement": "x", "kind": "secret-kind-value"}]}
+    recorder = Recorder(chat_response(json.dumps(bad)), chat_response(json.dumps(VALID_BODY)))
+    extractor = _with_transport(recorder, "k")
+    await extractor.extract("s", [], [])
+    user_message = json.loads(recorder.requests[1].content)["messages"][-1]["content"]
+    assert "learnings.0.kind" in user_message
+    assert "secret-kind-value" not in user_message
+
+
+async def test_retry_message_names_json_problem():
+    recorder = Recorder(chat_response("not json"), chat_response(json.dumps(VALID_BODY)))
+    extractor = _with_transport(recorder, "k")
+    await extractor.extract("s", [], [])
+    user_message = json.loads(recorder.requests[1].content)["messages"][-1]["content"]
+    assert "not valid JSON" in user_message

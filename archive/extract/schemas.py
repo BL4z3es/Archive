@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import re
 
-from pydantic import ValidationError
-
 from archive.contracts import ExtractionResult, Learning
 
 # Built-in predicate list when the pipeline passes none (manager decision on
@@ -95,6 +93,4 @@ __all__ = [
     "parse_result",
     "sanitize_learning",
     "snake_case",
-    "Learning",
-    "ValidationError",
 ]
