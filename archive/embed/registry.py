@@ -22,6 +22,7 @@ from psycopg.rows import class_row
 
 from archive.contracts import Embedder
 from archive.errors import ArchiveError, EmbedderMismatch
+from archive.store.locks import COMMIT_LOCK
 
 MAX_IDENT = 63
 ENTITY_SUFFIX = "_entities"
@@ -135,6 +136,7 @@ async def missing_vectors(conn: AsyncConnection, record: EmbedderRecord) -> int:
 async def activate(conn: AsyncConnection, embedder_id: str, force: bool = False) -> None:
     """Make `embedder_id` the one active embedder, atomically."""
     async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
         await conn.execute("LOCK TABLE embedders IN SHARE ROW EXCLUSIVE MODE")
         record = await get(conn, embedder_id)
         if record is None:
