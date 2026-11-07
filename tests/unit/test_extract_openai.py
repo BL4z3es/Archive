@@ -279,6 +279,39 @@ def test_strip_json_fence_variants():
     assert strip_json_fence(f"  ```json\n{body}\n```  ") == body
 
 
+async def test_turkish_input_passthrough():
+    """Turkish summary and episodes survive the round trip unchanged."""
+    tr_body = {
+        "entities": [
+            {"name": "İstanbul", "kind": "place", "aliases": [], "summary": ""},
+            {"name": "Ayla Demir", "kind": "person", "aliases": [], "summary": ""},
+        ],
+        "learnings": [
+            {
+                "statement": "Ayla Demir İstanbul'da yaşıyor",
+                "kind": "fact",
+                "subject": "Ayla Demir",
+                "predicate": "Lives In",
+                "object": "İstanbul",
+                "confidence": 0.9,
+            }
+        ],
+    }
+    recorder = Recorder(chat_response(json.dumps(tr_body, ensure_ascii=False)))
+    extractor = _with_transport(recorder, "k")
+    summary = "Ayla Demir İstanbul'a taşındı ve Iğdır'dan ayrıldı."
+    result = await extractor.extract(summary, ["Ayla İstanbul'da yaşıyor"], ["Ayla Demir"])
+
+    assert result.model_id == "test-model"
+    assert result.entities[0].name == "İstanbul"  # dotless-i spelling kept
+    assert result.entities[1].name == "Ayla Demir"
+    assert result.learnings[0].object == "İstanbul"
+    assert result.learnings[0].predicate == "lives_in"  # sanitized to snake_case
+    sent = json.loads(recorder.requests[0].content)
+    assert "İstanbul'a taşındı" in sent["messages"][1]["content"]
+    assert "Ayla İstanbul'da yaşıyor" in sent["messages"][1]["content"]
+
+
 async def test_custom_predicates_reach_the_prompt():
     recorder = Recorder(chat_response(json.dumps(VALID_BODY)))
     extractor = _with_transport(recorder, "k")
