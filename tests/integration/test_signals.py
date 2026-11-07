@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -48,8 +48,8 @@ async def test_log_unknown_ids_warn_and_payload_scrubbed(archive):
 
 async def test_unprocessed_and_mark_processed(archive):
     brain = await archive.for_person("sig-proc")
-    for kind in ("re_ask", "override", "explicit_positive"):
-        await brain.signal(FeedbackSignalIn(kind=kind, occurred_at=NOW))
+    for i, kind in enumerate(("re_ask", "override", "explicit_positive")):
+        await brain.signal(FeedbackSignalIn(kind=kind, occurred_at=NOW + timedelta(seconds=i)))
     async with brain.pool.connection() as c:
         pending = await signals.unprocessed(c)
         assert [s.kind for s in pending] == ["re_ask", "override", "explicit_positive"]
