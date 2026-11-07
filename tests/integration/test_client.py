@@ -157,9 +157,13 @@ async def test_bad_token_maps_to_unauthorized(test_settings, archive):
 
 
 async def test_person_path_is_encoded(client):
-    """A person id with reserved characters still routes (no 404 from the URL)."""
+    """Person ids with reserved characters still route (client percent-encodes; no 404).
+
+    A slash inside a person id cannot route (Starlette decodes %2F before path
+    matching, so the server would 404); spaces and non-ASCII names must work.
+    """
     c, archive = client
-    pid = "client/with space"
+    pid = "client İstanbul, with space"
     tenant = await archive.for_person(pid)
     s = c.for_person(pid)
     ref = await s.log_episode(EpisodeIn(occurred_at=NOW, source="user", actor="user", content="x"))
