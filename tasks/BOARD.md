@@ -18,10 +18,10 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 2 | [T-005](T-005-tenancy-router.md) | TenantRouter, provisioning, per-tenant pools, Archive.for_person | M1 | db-engineer | worker | T-004 | done |
 | 2 | [T-007](T-007-embedder-registry.md) | Embedder protocol impls, registry, FakeEmbedder, re-embed job | M1 | retrieval-engineer | worker | T-004 | done |
 | 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | done |
-| 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | changes_requested |
+| 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | done |
 | 5 | [T-012](T-012-hybrid-recall.md) | Hybrid recall: vector + full-text + graph, RRF, ranking, as-of | M1 | retrieval-engineer | worker | T-011, T-006 | in_progress |
 | 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | todo |
-| 6 | [T-013](T-013-working-sets.md) | Short-term memory: working sets and Recall into them | M1 | retrieval-engineer | worker | T-012 | todo |
+| 6 | [T-013](T-013-working-sets.md) | Short-term memory: working sets and Recall into them | M1 | retrieval-engineer | worker | T-012 | in_progress |
 | 6 | [T-015](T-015-feedback-signals.md) | Implicit feedback signal log | M2 | pipeline-engineer | worker | T-005 | todo |
 | 7 | [T-014](T-014-rehydrate-packer.md) | Re-hydration ContextPack builder | M2 | retrieval-engineer | worker | T-013 | todo |
 | 7 | [T-016](T-016-http-service.md) | HTTP service, worker loop, outbox dispatcher, auth | M1 | api-engineer | worker | T-011, T-012, T-013 | todo |
@@ -114,6 +114,7 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 | 2026-11-07 | T-007 | Accepted. Follow-up on integration: `archive/store/locks.py` holds `COMMIT_LOCK`; `activate` takes it so a swap cannot race a commit (I5). Revision in the fastembed spec goes to T-008. | manager; reviewer ACCEPT |
 | 2026-11-07 | T-010 | Worker DONE at USD 28.03 (over the USD 10 per-task line, MANAGER §8: escalated to Unal; no new workers dispatched until he answers). Review R1 REJECT (retry sent no error detail; Turkish accusative backtracked into the stem, "çayı" -> "ça"). Fixed by the manager on `local/T-010` instead of a paid follow-up round, R2 ACCEPT. Known M1 limits of FakeExtractor documented in its docstring. Worker session ended; PR #1 holds the worker commits. | manager; reviewer R2 ACCEPT |
 | 2026-11-07 | T-009 | Review R1 REJECT: password value after "is:" leaked, Turkish suffixed forms (şifresi:, parolası 1234) missed. Fixed in e642033; "password is <word>" redacting a non-secret is an accepted safe-side false positive. R2 ACCEPT; open non-blocking: `password - x`, dotted card numbers, spaced TC numbers (Proposed). | manager; reviewer R2 ACCEPT |
+| 2026-11-07 | T-011 | Accepted after 3 review rounds (R1: literal objects folded with casefold, not `fold`; R2: subjects as `thing` let fuzzy matches cross kinds, "Denizli" merged into "Deniz"). Decisions: commit writes serialised per tenant by `COMMIT_LOCK`; outcomes scrubbed at accept so `jobs.payload` holds no secrets; supersede sets `old.valid_to = max(new.valid_from, old.valid_from)`; an older functional value is stored as history, not current; fuzzy entity matches need equal kinds, only exact matches join a generic `thing`; thresholds trigram 0.55, vector 0.85. | manager; reviewer R3 ACCEPT |
 
 ## Proposed
 Work discovered during tasks. Not started until the manager promotes it to a numbered task.
