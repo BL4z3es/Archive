@@ -5,9 +5,10 @@ Order: self alias -> exact (folded name or folded alias) -> pg_trgm similarity
 `resolve_vector_threshold` -> new entity. The optional LLM tie-break is not
 used in M1 (no LLM on this path without a configured extractor; ADR-0007).
 A fuzzy match records the new surface form as an alias. Kinds must agree
-unless one side is the generic `thing`; a `thing` entity is refined to the
-first specific kind it is matched with. Entity vectors are written with
-`embed_documents` (as `reembed` does) and searched with `embed_query`.
+exactly for fuzzy (trigram, vector) matches; an exact folded name or alias
+match may also join a generic `thing`, which then takes the specific kind.
+Entity vectors are written with `embed_documents` (as `reembed` does) and
+searched with `embed_query`.
 
 Runs inside the commit transaction, under the tenant's commit lock, so two
 commits never create the same entity twice.
@@ -34,7 +35,14 @@ class Resolved:
     method: str  # self | exact | trigram | vector | new
 
 
-def _kinds_agree(a: str, b: str) -> bool:
+def _kinds_agree(a: str, b: str, *, fuzzy: bool = False) -> bool:
+    """Exact name matches may cross from or to the generic `thing`; fuzzy ones may not.
+
+    A fuzzy match across kinds would let a place swallow a person with a similar
+    name ("Denizli" into "Deniz", trigram 0.56) and keep the wrong alias forever.
+    """
+    if fuzzy:
+        return a == b
     return a == b or "thing" in (a, b)
 
 
@@ -61,14 +69,14 @@ class EntityResolver:
         for step, method in ((self.exact, "exact"), (self.trigram, "trigram")):
             hit = await step(folded, kind)
             if hit:
-                if method != "exact":
+                if method == "exact":
+                    await self.refine_kind(hit, kind)
+                else:
                     await self.add_alias(hit, name)
-                await self.refine_kind(hit, kind)
                 return Resolved(hit, False, method)
         hit = await self.vector(await self.embedder.embed_query(name), kind)
         if hit:
             await self.add_alias(hit, name)
-            await self.refine_kind(hit, kind)
             return Resolved(hit, False, "vector")
         [doc_vec] = await self.embedder.embed_documents([name.strip()])
         return Resolved(await self.create(name, kind, doc_vec), True, "new")
@@ -109,7 +117,7 @@ class EntityResolver:
             (folded, self.trgm_threshold, folded),
         )
         for eid, ekind in await cur.fetchall():
-            if _kinds_agree(ekind, kind):
+            if _kinds_agree(ekind, kind, fuzzy=True):
                 return eid
         return None
 
@@ -124,7 +132,7 @@ class EntityResolver:
                 (eid,),
             )
             row = await cur.fetchone()
-            if row and _kinds_agree(row[0], kind):
+            if row and _kinds_agree(row[0], kind, fuzzy=True):
                 return eid
         return None
 
