@@ -20,16 +20,16 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | done |
 | 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | done |
 | 5 | [T-012](T-012-hybrid-recall.md) | Hybrid recall: vector + full-text + graph, RRF, ranking, as-of | M1 | retrieval-engineer | worker | T-011, T-006 | done |
-| 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | todo |
+| 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | review |
 | 6 | [T-013](T-013-working-sets.md) | Short-term memory: working sets and Recall into them | M1 | retrieval-engineer | worker | T-012 | done |
 | 6 | [T-015](T-015-feedback-signals.md) | Implicit feedback signal log | M2 | pipeline-engineer | worker | T-005 | done |
 | 7 | [T-014](T-014-rehydrate-packer.md) | Re-hydration ContextPack builder | M2 | retrieval-engineer | worker | T-013 | todo |
-| 7 | [T-016](T-016-http-service.md) | HTTP service, worker loop, outbox dispatcher, auth | M1 | api-engineer | worker | T-011, T-012, T-013 | review |
+| 7 | [T-016](T-016-http-service.md) | HTTP service, worker loop, outbox dispatcher, auth | M1 | api-engineer | worker | T-011, T-012, T-013 | done |
 | 8 | [T-017](T-017-client-sdk.md) | Python client SDK | M2 | api-engineer | worker | T-016 | todo |
 | 8 | [T-018](T-018-nightly-consolidation.md) | Nightly consolidation job and report | M2 | pipeline-engineer | worker | T-011, T-015 | todo |
 | 8 | [T-019](T-019-forget-export.md) | Forget (hard delete) and subgraph export | M2 | db-engineer | worker | T-011, T-016 | todo |
-| 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | todo |
-| 8 | [T-022](T-022-deploy-wiring.md) | Deploy wiring: easy-deploy config, systemd units, healthcheck, RM manifest, runbook | M1 | ops-engineer | worker | T-016 | review |
+| 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | in_progress |
+| 8 | [T-022](T-022-deploy-wiring.md) | Deploy wiring: easy-deploy config, systemd units, healthcheck, RM manifest, runbook | M1 | ops-engineer | worker | T-016 | done |
 | 9 | [T-021](T-021-hardening-review.md) | Hardening review: security, performance, encryption-at-rest decision | M2 | reviewer | local | T-014, T-015, T-017, T-018, T-019, T-020, T-022 | todo |
 
 ## Waves (a task may start when all its dependencies are `done`; wave 0 is the sequential chain T-000 (Unal) → T-001 → T-002 (manager))
@@ -119,6 +119,8 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 | 2026-11-07 | T-006 | Taken over: the worker stalled twice (no reply to "continue" or to the salvage request) with 12 uncommitted files on the VPS, out of reach. Rebuilt by the manager; reviewer ACCEPT. Decisions: four timeline event types and the label mapping in evals/README.md; suite timestamps shifted at replay (as-of needs recorded_at <= as_of); seed written by a deterministic generator; `--repeat N` fails on nondeterminism and reports median latency. | manager; reviewer ACCEPT |
 | 2026-11-07 | T-012 | Review R1 REJECT: ties broke on random uuids, replays differed by more than the gate tolerance. Fixed (content-stable tie-breaks, similarity order within a graph hop), R2 ACCEPT after 9 identical replays. Also fixed: `drain_background` could spin forever on a closed loop's task. First `evals/reports/BASELINE.md` (FakeEmbedder, local stand-in cluster, median of 5 replays): recall@5 0.747, recall@10 0.827, mrr 0.628, stale_rate 0, isolation_violations 0, p95 8.8 ms. | manager; reviewer R2 ACCEPT |
 | 2026-11-07 | T-013, T-015 | Accepted. Open notes: a child sees pinned items of a closed parent; an add may evict its own item silently (Proposed). | manager; reviewer ACCEPT |
+| 2026-11-07 | T-016 | Accepted. Follow-ups: tenant resolved lazily after validation (an invalid request provisions nothing); auth in middleware before body parsing; no OpenAPI route; DST-safe schedule; schedules follow config changes. Open notes: error `loc` echoes sent field names; kill test simulates a dead worker via lease expiry; `ARCHIVE_HOST`/`ARCHIVE_PORT` unused (the unit's uvicorn flags bind). | manager; reviewer ACCEPT |
+| 2026-11-07 | T-022 | Accepted after R1 REJECT (first install aborted before on_install could create the env file; commands outside the units fell back to the dev cluster). Decisions: `deploy/make-env.sh` (root) creates the env file before install.sh; hooks refuse without production settings; units carry production DB defaults; RM production actions pass the production cluster in `env`; RUNBOOK runs commands via `systemd-run` with the env file; `archive/ops.py` backs the RM actions (Owns amendment); the invariant checker moved to `archive/store/invariants.py`. Port 8795 free and `ss`, RM `--check-app`, `systemd-analyze` on the real host are Unal's steps (RUNBOOK). | manager; reviewer R2 ACCEPT |
 
 ## Proposed
 Work discovered during tasks. Not started until the manager promotes it to a numbered task.
@@ -135,5 +137,6 @@ Work discovered during tasks. Not started until the manager promotes it to a num
 | reviewer (T-011) | A late-arriving older functional value overlaps existing history (as-of returns two values); decide interval clipping together with the ADR-0003 as-of gap | waits for architect |
 | reviewer (T-013) | Working sets: hide a closed/expired parent's pinned items; report when an add evicts the item just added | Proposed for M2 |
 | reviewer (T-012) | Recall has no diversity step beyond identical-text dedupe (ARCHITECTURE §5 'dedupe + diversity') | revisit with evals |
+| reviewer (T-022) | archive.config defaults to the dev cluster (CLAUDE.md asks for it); production is protected by unit/RM/hook settings, but config itself could fail closed when run as the `archive` OS user | Proposed for T-021 |
 | reviewer (T-005) | TenantArchive keeps its pool; after LRU eviction new checkouts raise PoolClosed. Resolve the pool through the router per use, or ref-count | Proposed for M2 hardening (T-021) |
 | reviewer (T-001) | T-022: `create_app` is used with `--factory` (no args), so it must default `settings` to `get_settings()`; set `PY_CHECK`; drop the template's `Before=caddy.service` | folded into T-022 brief |
