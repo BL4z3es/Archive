@@ -128,7 +128,8 @@ async def fulltext_retriever(
     query = sql.SQL(
         "SELECT m.id FROM memories m, to_tsquery('simple', %s) tq WHERE {} "
         "AND (m.tsv @@ tq OR %s <%% m.text_folded) "
-        "ORDER BY ts_rank_cd(m.tsv, tq) + 0.5 * word_similarity(%s, m.text_folded) DESC, m.id "
+        "ORDER BY ts_rank_cd(m.tsv, tq) + 0.5 * word_similarity(%s, m.text_folded) DESC, "
+        "m.text_folded, m.valid_from, m.id "
         "LIMIT %s"
     ).format(where)
     async with tenant.pool.connection() as conn:
@@ -169,15 +170,17 @@ async def graph_retriever(
         where, wparams = memory_filter(q)
         ids = list(hops)
         query = sql.SQL(
-            "SELECT m.id, m.entity_ids, m.kind, m.importance FROM memories m "
+            "SELECT m.id, m.entity_ids, m.kind, m.importance, "
+            "word_similarity(%s, m.text_folded) AS sim, m.text_folded FROM memories m "
             "WHERE {} AND m.entity_ids && %s::uuid[]"
         ).format(where)
-        cur = await conn.execute(query, [*wparams, ids])
+        cur = await conn.execute(query, [folded, *wparams, ids])
         rows = await cur.fetchall()
 
     def key(r: tuple) -> tuple:
+        """Nearest hop first; within a hop, closest to the query; content-stable ties."""
         nearest = min(hops[e] for e in r[1] if e in hops)
-        return (nearest, r[2] != "semantic", -r[3], str(r[0]))
+        return (nearest, -round(r[4], 6), r[2] != "semantic", -r[3], r[5])
 
     return [r[0] for r in sorted(rows, key=key)[:n]]
 
@@ -281,7 +284,8 @@ async def recall(
             continue
         s, why = score(c, row, now, params)
         scored.append((s, row, why))
-    scored.sort(key=lambda t: (-t[0], str(t[1].id)))
+    # ties break on content, never on random uuids: the eval gate needs repeatable runs
+    scored.sort(key=lambda t: (-round(t[0], 12), t[1].text_folded, t[1].valid_from))
 
     seen_text: set[str] = set()
     memories: list[RecalledMemory] = []
