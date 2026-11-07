@@ -43,9 +43,12 @@ jobs:
           ARCHIVE_REQUIRE_DB: '1'
         run: env/bin/python -m pytest -q
 
-  # enabled by T-022
-  # deploy:
-  #   needs: check
-  #   if: github.ref == 'refs/heads/main'
-  #   uses: BL4z3es/easy-deploy/.github/workflows/deploy.yml@v1
-  #   secrets: inherit
+  # One SSH session to the server; the forced command on the key runs
+  # deploy/deploy.sh there, which deploys origin/main and rolls back if it does
+  # not come up. Secrets: VPS_SSH_KEY, VPS_KNOWN_HOSTS, VPS_HOST, VPS_USER
+  # (sudo deploy/install.sh --ci-key prints all four). Only main deploys.
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    uses: BL4z3es/easy-deploy/.github/workflows/deploy.yml@v1
+    secrets: inherit

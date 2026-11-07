@@ -1,0 +1,47 @@
+# archive-worker: job worker, nightly scheduler and outbox dispatcher
+# (archive.worker), installed by deploy/install.sh as
+# /etc/systemd/system/archive-worker.service. Same rules as archive.service.
+
+[Unit]
+Description=Archive job worker (commits, consolidation, re-embedding, forget)
+After=network.target postgresql@16-archive.service
+Wants=postgresql@16-archive.service
+
+[Service]
+Type=exec
+User=archive
+WorkingDirectory=/srv/archive
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=HF_HOME=/srv/archive/data/models
+# Production database defaults (not secrets: socket + peer auth), so the unit can never
+# fall back to archive.config's dev-cluster defaults. EnvironmentFile overrides them.
+Environment=ARCHIVE_PG_HOST=/var/run/postgresql
+Environment=ARCHIVE_PG_PORT=5433
+Environment=ARCHIVE_PG_USER=archive
+Environment=ARCHIVE_PG_PASSWORD=
+Environment=ARCHIVE_DB_PREFIX=archive
+EnvironmentFile=-/etc/archive/archive.env
+
+ExecStart=/srv/archive/env/bin/python -m archive.worker
+
+Restart=on-failure
+RestartSec=5s
+# SIGTERM: in-flight jobs finish or release their lease (archive.worker).
+TimeoutStopSec=60
+
+ReadWritePaths=-/srv/archive/data
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
