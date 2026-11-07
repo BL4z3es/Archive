@@ -22,6 +22,8 @@ from uuid import UUID
 
 from psycopg import AsyncConnection
 
+from archive.graph.casefold import fold
+
 Decision = Literal["duplicate", "supersede", "add", "conflict"]
 
 CONTRADICTS: dict[str, str] = {"likes": "dislikes", "dislikes": "likes"}
@@ -38,7 +40,7 @@ class ObjectRef:
     def key(self) -> tuple[str, str]:
         if self.entity_id is not None:
             return ("entity", str(self.entity_id))
-        return ("value", str(self.value).casefold())
+        return ("value", fold(str(self.value)))  # R15: İzmir == izmir
 
 
 @dataclass

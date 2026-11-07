@@ -5,7 +5,9 @@ Order: self alias -> exact (folded name or folded alias) -> pg_trgm similarity
 `resolve_vector_threshold` -> new entity. The optional LLM tie-break is not
 used in M1 (no LLM on this path without a configured extractor; ADR-0007).
 A fuzzy match records the new surface form as an alias. Kinds must agree
-unless one side is the generic `thing`.
+unless one side is the generic `thing`; a `thing` entity is refined to the
+first specific kind it is matched with. Entity vectors are written with
+`embed_documents` (as `reembed` does) and searched with `embed_query`.
 
 Runs inside the commit transaction, under the tenant's commit lock, so two
 commits never create the same entity twice.
@@ -61,20 +63,32 @@ class EntityResolver:
             if hit:
                 if method != "exact":
                     await self.add_alias(hit, name)
+                await self.refine_kind(hit, kind)
                 return Resolved(hit, False, method)
-        vec = await self.embedder.embed_query(name)
-        hit = await self.vector(vec, kind)
+        hit = await self.vector(await self.embedder.embed_query(name), kind)
         if hit:
             await self.add_alias(hit, name)
+            await self.refine_kind(hit, kind)
             return Resolved(hit, False, "vector")
-        return Resolved(await self.create(name, kind, vec), True, "new")
+        [doc_vec] = await self.embedder.embed_documents([name.strip()])
+        return Resolved(await self.create(name, kind, doc_vec), True, "new")
+
+    async def refine_kind(self, entity_id: UUID, kind: str) -> None:
+        """A generic `thing` takes the first specific kind it is seen with."""
+        if kind not in ("thing", "self"):
+            await self.conn.execute(
+                "UPDATE entities SET kind = %s, updated_at = now() "
+                "WHERE id = %s AND kind = 'thing'",
+                (kind, entity_id),
+            )
 
     async def self_id(self) -> UUID:
         cur = await self.conn.execute("SELECT id FROM entities WHERE kind = 'self' LIMIT 1")
         row = await cur.fetchone()
         if row:
             return row[0]
-        return await self.create("self", "self", await self.embedder.embed_query("self"))
+        [vec] = await self.embedder.embed_documents(["self"])
+        return await self.create("self", "self", vec)
 
     async def exact(self, folded: str, kind: str) -> UUID | None:
         cur = await self.conn.execute(

@@ -6,7 +6,9 @@ Write rules:
   never race on entity creation or supersession). Provenance, entities, facts,
   memories, embeddings and outbox events land together or not at all.
 - Idempotent: if provenance for the `outcome_id` already exists, nothing is
-  written and the earlier result is rebuilt from the rows it created.
+  extracted or written and the earlier result is rebuilt from the rows it
+  created (same ids; `deduplicated` is not recoverable and reads 0, and id
+  order may differ). The check runs before extraction and again under the lock.
 - Memory text (the eval label mapping relies on it, evals/README.md): a
   semantic memory's text is the learning's `statement`; a procedural memory's
   text is the procedure's `statement`; the outcome's episodic memory text is
@@ -21,6 +23,7 @@ Write rules:
 
 from __future__ import annotations
 
+import inspect
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -47,8 +50,8 @@ from archive.graph import reconcile
 from archive.graph.casefold import fold
 from archive.graph.resolve import EntityResolver
 from archive.store import outbox
+from archive.store.locks import COMMIT_LOCK
 
-COMMIT_LOCK = 0x434F4D4D  # "COMM": one committer per tenant at a time
 DEFAULT_IMPORTANCE = 0.5
 
 # predicates whose object is an entity, and that entity's kind
@@ -61,7 +64,14 @@ OBJECT_KIND: dict[str, str] = {
     "uses_laptop": "thing", "owns": "thing", "uses": "thing", "part_of": "thing",
     "related_to": "thing",
 }  # fmt: skip
-THING_SUBJECT = frozenset({"located_in", "status_of", "deadline_of", "part_of"})
+# predicates whose subject is a person; any other subject starts as `thing`
+PERSON_SUBJECT = frozenset({
+    "lives_in", "works_at", "job_title", "born_on", "born_in", "nationality",
+    "native_language", "spouse_of", "primary_email", "primary_phone", "preferred_name",
+    "uses_laptop", "uses_os", "likes", "dislikes", "prefers", "knows", "friend_of",
+    "family_of", "speaks", "visited", "interested_in", "skilled_in", "studies", "co_leads",
+    "attended", "timezone",
+})  # fmt: skip
 
 
 # ------------------------------------------------------------------ steps ---
@@ -135,9 +145,9 @@ async def extract(
     known = [r[0] for r in await cur.fetchall()]
     cur = await conn.execute("SELECT name FROM predicates ORDER BY name")
     predicates = [r[0] for r in await cur.fetchall()]
-    try:
+    if "predicates" in inspect.signature(extractor.extract).parameters:
         result = await extractor.extract(outcome.summary, episodes, known, predicates=predicates)
-    except TypeError:  # an Extractor without the optional keyword
+    else:  # an Extractor without the optional keyword
         result = await extractor.extract(outcome.summary, episodes, known)
     total = 0
     learnings = []
@@ -348,7 +358,7 @@ async def _write_fact_learning(
 ) -> None:
     predicate = normalize_predicate(learning.predicate or "noted")
     functional = await _ensure_predicate(conn, predicate)
-    subject_kind = "thing" if predicate in THING_SUBJECT else "person"
+    subject_kind = "person" if predicate in PERSON_SUBJECT else "thing"
     subject = await resolver.resolve(learning.subject or "self", subject_kind)
     obj = await _object_ref(conn, resolver, predicate, learning)
     state.touch(subject.id, obj.entity_id)
@@ -509,5 +519,8 @@ async def run(
     outcome = validate(payload)
     outcome, redactions = scrub_outcome(outcome)
     redactions += int(payload.get("redactions", 0))
+    previous = await _existing_result(conn, outcome.outcome_id, redactions)
+    if previous is not None:  # seen: no second extraction call (ARCHITECTURE §4 step 1)
+        return previous
     extracted = await extract(conn, outcome, extractor)
     return await write(conn, outcome, extracted, redactions, embedder, settings)

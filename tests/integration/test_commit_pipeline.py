@@ -321,3 +321,47 @@ async def test_write_is_atomic(archive, monkeypatch):
         assert await rows(brain, f"SELECT count(*) FROM {table}") == [(0,)]
     async with brain.pool.connection() as c:
         assert await check_invariants(c) == []
+
+
+async def test_literal_objects_fold_turkish_i(archive):
+    brain = await archive.for_person("fold-literal")
+    pref = lambda o: Learning(statement=f"Deniz prefers {o}.", subject="Deniz",  # noqa: E731
+                              predicate="prefers", object=o)  # fmt: skip
+    await commit_and_drain(brain, outcome("f1", pref("IŞIK")))
+    _, s = await commit_and_drain(brain, outcome("f2", pref("ışık")))
+    assert s.result.deduplicated == 1
+    assert (await rows(brain, "SELECT count(*) FROM facts"))[0][0] == 1
+
+
+async def test_subject_then_object_is_one_entity_with_refined_kind(archive):
+    brain = await archive.for_person("kinds")
+    await commit_and_drain(
+        brain,
+        outcome("k1",
+                Learning(statement="Robotik Kulübü competes in TEKNOFEST.",
+                         subject="Robotik Kulübü", predicate="competes_in", object="TEKNOFEST"),
+                Learning(statement="Ece Kaya co-leads Robotik Kulübü.", subject="Ece Kaya",
+                         predicate="co_leads", object="Robotik Kulübü")),
+    )  # fmt: skip
+    ents = await rows(brain, "SELECT kind, canonical_name FROM entities ORDER BY 2")
+    assert ents.count(("org", "Robotik Kulübü")) == 1
+    assert [n for _, n in ents].count("Robotik Kulübü") == 1
+    assert await invariants(brain) == {}
+
+
+async def test_rerun_does_not_call_the_extractor_again(test_settings):
+    stub = StubExtractor()
+    a = await Archive.connect(test_settings, embedder=FakeEmbedder(32), extractor=stub)
+    try:
+        brain = await a.for_person("no-second-extract")
+        acc, _ = await commit_and_drain(brain, outcome("nx", summary="Talked to Ayla"))
+        assert len(stub.calls) == 1
+        async with brain.pool.connection() as c:
+            cur = await c.execute("SELECT payload FROM jobs WHERE id = %s", (acc.job_id,))
+            payload = (await cur.fetchone())[0]
+            await commit_jobs.handle_commit(
+                c, payload, embedder=brain.embedder, extractor=stub, settings=brain.settings
+            )
+        assert len(stub.calls) == 1
+    finally:
+        await a.close()
