@@ -5,7 +5,7 @@
 | Value | Embedder |
 |---|---|
 | `fake` or `fake:<dim>` | `FakeEmbedder` (deterministic hashing, tests and fake evals) |
-| `fastembed:<model_name>:<dim>` | `FastEmbedEmbedder` (real model; runtime added by T-008) |
+| `fastembed:<model_name>[@<revision>]:<dim>` | `FastEmbedEmbedder` (real model, fastembed / ONNX runtime, T-008) |
 """
 
 from __future__ import annotations
@@ -25,10 +25,12 @@ def from_spec(spec: str, cache_dir: str | None = None) -> Embedder:
         from archive.embed.fastembed_impl import FastEmbedEmbedder
 
         _, rest = spec.split(":", 1)
-        model_name, _, dim = rest.rpartition(":")
+        model, _, dim = rest.rpartition(":")
+        model_name, _, revision = model.partition("@")
         if not model_name or not dim.isdigit():
-            raise ValueError(f"ARCHIVE_EMBEDDER {spec!r}: expected fastembed:<model>:<dim>")
-        return FastEmbedEmbedder(model_name, int(dim), cache_dir=cache_dir)
+            raise ValueError(f"ARCHIVE_EMBEDDER {spec!r}: expected fastembed:<model>[@<rev>]:<dim>")
+        return FastEmbedEmbedder(model_name, int(dim), revision=revision or "main",
+                                 cache_dir=cache_dir)  # fmt: skip
     raise ValueError(f"unknown ARCHIVE_EMBEDDER {spec!r}")
 
 

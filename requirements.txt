@@ -10,3 +10,7 @@ python-dotenv>=1.0
 httpx>=0.27
 fastapi>=0.111
 uvicorn>=0.30
+# Embedding runtime (ADR-0004, T-008): ONNX via fastembed. Not on Windows ARM64:
+# its dependency py-rust-stemmers has no win-arm64 wheel (checked on PyPI
+# 2026-11-07); the laptop uses ARCHIVE_EMBEDDER=fake.
+fastembed>=0.9,<0.10; platform_machine != "ARM64"

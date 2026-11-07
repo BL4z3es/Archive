@@ -87,7 +87,7 @@ async def recent_for_task(tenant: TenantArchive, task_id: str, limit: int = 20) 
         cur = conn.cursor(row_factory=class_row(Episode))
         await cur.execute(
             f"SELECT {COLS} FROM episodes WHERE task_id = %s "
-            "ORDER BY occurred_at DESC, recorded_at DESC LIMIT %s",
+            "ORDER BY occurred_at DESC, recorded_at DESC, id DESC LIMIT %s",
             (task_id, limit),
         )
         return await cur.fetchall()
