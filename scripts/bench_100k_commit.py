@@ -67,7 +67,7 @@ async def main() -> int:
             status = await t.commit_status(acc.job_id)
             assert status.status == "done", status
         for name, xs in (("commit_accept", accept), ("commit_processed", processed)):
-            p95 = statistics.quantiles(xs, n=100)[94]
+            p95 = statistics.quantiles(xs, n=100, method="inclusive")[94]
             print(f"{name}: n={len(xs)} p50={statistics.median(xs):.1f} p95={p95:.1f} "
                   f"max={max(xs):.1f} ms")  # fmt: skip
     finally:
