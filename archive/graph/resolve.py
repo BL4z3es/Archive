@@ -111,10 +111,10 @@ class EntityResolver:
 
     async def trigram(self, folded: str, kind: str) -> UUID | None:
         cur = await self.conn.execute(
-            "SELECT id, kind FROM entities WHERE merged_into IS NULL AND kind <> 'self' "
+            "SELECT id, kind FROM entities WHERE merged_into IS NULL AND kind = %s "
             "AND similarity(name_folded, %s) >= %s "
             "ORDER BY similarity(name_folded, %s) DESC, created_at LIMIT 5",
-            (folded, self.trgm_threshold, folded),
+            (kind, folded, self.trgm_threshold, folded),
         )
         for eid, ekind in await cur.fetchall():
             if _kinds_agree(ekind, kind, fuzzy=True):
@@ -122,7 +122,7 @@ class EntityResolver:
         return None
 
     async def vector(self, vec: list[float], kind: str) -> UUID | None:
-        hits = await registry.nearest(self.conn, self.record, self.embedder, vec, 5, entities=True)
+        hits = await registry.nearest(self.conn, self.record, self.embedder, vec, 25, entities=True)
         for eid, distance in hits:
             if 1.0 - distance < self.vector_threshold:
                 break
