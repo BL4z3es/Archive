@@ -45,6 +45,10 @@ How evidence was produced: probe scripts (kept outside the repo, in the session 
 | H-26 | info | Client SDK differences from the library, documented in its docstring |
 | H-27 | low | Forgotten rows survive in WAL, free space and older backups (ADR-0010 T6); no VACUUM or re-apply on restore |
 | H-28 | low | `ArchiveClient` accepts plain `http` to a remote host; the token would travel unencrypted off Tailscale |
+| H-29 | medium | Forget by `text_match` misses episode senders (`actor`) and caller ids (task, outcome, dedupe key, job result, outbox) |
+| H-30 | low | Unsalted selector hash in the audit log confirms a guessed forgotten name |
+| H-31 | low | A common 3-letter `text_match` ("the", "bir") still matches most memories; irreversible |
+| H-32 | low | httpx INFO logs put person ids and entity names in the orchestrator's logs |
 
 Tenant isolation held in every attempt (see "What was checked and found clean"). No SQL injection was found.
 
@@ -220,14 +224,14 @@ What the first review found, all fixed before the merge and pinned by tests in `
 |---|---|---|
 | Forgetting a semantic memory left its fact `active`, still shown by `entity()` and export | The fact goes with its memory | `test_superseded_history_pointing_at_forgotten_is_retracted` |
 | Forgetting an entity revived duplicates merged into it (`merged_into = NULL`) | Merged duplicates are forgotten with it | `test_entity_forget_takes_merged_duplicates` |
-| `text_match` left the text in working-set items and goals, entity names and summaries, signal payloads, and `jobs.payload` (the commit's outcome and the forget's own `text_match`) | No copy anywhere: a scan of every text, jsonb, array and tsvector column of every table finds nothing | `test_text_match_leaves_no_copy_anywhere`, `test_redacted_forget_payload_reruns_as_noop`, `test_queued_commit_holding_the_text_is_failed` |
-| `text_match="a"` deleted every memory, and "Can" matched "cancel" | Folded, at least 3 characters, whole words only; LIKE wildcards are literal | `test_short_or_partial_text_match_cannot_wipe_a_tenant` |
+| `text_match` left the text in working-set items and goals, entity names and summaries, signal payloads, and `jobs.payload` (the commit's outcome and the forget's own `text_match`) | No copy in the content columns: in the test's tenant, a scan of every text, jsonb, array and tsvector column of every table finds nothing. The fixture puts the text only in content (memories, facts, entities, episodes' content and metadata, working sets, signals, job payloads); caller ids and episode senders are not covered (H-29, H-9) | `test_text_match_leaves_no_copy_anywhere`, `test_redacted_forget_payload_reruns_as_noop`, `test_queued_commit_holding_the_text_is_failed` |
+| `text_match="a"` deleted every memory, and "Can" matched "cancel" | Folded, at least 3 characters, whole words only; LIKE wildcards are literal. A common 3-letter word is still accepted (H-31) | `test_short_or_partial_text_match_cannot_wipe_a_tenant` |
 
 Checked clean by the review:
 - `confirmed=True` is required at the API (409) and again in the job handler.
 - The delete is one transaction under `COMMIT_LOCK`, so a crash rolls back. A re-claimed job is a no-op.
 - All SQL is parameterised, and table names go through `sql.Identifier`.
-- The `memory.forgotten` outbox event carries counts and a selector hash only (I8).
+- The `memory.forgotten` outbox event carries counts and a selector hash only (I8). The hash itself is a guessing oracle (H-30).
 - Tenants stay isolated.
 
 Remaining, ranked:
@@ -235,16 +239,37 @@ Remaining, ranked:
 - **H-21 (medium): a commit already running when a forget starts can write the forgotten text afterwards.**
   - The running commit holds its payload in memory and waits for the commit lock. The forget fails only queued commit jobs.
   - Proposed task: "Commit re-reads its job under the commit lock and stops if a forget redacted it".
+- **H-29 (medium): `text_match` does not reach episode senders or caller ids.**
+  - Episodes match on `content_folded` and `metadata` only (`archive/forget/core.py`), never `actor`.
+  - Forgetting a person by name therefore leaves every episode they sent (a WhatsApp or email sender) with its content, unless the body names them.
+  - The name also stays where callers put it:
+    - task ids (`episodes.task_id`, `working_sets.task_id`);
+    - outcome ids (`provenance.outcome_id`, `jobs.dedupe_key`);
+    - `jobs.result`;
+    - the `memory.committed` outbox payload.
+    These extend H-9.
+  - Reproduced by the T-021 reviewer: after `text_match="Selma"`, a full scan still found "Selma" in those seven columns.
+  - Proposed task: "Forget matches `episodes.actor` (delete or redact those episodes) and redacts caller ids that contain the text".
+- **H-30 (low): the selector hash is unsalted sha256 over the raw `text_match`.**
+  - It is stored in the `memory.forgotten` event (Axiom's audit log, ADR-0006) and in the redacted forget job.
+  - Anyone holding the audit log can confirm a guessed forgotten name. The reviewer's probe matched "Selma" and rejected two other names.
+  - Proposed: a keyed hash (HMAC with a per-tenant secret) or a hash over ids only. ARCHITECTURE §10 says only "selector hash", so either fits.
+- **H-31 (low, irreversible): a common 3-letter word still matches most memories.**
+  - Examples: "the", "and", Turkish "bir".
+  - It needs `confirmed=True`, but the loss cannot be undone.
+  - Proposed on BOARD: a stopword list or a match-count cap that asks for re-confirmation.
 - **H-22 (low): with `entity_ids`, a shared memory survives as the contract says.**
   - Only the forgotten id is removed from it, so its text, and a consolidation summary quoting it, can still name the entity. This is documented in `archive/forget/core.py`.
   - `text_match` removes the name everywhere.
 - **H-23 (low): the job layer cannot hard-delete.**
   - A forgotten outcome's `jobs` row survives as `{"redacted": true}`, and the `outbox_events` rows carry ids only.
-  - Neither holds content, and nothing prunes old rows (H-8's backup procedure should include a retention rule).
+  - Neither holds content (caller ids aside, H-29), and nothing prunes old rows (H-8's backup procedure should include a retention rule).
+  - Pruning has a cost: the surviving commit row's `dedupe_key` is what stops a re-sent outcome with the same `outcome_id` from re-inserting forgotten content. A prune has to keep that protection, for example a tombstone of the key.
 - **H-27 (low): a forget deletes rows, but Postgres keeps the old tuples.**
   - They stay in WAL and free space until vacuum and checkpoints recycle them, and in every backup taken before the forget.
   - This is ADR-0010's threat T6. Only per-tenant key destruction would close it, and the ADR does not adopt that.
   - The forget path runs no `VACUUM`. Proposed: "after a forget, `VACUUM` the touched tables and record the forget so a restore from an older backup re-applies it".
+  - Still owed: ADR-0010 follow-up step 7 puts this residue note in docs/RUNBOOK.md, which has nothing on forget yet.
 - **H-24 (info): forgetting a current fact retracts the one it superseded.**
   - The person then has no current value for that predicate. This is conservative and documented.
 
@@ -276,6 +301,8 @@ Remaining:
   - The bearer token would then cross the network unencrypted. The deployment is loopback or Tailscale only (ADR-0009), which encrypts the hop.
   - The SDK does not check this. Proposed: refuse `http://` unless the host is loopback or a `.ts.net` name.
 - **Checked clean:** the client never logs request bodies, and does not retry non-idempotent calls (review probe).
+- **H-32 (low): httpx logs every request URL at INFO,** for example `HTTP Request: GET .../v1/persons/<pid>/entities/<name>`.
+  - An orchestrator logging at INFO therefore records person ids and entity names. This is the client-side twin of H-7. The token is not exposed.
 - **H-26 (info): differences from the library are documented in the client's module docstring.**
   - Transport errors surface as `httpx.TransportError`.
   - The SDK defines its own `Unauthorized` and `JobNotFound` classes.
