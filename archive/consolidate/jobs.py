@@ -391,9 +391,17 @@ async def handle(
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
         last = await _report_row(conn, "finished_at IS NOT NULL", ())
         frm, to = parse_window(payload, last.window_to if last else None)
-        # Idempotent: a finished run that already reaches `to` covers this job, whatever
-        # window was recomputed (a re-claimed job after a crash, or a repeated request).
-        same = await _report_row(conn, "finished_at IS NOT NULL AND window_to >= %s", (to,))
+        # Idempotent. An explicit window (a backfill) is done only by a run of exactly that
+        # window. An implicit (nightly) one is done by any finished run reaching `to`,
+        # whatever window was recomputed (a re-claimed job after a crash, a repeat).
+        if payload.get("window_from") and payload.get("window_to"):
+            same = await _report_row(
+                conn,
+                "finished_at IS NOT NULL AND window_from = %s AND window_to = %s",
+                (frm, to),
+            )
+        else:
+            same = await _report_row(conn, "finished_at IS NOT NULL AND window_to >= %s", (to,))
         if same is not None:
             return same
         started = datetime.now(UTC)

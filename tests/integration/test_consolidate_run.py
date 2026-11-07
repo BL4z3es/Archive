@@ -284,3 +284,18 @@ async def test_rerun_after_missed_nights_is_idempotent(archive):
         b, "SELECT started_at, finished_at FROM consolidation_runs WHERE id = %s", first.run_id
     )
     assert finished >= started
+
+
+async def test_explicit_backfill_window_runs_once_and_is_its_own_report(archive):
+    b = await archive.for_person("cons-backfill")
+    nightly = await run(b, {"scheduled_for": NOW.isoformat()})
+    back = {
+        "window_from": (NOW - timedelta(days=5)).isoformat(),
+        "window_to": (NOW - timedelta(days=4)).isoformat(),
+    }
+    first = await run(b, back)
+    again = await run(b, back)
+    assert first.run_id != nightly.run_id  # an older explicit window is not "covered"
+    assert again.run_id == first.run_id
+    assert first.window_to == NOW - timedelta(days=4)
+    assert await rows(b, "SELECT count(*) FROM consolidation_runs") == [(2,)]
