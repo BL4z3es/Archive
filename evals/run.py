@@ -6,6 +6,8 @@
   tenant dropped afterwards.
 - `--compare BASELINE.md`: prints PASS or FAIL for the R11 gate; exit 1 on FAIL.
 - Exit 2 when the library target cannot run yet (a facade method not built).
+- `--repeat N`: N replays; exit 3 if a quality metric differs between them (the
+  R11 gate is only meaningful if the same code gives the same numbers).
 """
 
 from __future__ import annotations
@@ -73,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--target", choices=["fake", "library"], default="library")
     p.add_argument("--out", type=Path)
     p.add_argument("--compare", type=Path, help="baseline report; prints the gate verdict")
+    p.add_argument("--repeat", type=int, default=1,
+                   help="run N times; exit 3 if quality metrics differ")  # fmt: skip
     args = p.parse_args(argv)
     suite = DATASETS / args.suite
     if not (suite / "timeline.jsonl").exists():
@@ -82,10 +86,14 @@ def main(argv: list[str] | None = None) -> int:
     meta = {"git_sha": sha, "target": args.target, "date": datetime.now(UTC).isoformat()}
     runner = run_fake if args.target == "fake" else run_library
     try:
-        res = asyncio.run(runner(suite, meta))
+        runs = [asyncio.run(runner(suite, dict(meta))) for _ in range(max(args.repeat, 1))]
     except NotImplementedError as exc:
         print(f"target {args.target} cannot run yet: {exc} is not built", file=sys.stderr)
         return 2
+    res = runs[0]
+    quality = ("recall@5", "recall@10", "mrr", "stale_rate", "isolation_violations")
+    drift = [(k, [r.metrics[k] for r in runs]) for k in quality
+             if len({round(r.metrics[k], 9) for r in runs}) > 1]  # fmt: skip
     failures = None
     if args.compare is not None:
         failures = gate.failures(res.metrics, gate.read_metrics(args.compare))
@@ -98,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
                                                   "isolation_violations", "p95_ms")))  # fmt: skip
     if res.replay_errors:
         print(f"{len(res.replay_errors)} replay errors (see report)", file=sys.stderr)
+    if drift:
+        print("NONDETERMINISTIC: " + "; ".join(f"{k} {v}" for k, v in drift), file=sys.stderr)
+        return 3
     if failures is not None:
         print("GATE PASS" if not failures else "GATE FAIL\n" + "\n".join(failures))
         return 1 if failures else 0

@@ -150,7 +150,7 @@ async def replay(
             if spec.get("summary"):
                 labels.created[spec["summary"]] = ids
                 labels.text[spec["summary"]] = norm(outcome.summary)
-            for lab, learning in zip(spec.get("learnings", []), outcome.learnings, strict=False):
+            for lab, learning in zip(spec.get("learnings", []), outcome.learnings, strict=True):
                 labels.created[lab] = ids
                 labels.text[lab] = norm(learning.statement)
         elif kind == "working_set_open":
@@ -198,8 +198,8 @@ class QuestionResult:
         return 1.0 / min(ranks) if ranks else 0.0
 
     def stale(self, k: int = 10) -> bool | None:
-        if not self.must_exclude:
-            return None
+        if not self.must_exclude or self.category == "task_isolation":
+            return None  # isolation notes are not memories; they are counted as violations
         return any((r := self.rank_of(lab)) and r <= k for lab in self.must_exclude)
 
 

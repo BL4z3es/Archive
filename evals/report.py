@@ -9,6 +9,10 @@ from evals.harness import CORE, SuiteResult
 SHOWN = (*CORE[:5], "abstention_precision", "p50_ms", "p95_ms")
 
 
+NA_IN = {"abstention": ("recall@5", "recall@10", "mrr", "stale_rate"),
+         "task_isolation": ("recall@5", "recall@10", "mrr", "stale_rate")}  # fmt: skip
+
+
 def _fmt(name: str, v: float) -> str:
     return f"{v:.1f}" if name.endswith("_ms") else f"{v:.3f}" if v % 1 else f"{v:.0f}"
 
@@ -35,9 +39,8 @@ def render(res: SuiteResult, gate: list[str] | None = None) -> str:
     ]
     for cat, cm in res.by_category.items():
         cols = ("recall@5", "recall@10", "mrr", "stale_rate", "isolation_violations")
-        lines.append(
-            f"| {cat} | {cm['questions']:.0f} | " + " | ".join(_fmt(c, cm[c]) for c in cols) + " |"
-        )
+        cells = ["n/a" if c in NA_IN.get(cat, ()) else _fmt(c, cm[c]) for c in cols]
+        lines.append(f"| {cat} | {cm['questions']:.0f} | " + " | ".join(cells) + " |")
     worst = sorted(
         res.questions,
         key=lambda q: (

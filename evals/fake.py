@@ -104,7 +104,7 @@ class FakeArchive:
             overlap = len(terms & words) / max(len(terms), 1)
             if overlap >= 0.34:  # a third of the query words: below that, abstain
                 scored.append((overlap, m))
-        scored.sort(key=lambda t: (-t[0], str(t[1].id)))
+        scored.sort(key=lambda t: (-t[0], fold(t[1].text), t[1].valid_from))  # stable
         top = [RecalledMemory(id=m.id, kind=m.kind, text=m.text, score=s, valid_from=m.valid_from,
                               valid_to=m.valid_to, entity_ids=[], why={"overlap": s})
                for s, m in scored[: query.k]]  # fmt: skip
