@@ -7,7 +7,8 @@
 - `--compare BASELINE.md`: prints PASS or FAIL for the R11 gate; exit 1 on FAIL.
 - Exit 2 when the library target cannot run yet (a facade method not built).
 - `--repeat N`: N replays; exit 3 if a quality metric differs between them (the
-  R11 gate is only meaningful if the same code gives the same numbers).
+  R11 gate is only meaningful if the same code gives the same numbers); p50
+  and p95 are reported as the median over the replays. Build baselines with it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import secrets
+import statistics
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -33,7 +35,8 @@ def git_sha() -> str:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
                              text=True, check=True, cwd=ROOT).stdout.strip()  # fmt: skip
         dirty = subprocess.run(["git", "status", "--porcelain", "--", "archive", "evals"],
-                               capture_output=True, text=True, cwd=ROOT).stdout.strip()  # fmt: skip
+                               capture_output=True, text=True, cwd=ROOT.parent).stdout  # fmt: skip
+        dirty = "\n".join(ln for ln in dirty.splitlines() if "evals/reports/" not in ln).strip()
         return sha + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
@@ -91,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"target {args.target} cannot run yet: {exc} is not built", file=sys.stderr)
         return 2
     res = runs[0]
+    if len(runs) > 1:  # latency is noisy run to run: report the median over the replays
+        for key in ("p50_ms", "p95_ms"):
+            res.metrics[key] = statistics.median(r.metrics[key] for r in runs)
+        res.meta["latency"] = f"median of {len(runs)} replays"
     quality = ("recall@5", "recall@10", "mrr", "stale_rate", "isolation_violations")
     drift = [(k, [r.metrics[k] for r in runs]) for k in quality
              if len({round(r.metrics[k], 9) for r in runs}) > 1]  # fmt: skip
