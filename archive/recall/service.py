@@ -109,7 +109,7 @@ async def vector_retriever(
         where, wparams = memory_filter(q)
         query = sql.SQL(
             "SELECT m.id FROM {} e JOIN memories m ON m.id = e.memory_id WHERE {} "
-            "ORDER BY e.vec <=> %s::vector LIMIT %s"
+            "ORDER BY e.vec <=> %s::vector, m.text_folded, m.valid_from LIMIT %s"
         ).format(sql.Identifier(record.table_name), where)
         async with conn.transaction():
             await conn.execute(f"SET LOCAL hnsw.ef_search = {int(params.hnsw_ef_search)}")
