@@ -175,6 +175,7 @@ from archive.extract.fake import strip_case  # noqa: E402
         ("kahveyi", "acc", "kahve"),
         ("müziği", "acc", "müzik"),
         ("köyü", "acc", "köy"),
+        ("dağı", "acc", "dağ"),
         ("İzmire", "dat", "İzmir"),
         ("Bursaya", "dat", "Bursa"),
         ("Bursa'ya", "dat", "Bursa"),

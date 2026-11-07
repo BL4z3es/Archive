@@ -70,7 +70,9 @@ def strip_case(word: str, case: str | None) -> str:
     Apostrophe forms split at the apostrophe (İzmir'de, Bursa'ya). Bare forms:
     the buffer-y form (kahve+yi, Bursa+ya) is taken only when the stem left
     ends in a vowel and has at least 3 letters; otherwise the consonant form
-    (çay+ı, köy+ü, İzmir+e), with a final ğ read back as k (müziği -> müzik).
+    (çay+ı, köy+ü, İzmir+e), with a final ğ read back as k on stems of 2+
+    syllables (müziği -> müzik; dağı stays dağ). Known M1 limits, no word list:
+    suyu -> suy, sarayı -> sara, kitabı -> kitab (b/p softening).
     """
     if case is None:
         return word
@@ -89,7 +91,8 @@ def strip_case(word: str, case: str | None) -> str:
         return w[:-2]
     if w[-2] not in VOWELS:
         stem = w[:-1]
-        return stem[:-1] + "k" if case == "acc" and stem.endswith("ğ") else stem
+        softened = case == "acc" and stem.endswith("ğ") and sum(c in VOWELS for c in stem) >= 2
+        return stem[:-1] + "k" if softened else stem  # müziği -> müzik, but dağı -> dağ
     return w
 
 
