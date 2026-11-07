@@ -77,13 +77,17 @@ async def test_validation_error_does_not_echo_input(app_client):
     assert secret not in r.text and "not-a-date" not in r.text
 
 
-async def test_unbuilt_methods_answer_501_with_task(app_client):
+async def test_rehydrate_and_forget_routes_are_live(app_client):
     r = await app_client.post("/v1/persons/p/rehydrate", headers=AUTH,
                               json={"task_id": "t", "token_budget": 100})  # fmt: skip
     assert r.status_code == 404 and r.json()["error"] == "working_set_not_found"  # T-014 built
     forget = {"memory_ids": [], "text_match": "x", "confirmed": True}
     r = await app_client.post("/v1/persons/p/forget", headers=AUTH, json=forget)
-    assert r.status_code == 501 and r.json()["task"] == "T-019"
+    assert r.status_code == 202 and r.json()["kind"] == "forget"  # T-019 built
+    r = await app_client.post(
+        "/v1/persons/p/forget", headers=AUTH, json={**forget, "confirmed": False}
+    )
+    assert r.status_code == 409 and r.json()["error"] == "not_confirmed"
 
 
 async def test_entity_and_unknown_job_404(app_client):

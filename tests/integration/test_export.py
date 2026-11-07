@@ -69,14 +69,14 @@ async def commit_and_drain(brain, o):
     return acc, await brain.commit_status(acc.job_id)
 
 
-async def rows(brain, query, *args):
+async def rows(brain, query, args=()):
     async with brain.pool.connection() as c:
-        cur = await c.execute(query, args)
+        cur = await c.execute(query, args or None)
         return await cur.fetchall()
 
 
-async def one(brain, query, *args):
-    got = await rows(brain, query, *args)
+async def one(brain, query, args=()):
+    got = await rows(brain, query, args)
     assert len(got) == 1, got
     return got[0]
 
@@ -122,11 +122,12 @@ async def test_export_depth_1(archive):
     assert len(bundle.entities) == 3  # Deniz, Ankara, Teknofest
     names = {e.canonical_name for e in bundle.entities}
     assert names == {"Deniz Aydin", "Ankara", "Teknofest"}
+    ids = {e.id for e in bundle.entities}
     # two facts: lives_in Ankara, works_at Teknofest
     assert len(bundle.facts) == 2
     for f in bundle.facts:
         assert f.subject_id == deniz
-        assert f.object_id in names
+        assert f.object_id in ids
     # provenance entries for both facts
     assert len(bundle.provenance) == 1  # same outcome_id, same provenance row
     assert all(p.episode_count == 0 for p in bundle.provenance)
@@ -149,9 +150,9 @@ async def test_export_depth_2_graph_hops(archive):
         outcome(
             "e2",
             Learning(
-                statement="Robotik Kulubu competes in Teknofest.",
+                statement="Robotik Kulubu is a member of Teknofest.",
                 subject="Robotik Kulubu",
-                predicate="competes_in",
+                predicate="member_of",  # org object: the same Teknofest entity
                 object="Teknofest",
             ),
             Learning(
@@ -169,7 +170,7 @@ async def test_export_depth_2_graph_hops(archive):
     names = {e.canonical_name for e in bundle.entities}
     assert names == {"Deniz Aydin", "Ankara", "Teknofest", "Robotik Kulubu"}
     # facts kept: subject and object both exported; co_leads (Ayla) is dropped
-    assert {f.predicate for f in bundle.facts} == {"lives_in", "works_at", "competes_in"}
+    assert {f.predicate for f in bundle.facts} == {"lives_in", "works_at", "member_of"}
     all_ent = {e.id for e in bundle.entities}
     for f in bundle.facts:
         assert f.subject_id in all_ent
@@ -192,9 +193,9 @@ async def test_export_clamped_at_max_depth(archive):
         outcome(
             "e2",
             Learning(
-                statement="Robotik Kulubu competes in Teknofest.",
+                statement="Robotik Kulubu is a member of Teknofest.",
                 subject="Robotik Kulubu",
-                predicate="competes_in",
+                predicate="member_of",  # org object: the same Teknofest entity
                 object="Teknofest",
             ),
             Learning(
@@ -236,7 +237,7 @@ async def test_export_excludes_merged_entities(archive):
     async with brain.pool.connection() as c:
         cur = await c.execute(
             "INSERT INTO entities (kind, canonical_name, name_folded, merged_into) "
-            "VALUES ('place', 'Istanbul (dup)', 'istanbul dup', %s) RETURNING id",
+            "VALUES ('place', 'Istanbul (dup)', 'istanbul (dup)', %s) RETURNING id",  # fold()
             (ist,),
         )
         (dup_id,) = await cur.fetchone()

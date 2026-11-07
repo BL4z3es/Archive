@@ -69,14 +69,14 @@ async def commit_and_drain(brain, o):
     return acc, await brain.commit_status(acc.job_id)
 
 
-async def rows(brain, query, *args):
+async def rows(brain, query, args=()):
     async with brain.pool.connection() as c:
-        cur = await c.execute(query, args)
+        cur = await c.execute(query, args or None)
         return await cur.fetchall()
 
 
-async def one(brain, query, *args):
-    got = await rows(brain, query, *args)
+async def one(brain, query, args=()):
+    got = await rows(brain, query, args)
     assert len(got) == 1, got
     return got[0]
 
@@ -165,9 +165,9 @@ async def test_forget_by_entity(archive):
         outcome(
             "e2",
             Learning(
-                statement="Robotik Kulubu competes in Teknofest.",
+                statement="Robotik Kulubu is a member of Teknofest.",
                 subject="Robotik Kulubu",
-                predicate="competes_in",
+                predicate="member_of",  # org object: the same Teknofest entity
                 object="Teknofest",
             ),
             Learning(
@@ -398,7 +398,8 @@ async def test_isolation_forget_in_a_leaves_b(archive):
     await commit_and_drain(b, outcome("iso", lives("Ankara")))
     await forget_now(a, text_match="Ankara", confirmed=True)
     assert await rows(a, "SELECT count(*) FROM memories WHERE text LIKE '%Ankara%'") == [(0,)]
-    assert await rows(b, "SELECT count(*) FROM memories WHERE text LIKE '%Ankara%'") == [(2,)]
+    # b keeps its semantic "Deniz Aydin lives in Ankara." (the episodic summary has no city)
+    assert await rows(b, "SELECT count(*) FROM memories WHERE text LIKE '%Ankara%'") == [(1,)]
     r = await b.recall(RecallQuery(text="Ankara", k=10))
     assert r.memories
     assert await invariants(a) == {} and await invariants(b) == {}
