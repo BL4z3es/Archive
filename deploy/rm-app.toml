@@ -1,7 +1,9 @@
 # Remote Manager app manifest for Archive (ADR-0009 §Operate, RM docs/apps.md).
 # Installed by deploy/install.sh (on_install) as /etc/remote-manager/apps.d/archive.toml
 # after `--check-app` validates it. Every action runs as the archive OS user,
-# argv only, never a shell; parameters only as whole argv elements.
+# argv only, never a shell; parameters only as whole argv elements. RM passes an
+# action only its own `env`, so production actions name the production cluster
+# explicitly (not secrets: socket + peer auth); eval-seed uses the dev cluster.
 
 id = "archive"
 name = "Archive"
@@ -41,6 +43,7 @@ description = "Schema versions of the control database and every tenant (read-on
 argv = ["/srv/archive/env/bin/python", "-m", "archive.migrate", "--status"]
 cwd = "/srv/archive"
 run_as = "archive"
+env = { ARCHIVE_PG_HOST = "/var/run/postgresql", ARCHIVE_PG_PORT = "5433", ARCHIVE_PG_USER = "archive", ARCHIVE_PG_PASSWORD = "", ARCHIVE_DB_PREFIX = "archive" }
 
 [[actions]]
 id = "consolidate-now"
@@ -49,6 +52,7 @@ description = "Enqueue a consolidation job for one person"
 argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "consolidate", "{person_id}"]
 cwd = "/srv/archive"
 run_as = "archive"
+env = { ARCHIVE_PG_HOST = "/var/run/postgresql", ARCHIVE_PG_PORT = "5433", ARCHIVE_PG_USER = "archive", ARCHIVE_PG_PASSWORD = "", ARCHIVE_DB_PREFIX = "archive" }
 confirm = true
 params = [
   { name = "person_id", label = "Person id", type = "string", pattern = "[A-Za-z0-9_.:@-]{1,200}", max_length = 200 },
@@ -61,6 +65,7 @@ description = "Read-only DATA_MODEL invariant check (I1 to I9) on every tenant"
 argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "invariants"]
 cwd = "/srv/archive"
 run_as = "archive"
+env = { ARCHIVE_PG_HOST = "/var/run/postgresql", ARCHIVE_PG_PORT = "5433", ARCHIVE_PG_USER = "archive", ARCHIVE_PG_PASSWORD = "", ARCHIVE_DB_PREFIX = "archive" }
 timeout_seconds = 600
 
 [[actions]]

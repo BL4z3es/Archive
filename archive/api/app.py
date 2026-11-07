@@ -19,7 +19,7 @@ import contextlib
 import hmac
 import logging
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -112,77 +112,97 @@ class Unauthorized(ArchiveError):
     code = "unauthorized"
 
 
-async def brain(request: Request, pid: str) -> TenantArchive:
-    return await request.app.state.archive.for_person(pid)
+def brain(request: Request, pid: str) -> Callable[[], Awaitable[TenantArchive]]:
+    """The person's TenantArchive, resolved lazily: only after the body validated,
+    so a malformed request never provisions a database."""
+
+    async def resolve() -> TenantArchive:
+        return await request.app.state.archive.for_person(pid)
+
+    return resolve
 
 
-Brain = Annotated[TenantArchive, Depends(brain)]
+Brain = Annotated[Callable[[], Awaitable[TenantArchive]], Depends(brain)]
 
 
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/v1/persons/{pid}", dependencies=[Depends(require_token)])
 
     @r.post("/episodes", status_code=201, response_model=EpisodeRef)
-    async def log_episode(body: EpisodeIn, t: Brain) -> Any:
+    async def log_episode(body: EpisodeIn, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.log_episode(body)
 
     @r.post("/outcomes", status_code=202, response_model=CommitAccepted)
-    async def commit(body: VerifiedOutcome, t: Brain) -> Any:
+    async def commit(body: VerifiedOutcome, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.commit(body)
 
     @r.get("/jobs/{job_id}")
-    async def job(job_id: UUID, t: Brain) -> Any:
+    async def job(job_id: UUID, tenant: Brain) -> Any:
+        t = await tenant()
         status = await t.job_status(job_id)
         if status.kind == "commit":
             return (await t.commit_status(job_id)).model_dump(mode="json")
         return status.model_dump(mode="json")
 
     @r.post("/recall", response_model=RecallResult)
-    async def recall(body: RecallQuery, t: Brain) -> Any:
+    async def recall(body: RecallQuery, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.recall(body)
 
     @r.post("/working-sets", status_code=201, response_model=WorkingSet)
-    async def open_ws(body: WorkingSetOpen, t: Brain) -> Any:
+    async def open_ws(body: WorkingSetOpen, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.open_working_set(body)
 
     @r.get("/working-sets/{task_id}", response_model=WorkingSet)
-    async def get_ws(task_id: str, t: Brain) -> Any:
+    async def get_ws(task_id: str, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.get_working_set(task_id)
 
     @r.post("/working-sets/{task_id}/items", response_model=WorkingSet)
-    async def add_ws(task_id: str, body: WorkingSetAdd, t: Brain) -> Any:
+    async def add_ws(task_id: str, body: WorkingSetAdd, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.add_to_working_set(task_id, body)
 
     @r.delete("/working-sets/{task_id}", status_code=204)
-    async def close_ws(task_id: str, t: Brain) -> Response:
+    async def close_ws(task_id: str, tenant: Brain) -> Response:
+        t = await tenant()
         await t.close_working_set(task_id)
         return Response(status_code=204)
 
     @r.post("/rehydrate", response_model=ContextPack)
-    async def rehydrate(body: RehydrateRequest, t: Brain) -> Any:
+    async def rehydrate(body: RehydrateRequest, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.rehydrate(body)
 
     @r.post("/signals", status_code=201, response_model=SignalRef)
-    async def signal(body: FeedbackSignalIn, t: Brain) -> Any:
+    async def signal(body: FeedbackSignalIn, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.signal(body)
 
     @r.post("/consolidate", status_code=202, response_model=JobRef)
-    async def consolidate(body: ConsolidateRequest, t: Brain) -> Any:
+    async def consolidate(body: ConsolidateRequest, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.consolidate(body)
 
     @r.get("/consolidation/latest")
-    async def latest(t: Brain) -> Any:
+    async def latest(tenant: Brain) -> Any:
+        t = await tenant()
         report = await t.latest_consolidation()
         if report is None:
             return _error(404, "not_found", "no consolidation run yet")
         return report.model_dump(mode="json")
 
     @r.post("/forget", status_code=202, response_model=JobRef)
-    async def forget(body: ForgetRequest, t: Brain) -> Any:
+    async def forget(body: ForgetRequest, tenant: Brain) -> Any:
+        t = await tenant()
         return await t.forget(body)
 
     @r.get("/entities/{name_or_id}")
-    async def entity(name_or_id: str, t: Brain) -> Any:
+    async def entity(name_or_id: str, tenant: Brain) -> Any:
+        t = await tenant()
         view = await t.entity(name_or_id)
         if view is None:
             return _error(404, "not_found", "no such entity")
@@ -190,10 +210,11 @@ def build_router() -> APIRouter:
 
     @r.get("/entities/{entity_id}/neighbors")
     async def neighbors(
-        entity_id: UUID, t: Brain, depth: int = 1, as_of: datetime | None = None,
+        entity_id: UUID, tenant: Brain, depth: int = 1, as_of: datetime | None = None,
     ) -> Any:  # fmt: skip
         if not 0 <= depth <= 2:
             return _error(422, "validation_failed", "depth must be 0, 1 or 2")
+        t = await tenant()
         return (await t.neighbors(entity_id, depth, as_of)).model_dump(mode="json")
 
     return r
@@ -231,9 +252,22 @@ def create_app(
             if owned:
                 await app.state.archive.close()
 
-    app = FastAPI(title="Archive", version="1", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="Archive", version="1", lifespan=lifespan, docs_url=None, redoc_url=None,
+        openapi_url=None,
+    )  # fmt: skip
     app.state.settings = settings
     install_error_handlers(app)
+
+    @app.middleware("http")
+    async def auth_first(request: Request, call_next: Any) -> Any:
+        """Authenticate /v1/persons/* before the body is parsed (401 beats 422)."""
+        if request.url.path.startswith("/v1/persons/"):
+            try:
+                require_token(request, request.headers.get("authorization"))
+            except Unauthorized as exc:
+                return _error(exc.http_status, exc.code, exc.message)
+        return await call_next(request)
 
     @app.get("/v1/health")
     async def health(request: Request) -> JSONResponse:

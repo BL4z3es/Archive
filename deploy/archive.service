@@ -20,9 +20,16 @@ WorkingDirectory=/srv/archive
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONUNBUFFERED=1
 Environment=HF_HOME=/srv/archive/data/models
+# Production database defaults (not secrets: socket + peer auth), so the unit can never
+# fall back to archive.config's dev-cluster defaults. EnvironmentFile overrides them.
+Environment=ARCHIVE_PG_HOST=/var/run/postgresql
+Environment=ARCHIVE_PG_PORT=5433
+Environment=ARCHIVE_PG_USER=archive
+Environment=ARCHIVE_PG_PASSWORD=
+Environment=ARCHIVE_DB_PREFIX=archive
 # Secrets live here, readable by archive only, never in the repository.
 EnvironmentFile=-/etc/archive/archive.env
-# Jobs run in archive-worker.service, so the API runs no in-process workers.
+# Jobs run in archive-worker.service; the env file also sets ARCHIVE_WORKERS=0.
 Environment=ARCHIVE_WORKERS=0
 
 ExecStart=/srv/archive/env/bin/python -m uvicorn archive.api.app:create_app --factory --host 127.0.0.1 --port 8795 --no-proxy-headers

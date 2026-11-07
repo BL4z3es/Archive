@@ -40,6 +40,8 @@ def test_conf_parses_and_defines_adr_values():
     text = (DEPLOY / "easy-deploy.conf").read_text()
     assert '"$PY" -m archive.migrate --control --all-tenants' in text
     assert '"$PY" -m archive.healthcheck' in text
+    assert text.count("require_production_env") >= 3  # defined + used by both hooks
+    assert "ENV_FILE=/etc/archive/archive.env" in text  # required, created by make-env.sh
     assert "SITE=" not in re.sub(r"#.*", "", text)  # never public
 
 
@@ -65,6 +67,9 @@ def test_units_have_required_keys(unit, execstart):
     ]  # fmt: skip
     for key in required:
         assert key in text, (unit, key)
+    for key in ("ARCHIVE_PG_HOST=/var/run/postgresql", "ARCHIVE_PG_PORT=5433",
+                "ARCHIVE_PG_USER=archive", "ARCHIVE_DB_PREFIX=archive"):  # fmt: skip
+        assert f"Environment={key}" in text, (unit, key)  # never the dev defaults
     after = next(line for line in text.splitlines() if line.startswith("After="))
     assert "postgresql@16-archive.service" in after and "caddy" not in text
 
@@ -91,6 +96,17 @@ def test_rm_manifest():
     for aid in ("deploy", "consolidate-now"):
         assert actions[aid].get("confirm"), aid
     assert {p["name"] for p in actions["consolidate-now"]["params"]} == {"person_id"}
+    for aid in ("migrate-status", "consolidate-now", "invariants"):  # production, explicitly
+        env = actions[aid]["env"]
+        assert env["ARCHIVE_PG_PORT"] == "5433" and env["ARCHIVE_DB_PREFIX"] == "archive"
+
+
+def test_make_env_script():
+    import subprocess
+
+    subprocess.run(["bash", "-n", str(DEPLOY / "make-env.sh")], check=True)
+    text = (DEPLOY / "make-env.sh").read_text()
+    assert "umask 027" in text and "chmod 0640" in text and "exit 0" in text  # idempotent
 
 
 def test_workflow_deploy_job_enabled_and_no_containers():
@@ -106,3 +122,4 @@ def test_env_example_production_block_complete():
     dev = {ln.split("=")[0] for ln in lines if ln.startswith("ARCHIVE_")}
     assert dev <= prod | {"ARCHIVE_REQUIRE_DB", "ARCHIVE_POOL_MAX", "ARCHIVE_POOL_CACHE"}
     assert "#PROD ARCHIVE_PG_HOST=/var/run/postgresql" in lines
+    assert "#PROD ARCHIVE_WORKERS=0" in lines  # jobs run in archive-worker.service
