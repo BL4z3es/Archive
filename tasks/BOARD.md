@@ -17,7 +17,7 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 1 | [T-010](T-010-extractor-adapter.md) | Extractor adapter (OpenAI-compatible) and FakeExtractor | M1 | pipeline-engineer | worker | T-002 | done |
 | 2 | [T-005](T-005-tenancy-router.md) | TenantRouter, provisioning, per-tenant pools, Archive.for_person | M1 | db-engineer | worker | T-004 | done |
 | 2 | [T-007](T-007-embedder-registry.md) | Embedder protocol impls, registry, FakeEmbedder, re-embed job | M1 | retrieval-engineer | worker | T-004 | done |
-| 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | changes_requested |
+| 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | done |
 | 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | changes_requested |
 | 5 | [T-012](T-012-hybrid-recall.md) | Hybrid recall: vector + full-text + graph, RRF, ranking, as-of | M1 | retrieval-engineer | worker | T-011, T-006 | in_progress |
 | 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | todo |
@@ -113,7 +113,7 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 | 2026-11-06 | Workers | T-006 and T-010 (DB-free) dispatched to claude-tasks workers on base f41b93e; both told to merge f7799f3 (env symlink fix). | manager |
 | 2026-11-07 | T-007 | Accepted. Follow-up on integration: `archive/store/locks.py` holds `COMMIT_LOCK`; `activate` takes it so a swap cannot race a commit (I5). Revision in the fastembed spec goes to T-008. | manager; reviewer ACCEPT |
 | 2026-11-07 | T-010 | Worker DONE at USD 28.03 (over the USD 10 per-task line, MANAGER §8: escalated to Unal; no new workers dispatched until he answers). Review R1 REJECT (retry sent no error detail; Turkish accusative backtracked into the stem, "çayı" -> "ça"). Fixed by the manager on `local/T-010` instead of a paid follow-up round, R2 ACCEPT. Known M1 limits of FakeExtractor documented in its docstring. Worker session ended; PR #1 holds the worker commits. | manager; reviewer R2 ACCEPT |
-| 2026-11-07 | T-009 | Review R1 REJECT: password value after "is:" leaked, Turkish suffixed forms (şifresi:, parolası 1234) missed. Fixed in e642033; "password is <word>" redacting a non-secret is an accepted safe-side false positive. | manager; awaiting R2 |
+| 2026-11-07 | T-009 | Review R1 REJECT: password value after "is:" leaked, Turkish suffixed forms (şifresi:, parolası 1234) missed. Fixed in e642033; "password is <word>" redacting a non-secret is an accepted safe-side false positive. R2 ACCEPT; open non-blocking: `password - x`, dotted card numbers, spaced TC numbers (Proposed). | manager; reviewer R2 ACCEPT |
 
 ## Proposed
 Work discovered during tasks. Not started until the manager promotes it to a numbered task.
@@ -125,5 +125,8 @@ Work discovered during tasks. Not started until the manager promotes it to a num
 | researcher (T-003) | Extractor resolves relative dates ("yesterday", "geçen hafta") against the episode/outcome timestamp | candidate for T-010 follow-up |
 | reviewer (T-004) | Architect to confirm the invariant readings: I3 exempts `retracted`, I5 only after the commit job completes, I6 passes an empty tenant | waits for architect |
 | reviewer (T-004) | Job lease token so a worker whose lease expired cannot complete a re-claimed job (now guarded only by `status = 'running'`) | fold into T-016 |
+| reviewer (T-009) | Scrubber misses: `password - x`, `4111.1111.1111.1111`, spaced TC kimlik; safe-side false positives: Luhn-valid IMEI, base64 blobs, long CamelCase ids | Proposed for T-021 |
+| reviewer (T-011) | JobNotFound (HTTP 404) lives in archive/commit/service.py, outside frozen errors.py; add it to API.md errors via ADR | waits for architect |
+| reviewer (T-011) | A late-arriving older functional value overlaps existing history (as-of returns two values); decide interval clipping together with the ADR-0003 as-of gap | waits for architect |
 | reviewer (T-005) | TenantArchive keeps its pool; after LRU eviction new checkouts raise PoolClosed. Resolve the pool through the router per use, or ref-count | Proposed for M2 hardening (T-021) |
 | reviewer (T-001) | T-022: `create_app` is used with `--factory` (no args), so it must default `settings` to `get_settings()`; set `PY_CHECK`; drop the template's `Before=caddy.service` | folded into T-022 brief |
