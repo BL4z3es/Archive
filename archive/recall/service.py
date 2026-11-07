@@ -304,7 +304,10 @@ async def recall(
         )  # fmt: skip
     if memories:
         _bump_access(tenant, [m.id for m in memories])
-    result = RecallResult(
-        memories=memories, tokens=tokens, latency_ms=(time.perf_counter() - start) * 1000
-    )
+    result = RecallResult(memories=memories, tokens=tokens, latency_ms=0.0)
+    if q.task_id is not None:  # T-013 hook: place the results in the task's working set
+        from archive.stm.service import add_recalled
+
+        await add_recalled(tenant, q.task_id, result)
+    result.latency_ms = (time.perf_counter() - start) * 1000
     return result
