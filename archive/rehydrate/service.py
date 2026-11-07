@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from archive.contracts import ContextPack, RecallQuery, RehydrateRequest, TokenCounter
 from archive.episodes.service import recent_for_task
 from archive.errors import BudgetExceeded
+from archive.recall import service as recall_service
 from archive.tokens import CharEstimateCounter
 
 if TYPE_CHECKING:
@@ -55,7 +56,8 @@ class Draft:
     def render(self) -> str:
         if self.fmt == "json":
             data = {s: [i.text for i in items] for s, items in self.sections.items() if items}
-            return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            # sections stay in §7 order (dict insertion order); no sort_keys at the top level
+            return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         parts = []
         for s in ORDER:
             items = self.sections[s]
@@ -101,15 +103,18 @@ async def _candidates(tenant: TenantArchive, req: RehydrateRequest) -> dict[str,
     procedures: list[Item] = []
     entity_ids: list[UUID] = []
     if query:
-        result = await tenant.recall(
-            RecallQuery(text=query, k=RECALL_K, kinds=["semantic", "procedural"])
-        )
         pinned_ids = {i.memory_id for i in ws.items if i.memory_id}
-        for m in result.memories:
-            if m.id in pinned_ids:
-                continue
-            (facts if m.kind == "semantic" else procedures).append(Item(_one_line(m.text), m.id))
-            entity_ids.extend(e for e in m.entity_ids if e not in entity_ids)
+        for kind, bucket in (("semantic", facts), ("procedural", procedures)):
+            # one recall per kind, so many facts cannot crowd procedures out; a read:
+            # no access-count bump (consolidation decay must not see rehydrate as use)
+            result = await recall_service.recall(
+                tenant, RecallQuery(text=query, k=RECALL_K, kinds=[kind]), bump_access=False
+            )
+            for m in result.memories:
+                if m.id in pinned_ids:
+                    continue
+                bucket.append(Item(_one_line(m.text), m.id))
+                entity_ids.extend(e for e in m.entity_ids if e not in entity_ids)
     return {
         "task": header,
         "pinned": pinned,

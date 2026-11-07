@@ -87,8 +87,21 @@ async def test_budget_respected_and_pinned_kept(brain, budget):
 
 async def test_facts_fill_before_recent(brain):
     pack = await brain.rehydrate(RehydrateRequest(task_id="t", token_budget=300))
-    if "recent" in pack.sections:
-        assert "facts" in pack.sections  # facts have priority over recent episodes
+    assert "facts" in pack.sections  # facts fill first
+    assert "procedures" not in pack.sections and "open" not in pack.sections  # last to fit
+    bigger = await brain.rehydrate(RehydrateRequest(task_id="t", token_budget=16000))
+    assert {"procedures", "open"} <= set(bigger.sections)
+
+
+async def test_json_sections_in_order_and_no_access_bump(brain):
+    pack = await brain.rehydrate(RehydrateRequest(task_id="t", token_budget=4000, format="json"))
+    keys = list(json.loads(pack.content))
+    order = ["task", "pinned", "recent", "facts", "procedures", "open"]
+    assert keys == [k for k in order if k in keys]
+    await recall_service.drain_background()
+    async with brain.pool.connection() as c:
+        cur = await c.execute("SELECT max(access_count) FROM memories")
+        assert (await cur.fetchone())[0] == 0  # rehydrate is a read
 
 
 async def test_pinned_over_budget_raises_and_unknown_task(brain):

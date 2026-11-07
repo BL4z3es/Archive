@@ -275,7 +275,7 @@ async def drain_background() -> None:
 
 
 async def recall(
-    tenant: TenantArchive, q: RecallQuery, params: RankParams = DEFAULT
+    tenant: TenantArchive, q: RecallQuery, params: RankParams = DEFAULT, *, bump_access: bool = True
 ) -> RecallResult:
     start = time.perf_counter()
     folded = fold(q.text)
@@ -317,7 +317,7 @@ async def recall(
                 valid_to=row.valid_to, entity_ids=list(row.entity_ids), why=why,
             )
         )  # fmt: skip
-    if memories:
+    if memories and bump_access:
         _bump_access(tenant, [m.id for m in memories])
     result = RecallResult(memories=memories, tokens=tokens, latency_ms=0.0)
     if q.task_id is not None:  # T-013 hook: place the results in the task's working set
