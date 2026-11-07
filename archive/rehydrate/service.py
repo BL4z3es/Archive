@@ -1,0 +1,157 @@
+"""Re-hydration: the ContextPack injected on every model handoff (ARCHITECTURE §7).
+
+Sections, in this order in the output: task, pinned, recent, facts,
+procedures, open. The budget is filled by priority instead: the task header
+and pinned items first (pinned are never dropped: if they alone do not fit,
+BudgetExceeded), then facts, recent episodes, procedures, open conflicts,
+each item whole or not at all.
+
+Deterministic: the same database state and request give byte-identical
+`content` (no scores, timings or ids in the text; stable ordering; JSON with
+sorted keys). Rehydrate is a read: it does not add to the working set.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from archive.contracts import ContextPack, RecallQuery, RehydrateRequest, TokenCounter
+from archive.episodes.service import recent_for_task
+from archive.errors import BudgetExceeded
+from archive.tokens import CharEstimateCounter
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from archive.core import TenantArchive
+
+ORDER = ("task", "pinned", "recent", "facts", "procedures", "open")
+PRIORITY = ("task", "pinned", "facts", "recent", "procedures", "open")
+TITLES = {
+    "task": "Task",
+    "pinned": "Pinned",
+    "recent": "Recent",
+    "facts": "Facts",
+    "procedures": "Procedures",
+    "open": "Open conflicts",
+}
+RECENT_EPISODES = 10
+RECALL_K = 20
+
+
+@dataclass
+class Item:
+    text: str
+    source: UUID | None = None
+
+
+@dataclass
+class Draft:
+    fmt: str
+    sections: dict[str, list[Item]] = field(default_factory=lambda: {s: [] for s in ORDER})
+
+    def render(self) -> str:
+        if self.fmt == "json":
+            data = {s: [i.text for i in items] for s, items in self.sections.items() if items}
+            return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        parts = []
+        for s in ORDER:
+            items = self.sections[s]
+            if items:
+                body = "\n".join(i.text if s == "task" else f"- {i.text}" for i in items)
+                parts.append(f"## {TITLES[s]}\n{body}")
+        return "\n\n".join(parts)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+async def _open_conflicts(tenant: TenantArchive, entity_ids: list[UUID]) -> list[Item]:
+    if not entity_ids:
+        return []
+    async with tenant.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT id, statement FROM facts WHERE status = 'active' AND valid_to IS NULL "
+            "AND conflict_group IS NOT NULL AND (subject_id = ANY(%s) OR object_id = ANY(%s)) "
+            "ORDER BY conflict_group, statement, id",
+            (entity_ids, entity_ids),
+        )
+        return [Item(_one_line(r[1]), r[0]) for r in await cur.fetchall()]
+
+
+async def _candidates(tenant: TenantArchive, req: RehydrateRequest) -> dict[str, list[Item]]:
+    ws = await tenant.get_working_set(req.task_id)
+    header = [Item(f"Goal: {_one_line(ws.goal) or '(none)'}")]
+    if ws.state:
+        header.append(Item("State: " + json.dumps(ws.state, sort_keys=True, ensure_ascii=False)))
+    pinned = [Item(_one_line(i.text), i.memory_id) for i in ws.items if i.pinned]
+    episodes = await recent_for_task(tenant, req.task_id, RECENT_EPISODES)
+    recent = [
+        Item(
+            f"{e.occurred_at.isoformat(timespec='minutes')} {e.source}: {_one_line(e.content)}",
+            e.id,
+        )
+        for e in episodes
+    ]
+    query = (req.recall_query or ws.goal or "").strip()
+    facts: list[Item] = []
+    procedures: list[Item] = []
+    entity_ids: list[UUID] = []
+    if query:
+        result = await tenant.recall(
+            RecallQuery(text=query, k=RECALL_K, kinds=["semantic", "procedural"])
+        )
+        pinned_ids = {i.memory_id for i in ws.items if i.memory_id}
+        for m in result.memories:
+            if m.id in pinned_ids:
+                continue
+            (facts if m.kind == "semantic" else procedures).append(Item(_one_line(m.text), m.id))
+            entity_ids.extend(e for e in m.entity_ids if e not in entity_ids)
+    return {
+        "task": header,
+        "pinned": pinned,
+        "recent": recent,
+        "facts": facts,
+        "procedures": procedures,
+        "open": await _open_conflicts(tenant, entity_ids),
+    }
+
+
+async def rehydrate(
+    tenant: TenantArchive, req: RehydrateRequest, counter: TokenCounter | None = None
+) -> ContextPack:
+    counter = counter or tenant.counter or CharEstimateCounter()
+    candidates = await _candidates(tenant, req)
+    draft = Draft(req.format)
+    draft.sections["task"] = candidates["task"]
+    draft.sections["pinned"] = candidates["pinned"]
+    if counter.count(draft.render()) > req.token_budget:
+        raise BudgetExceeded("the task header and pinned items alone exceed the token budget")
+    for section in PRIORITY[2:]:
+        for item in candidates[section]:
+            draft.sections[section].append(item)
+            if counter.count(draft.render()) > req.token_budget:
+                draft.sections[section].pop()  # whole items only
+    content = draft.render()
+    sections = {}
+    for s in ORDER:
+        if draft.sections[s]:
+            alone = Draft(req.format)
+            alone.sections[s] = draft.sections[s]
+            sections[s] = counter.count(alone.render())
+    sources: list[Any] = []
+    for s in ORDER:
+        for item in draft.sections[s]:
+            if item.source is not None and item.source not in sources:
+                sources.append(item.source)
+    return ContextPack(
+        task_id=req.task_id,
+        format=req.format,
+        content=content,
+        sections=sections,
+        tokens=counter.count(content),
+        source_ids=sources,
+    )
