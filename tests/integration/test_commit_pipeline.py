@@ -365,3 +365,24 @@ async def test_rerun_does_not_call_the_extractor_again(test_settings):
         assert len(stub.calls) == 1
     finally:
         await a.close()
+
+
+async def test_fuzzy_match_never_crosses_kinds(archive):
+    """Denizli (a place) must not merge into Deniz (a person) at trigram 0.56."""
+    brain = await archive.for_person("denizli")
+    await commit_and_drain(brain, outcome("z1", lives("Ankara", who="Deniz")))
+    await commit_and_drain(
+        brain,
+        outcome("z2", Learning(statement="Denizli is hot in summer.", subject="Denizli",
+                               predicate="status_of", object="hot")),
+    )  # fmt: skip
+    ents = await rows(brain, "SELECT kind, canonical_name, aliases FROM entities ORDER BY 2")
+    deniz = [e for e in ents if e[1] == "Deniz"]
+    assert deniz == [("person", "Deniz", [])]
+    assert any(e[1] == "Denizli" for e in ents)
+    [(subject,)] = await rows(
+        brain,
+        "SELECT e.canonical_name FROM facts f JOIN entities e ON e.id = f.subject_id "
+        "WHERE f.predicate = 'status_of'",
+    )
+    assert subject == "Denizli"
