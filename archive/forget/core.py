@@ -1,0 +1,305 @@
+"""The forget (hard delete) transaction (RULES R5: this is the only DELETE path).
+
+One job = one transaction under the tenant's commit lock, so a forget never
+races a commit. Selectors (any combination, at least one is required by the
+contract):
+
+| Selector | Selects |
+|---|---|
+| `memory_ids` | those memories |
+| `entity_ids` | the entities, every fact touching one, and sole-ref memories |
+| `text_match` | folded substring match on memories, facts, episodes |
+
+The `kind = 'self'` entity is never deleted (invariant I6): an entity id that
+resolves to it is dropped from the selection, so it forgets nothing. Unknown
+ids are dropped the same way.
+
+Dependencies of the selected rows are deleted with them: the semantic
+memories of forgotten facts (`memories.fact_id` is a foreign key), the
+working-set items referencing forgotten memories, and the embedding rows of
+forgotten memories and entities in every registered embedder's `emb_*` and
+`emb_*_entities` table.
+
+Dangling pointers on surviving rows are repaired, not followed: a survivor
+whose `superseded_by` points at a forgotten row gets the pointer cleared and
+`status = 'retracted'` (I3 exempts retracted rows; `valid_to` is kept). A
+retracted semantic memory and its fact mirror each other's status (I4), so
+the retraction cascades between them. Forgotten entity ids are removed from
+`memories.entity_ids`, `merged_into` pointing at a forgotten entity is
+cleared, and deleted episode ids are removed from `provenance.episode_ids`.
+The `self` entity's row survives even when its facts would match.
+
+Deleted rows: `working_set_items`, embedding rows, memories, facts, entities,
+episodes, and provenance rows no surviving memory or fact references any more
+(a provenance row shared with a surviving memory or fact is kept).
+
+Episode rule (documented per the task contract): an episode is selected for
+deletion when its `content_folded` contains `fold(text_match)`, or when only
+forgotten memories cite it. If a surviving memory also cites a selected
+episode, the row is kept but redacted instead: `content = '[FORGOTTEN]'`,
+`content_folded = '[forgotten]'` (which is `fold` of the content, I9), and
+`metadata = '{}'`; the generated `tsv` follows `content_folded`. Redaction
+keeps the surviving citation resolvable while the content is gone.
+
+The outbox event `memory.forgotten` carries counts per table and the
+`selector_hash` only: never ids of content, never text (I8). The hash is
+sha256 over the canonical selector JSON `{"memory_ids": [...], "entity_ids":
+[...], "text_match": ...}` with id lists sorted as strings, keys sorted and
+compact separators. Facts have no `statement_folded` column, so their
+text_match runs as a scan with `fold` applied per row in Python; forget is a
+rare, explicit, user-triggered operation, so the scan is acceptable.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+from psycopg import AsyncConnection, sql
+
+from archive.contracts import ForgetRequest
+from archive.graph.casefold import fold
+from archive.store import outbox
+from archive.store.locks import COMMIT_LOCK
+
+REDACTED_CONTENT = "[FORGOTTEN]"
+REDACTED_FOLDED = "[forgotten]"
+
+
+@dataclass
+class Selection:
+    memory_ids: set[UUID] = field(default_factory=set)
+    fact_ids: set[UUID] = field(default_factory=set)
+    entity_ids: set[UUID] = field(default_factory=set)
+    episodes_delete: set[UUID] = field(default_factory=set)
+    episodes_redact: set[UUID] = field(default_factory=set)
+
+
+def selector_hash(request: ForgetRequest) -> str:
+    """sha256 of the canonical selector JSON (sorted id strings, compact separators)."""
+    canonical = {
+        "memory_ids": sorted(str(i) for i in request.memory_ids),
+        "entity_ids": sorted(str(i) for i in request.entity_ids),
+        "text_match": request.text_match,
+    }
+    blob = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(blob).hexdigest()
+
+
+async def _ids(cur) -> set[UUID]:
+    return {r[0] for r in await cur.fetchall()}
+
+
+async def _sole_ref_memories(
+    conn: AsyncConnection, entity_ids: set[UUID], fact_ids: set[UUID]
+) -> set[UUID]:
+    """Memories whose fact is forgotten, or whose referenced entities are all forgotten."""
+    out: set[UUID] = set()
+    if fact_ids:
+        out |= await _ids(
+            await conn.execute("SELECT id FROM memories WHERE fact_id = ANY(%s)", (list(fact_ids),))
+        )
+    if entity_ids:
+        ents = list(entity_ids)
+        out |= await _ids(
+            await conn.execute(
+                "SELECT id FROM memories WHERE entity_ids && %s AND entity_ids <@ %s",
+                (ents, ents),
+            )
+        )
+    return out
+
+
+async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
+    sel = Selection(memory_ids=set(request.memory_ids), entity_ids=set(request.entity_ids))
+    if sel.entity_ids:
+        ids = list(sel.entity_ids)
+        # unknown ids and the self entity (I6) forget nothing
+        sel.entity_ids = await _ids(
+            await conn.execute(
+                "SELECT id FROM entities WHERE id = ANY(%s) AND kind <> 'self'", (ids,)
+            )
+        )
+    if sel.entity_ids:
+        ents = list(sel.entity_ids)
+        sel.fact_ids |= await _ids(
+            await conn.execute(
+                "SELECT id FROM facts WHERE subject_id = ANY(%s) OR object_id = ANY(%s)",
+                (ents, ents),
+            )
+        )
+    needle = fold(request.text_match) if request.text_match and request.text_match.strip() else ""
+    if needle:
+        sel.memory_ids |= await _ids(
+            await conn.execute(
+                "SELECT id FROM memories WHERE strpos(text_folded, %s) > 0", (needle,)
+            )
+        )
+        cur = await conn.execute("SELECT id, statement FROM facts")
+        sel.fact_ids |= {r[0] for r in await cur.fetchall() if needle in fold(r[1])}
+    if sel.fact_ids:
+        sel.memory_ids |= await _ids(
+            await conn.execute(
+                "SELECT id FROM memories WHERE fact_id = ANY(%s)", (list(sel.fact_ids),)
+            )
+        )
+    if sel.entity_ids or sel.fact_ids:
+        sel.memory_ids |= await _sole_ref_memories(conn, sel.entity_ids, sel.fact_ids)
+    await _select_episodes(conn, sel, needle)
+    return sel
+
+
+async def _select_episodes(conn: AsyncConnection, sel: Selection, needle: str) -> None:
+    """Delete episodes that match the needle or are cited only by forgotten
+    memories; redact those a surviving memory also cites (module docstring)."""
+    forgotten = sel.memory_ids
+    citing: dict[UUID, set[UUID]] = {}
+    cur = await conn.execute("SELECT id, episode_ids FROM memories WHERE episode_ids <> '{}'")
+    for mid, eids in await cur.fetchall():
+        for eid in eids:
+            citing.setdefault(eid, set()).add(mid)
+    cur = await conn.execute("SELECT id, content_folded FROM episodes")
+    for eid, content_folded in await cur.fetchall():
+        citer = citing.get(eid, set())
+        by_surviving = bool(citer - forgotten)
+        matches = bool(needle) and needle in content_folded
+        if not (matches or citer & forgotten):
+            continue
+        if by_surviving:  # a surviving memory still cites it: redact, keep the row
+            sel.episodes_redact.add(eid)
+        else:
+            sel.episodes_delete.add(eid)
+
+
+async def _repair_supersession(conn: AsyncConnection, mem: list[UUID], facts: list[UUID]) -> None:
+    """Clear dangling `superseded_by` pointers on survivors (I3) and mirror the
+    new `retracted` status between facts and their semantic memories (I4)."""
+    cur = await conn.execute(
+        "UPDATE facts SET superseded_by = NULL, status = 'retracted' "
+        "WHERE superseded_by = ANY(%s) AND NOT (id = ANY(%s)) RETURNING id",
+        (facts, facts),
+    )
+    retracted_facts = [r[0] for r in await cur.fetchall()]
+    cur = await conn.execute(
+        "UPDATE memories SET superseded_by = NULL, status = 'retracted' "
+        "WHERE superseded_by = ANY(%s) AND NOT (id = ANY(%s)) RETURNING kind, fact_id",
+        (mem, mem),
+    )
+    for kind, fact_id in await cur.fetchall():
+        if kind == "semantic" and fact_id is not None:
+            cur = await conn.execute(
+                "UPDATE facts SET status = 'retracted' "
+                "WHERE id = %s AND NOT (id = ANY(%s)) AND status <> 'retracted' RETURNING id",
+                (fact_id, facts),
+            )
+            retracted_facts.extend(r[0] for r in await cur.fetchall())
+    if retracted_facts:
+        await conn.execute(
+            "UPDATE memories SET status = 'retracted' "
+            "WHERE fact_id = ANY(%s) AND NOT (id = ANY(%s)) AND status <> 'retracted'",
+            (retracted_facts, mem),
+        )
+
+
+async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    mem = list(sel.memory_ids)
+    facts = list(sel.fact_ids)
+    ent = list(sel.entity_ids)
+
+    await _repair_supersession(conn, mem, facts)
+
+    cur = await conn.execute("DELETE FROM working_set_items WHERE memory_id = ANY(%s)", (mem,))
+    counts["working_set_items"] = cur.rowcount
+
+    embeddings = 0
+    cur = await conn.execute("SELECT table_name FROM embedders")
+    for (table,) in await cur.fetchall():
+        cur = await conn.execute(
+            sql.SQL("DELETE FROM {} WHERE memory_id = ANY(%s)").format(sql.Identifier(table)),
+            (mem,),
+        )
+        embeddings += cur.rowcount
+        cur = await conn.execute(
+            sql.SQL("DELETE FROM {} WHERE entity_id = ANY(%s)").format(
+                sql.Identifier(table + "_entities")
+            ),
+            (ent,),
+        )
+        embeddings += cur.rowcount
+    counts["embeddings"] = embeddings
+
+    # repair survivors before the deletes clear the referenced rows
+    if ent:
+        await conn.execute(
+            "UPDATE memories SET entity_ids = COALESCE(("
+            "  SELECT array_agg(e) FROM unnest(memories.entity_ids) e WHERE NOT e = ANY(%s)"
+            "), '{}') WHERE entity_ids && %s",
+            (ent, ent),
+        )
+        await conn.execute(
+            "UPDATE entities SET merged_into = NULL WHERE merged_into = ANY(%s)", (ent,)
+        )
+
+    prov_ids: set[UUID] = set()
+    if mem:
+        prov_ids |= await _ids(
+            await conn.execute(
+                "SELECT DISTINCT provenance_id FROM memories WHERE id = ANY(%s)", (mem,)
+            )
+        )
+    if facts:
+        prov_ids |= await _ids(
+            await conn.execute(
+                "SELECT DISTINCT provenance_id FROM facts WHERE id = ANY(%s)", (facts,)
+            )
+        )
+
+    cur = await conn.execute("DELETE FROM memories WHERE id = ANY(%s)", (mem,))
+    counts["memories"] = cur.rowcount
+    cur = await conn.execute("DELETE FROM facts WHERE id = ANY(%s)", (facts,))
+    counts["facts"] = cur.rowcount
+    cur = await conn.execute("DELETE FROM entities WHERE id = ANY(%s)", (ent,))
+    counts["entities"] = cur.rowcount
+
+    redact = list(sel.episodes_redact)
+    gone = list(sel.episodes_delete)
+    cur = await conn.execute(
+        "UPDATE episodes SET content = %s, content_folded = %s, metadata = '{}' WHERE id = ANY(%s)",
+        (REDACTED_CONTENT, REDACTED_FOLDED, redact),
+    )
+    counts["episodes_redacted"] = cur.rowcount
+    if gone:
+        await conn.execute(
+            "UPDATE provenance SET episode_ids = COALESCE(("
+            "  SELECT array_agg(e) FROM unnest(provenance.episode_ids) e WHERE NOT e = ANY(%s)"
+            "), '{}') WHERE episode_ids && %s",
+            (gone, gone),
+        )
+    cur = await conn.execute("DELETE FROM episodes WHERE id = ANY(%s)", (gone,))
+    counts["episodes_deleted"] = cur.rowcount
+
+    cur = await conn.execute(
+        """
+        DELETE FROM provenance p WHERE p.id = ANY(%s)
+          AND NOT EXISTS (SELECT 1 FROM memories m WHERE m.provenance_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.provenance_id = p.id)
+        """,
+        (list(prov_ids),),
+    )
+    counts["provenance"] = cur.rowcount
+    return counts
+
+
+async def run(conn: AsyncConnection, request: ForgetRequest) -> dict[str, Any]:
+    """One transaction: select, delete, emit `memory.forgotten`. Returns counts + hash."""
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
+        sel = await _select(conn, request)
+        counts = await _delete(conn, sel)
+        digest = selector_hash(request)
+        await outbox.emit(conn, "memory.forgotten", {"counts": counts, "selector_hash": digest})
+    return {"selector_hash": digest, "counts": counts}
