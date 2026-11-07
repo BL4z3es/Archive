@@ -200,3 +200,33 @@ def test_uvicorn_factory_starts_and_health_ok(test_settings, tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+async def test_invalid_request_provisions_nothing(app_client, archive):
+    r = await app_client.post("/v1/persons/never-made/recall", headers=AUTH, json={"bogus": 1})
+    assert r.status_code == 422
+    assert await archive.router.tenant("never-made") is None
+
+
+async def test_auth_checked_before_body_and_no_openapi(app_client):
+    r = await app_client.post("/v1/persons/p/recall", content=b"{not json",
+                              headers={"Content-Type": "application/json"})  # fmt: skip
+    assert r.status_code == 401
+    assert (await app_client.get("/openapi.json")).status_code == 404
+
+
+def test_next_run_fall_back_fold():
+    from datetime import time as t
+
+    after = datetime(2026, 10, 25, 1, 15, tzinfo=UTC)  # Berlin falls back at 01:00 UTC
+    assert next_run(t(2, 30), "Europe/Berlin", after) > after
+
+
+async def test_schedule_follows_config_change(archive):
+    brain = await archive.for_person("sched-change")
+    async with brain.pool.connection() as c:
+        await schedule_due(c, archive.settings)
+        changed = archive.settings.model_copy(update={"consolidate_at": "05:45"})
+        await schedule_due(c, changed)
+        cur = await c.execute("SELECT local_time::text FROM schedules")
+        assert (await cur.fetchone())[0] == "05:45:00"
