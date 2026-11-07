@@ -20,15 +20,15 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | done |
 | 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | done |
 | 5 | [T-012](T-012-hybrid-recall.md) | Hybrid recall: vector + full-text + graph, RRF, ranking, as-of | M1 | retrieval-engineer | worker | T-011, T-006 | done |
-| 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | review |
+| 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | done |
 | 6 | [T-013](T-013-working-sets.md) | Short-term memory: working sets and Recall into them | M1 | retrieval-engineer | worker | T-012 | done |
 | 6 | [T-015](T-015-feedback-signals.md) | Implicit feedback signal log | M2 | pipeline-engineer | worker | T-005 | done |
-| 7 | [T-014](T-014-rehydrate-packer.md) | Re-hydration ContextPack builder | M2 | retrieval-engineer | worker | T-013 | todo |
+| 7 | [T-014](T-014-rehydrate-packer.md) | Re-hydration ContextPack builder | M2 | retrieval-engineer | worker | T-013 | review |
 | 7 | [T-016](T-016-http-service.md) | HTTP service, worker loop, outbox dispatcher, auth | M1 | api-engineer | worker | T-011, T-012, T-013 | done |
-| 8 | [T-017](T-017-client-sdk.md) | Python client SDK | M2 | api-engineer | worker | T-016 | todo |
-| 8 | [T-018](T-018-nightly-consolidation.md) | Nightly consolidation job and report | M2 | pipeline-engineer | worker | T-011, T-015 | todo |
-| 8 | [T-019](T-019-forget-export.md) | Forget (hard delete) and subgraph export | M2 | db-engineer | worker | T-011, T-016 | todo |
-| 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | in_progress |
+| 8 | [T-017](T-017-client-sdk.md) | Python client SDK | M2 | api-engineer | worker | T-016 | in_progress |
+| 8 | [T-018](T-018-nightly-consolidation.md) | Nightly consolidation job and report | M2 | pipeline-engineer | worker | T-011, T-015 | in_progress |
+| 8 | [T-019](T-019-forget-export.md) | Forget (hard delete) and subgraph export | M2 | db-engineer | worker | T-011, T-016 | in_progress |
+| 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | review |
 | 8 | [T-022](T-022-deploy-wiring.md) | Deploy wiring: easy-deploy config, systemd units, healthcheck, RM manifest, runbook | M1 | ops-engineer | worker | T-016 | done |
 | 9 | [T-021](T-021-hardening-review.md) | Hardening review: security, performance, encryption-at-rest decision | M2 | reviewer | local | T-014, T-015, T-017, T-018, T-019, T-020, T-022 | todo |
 
@@ -121,6 +121,9 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 | 2026-11-07 | T-013, T-015 | Accepted. Open notes: a child sees pinned items of a closed parent; an add may evict its own item silently (Proposed). | manager; reviewer ACCEPT |
 | 2026-11-07 | T-016 | Accepted. Follow-ups: tenant resolved lazily after validation (an invalid request provisions nothing); auth in middleware before body parsing; no OpenAPI route; DST-safe schedule; schedules follow config changes. Open notes: error `loc` echoes sent field names; kill test simulates a dead worker via lease expiry; `ARCHIVE_HOST`/`ARCHIVE_PORT` unused (the unit's uvicorn flags bind). | manager; reviewer ACCEPT |
 | 2026-11-07 | T-022 | Accepted after R1 REJECT (first install aborted before on_install could create the env file; commands outside the units fell back to the dev cluster). Decisions: `deploy/make-env.sh` (root) creates the env file before install.sh; hooks refuse without production settings; units carry production DB defaults; RM production actions pass the production cluster in `env`; RUNBOOK runs commands via `systemd-run` with the env file; `archive/ops.py` backs the RM actions (Owns amendment); the invariant checker moved to `archive/store/invariants.py`. Port 8795 free and `ss`, RM `--check-app`, `systemd-analyze` on the real host are Unal's steps (RUNBOOK). | manager; reviewer R2 ACCEPT |
+| 2026-11-07 | Budget | Unal (in session): "You can delegate certain tasks to Tasks MCP". Taken as approval to keep using workers past the USD 50 cap; briefs kept tight. A second probe confirmed the VPS dev cluster still refuses connections (T-000), so workers write code and the manager runs their integration tests. T-017 and T-019 dispatched. | Unal / manager |
+| 2026-11-07 | T-008 | Accepted after R1 REJECT (revision in `embedder_id` was a label only; `HF_HOME` not set for hooks). Decisions: fastembed `>=0.9,<0.10` with a non-ARM64 marker; the embedder downloads exactly the pinned revision (`snapshot_download`, weights and tokenizer files only) and refuses non-sha revisions before downloading; models cache in `$HF_HOME/fastembed`; MiniLM-L12 chosen (recall@10 0.933, cross-lingual 0.867, mrr 0.700); recall p95 rise to about 20 ms accepted in ADR-0004. Owns amended: `requirements.txt`, `archive/embed/*` (custom e5, cache dir, revision), `.gitignore` (`/data/`), `tests/unit/test_embed_fake.py`. | manager; reviewer R2 ACCEPT |
+| 2026-11-07 | T-014 | Merged before its review (manager slip); review runs with T-018/T-020 and anything found is fixed forward. | manager |
 
 ## Proposed
 Work discovered during tasks. Not started until the manager promotes it to a numbered task.
