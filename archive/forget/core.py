@@ -6,9 +6,34 @@ contract):
 
 | Selector | Selects |
 |---|---|
-| `memory_ids` | those memories |
-| `entity_ids` | the entities, every fact touching one, and sole-ref memories |
-| `text_match` | folded substring match on memories, facts, episodes |
+| `memory_ids` | those memories, and the fact behind a semantic one |
+| `entity_ids` | the entities and merged duplicates, their facts, sole-ref memories |
+| `text_match` | folded whole words (below): memories, facts, entity names, episodes |
+
+`text_match` is folded (R15) and must be at least `MIN_TEXT_MATCH` characters;
+it matches whole words of the folded text (`ankara` matches "Ankara'ya" and
+"ANKARA", not "Ankaralı"; `can` does not match "cancel"), so a short or common
+string cannot wipe a tenant. Beyond the rows it selects, every other copy of
+the text is removed in the same transaction: working-set inline items are
+deleted, working-set goals and state, entity summaries and attributes, and
+feedback-signal payloads that contain it are blanked, and job payloads that
+hold it are redacted (below).
+
+Job payloads (`jobs.payload`) are the last copy of an outcome's text: a commit
+job's payload is redacted to `{"redacted": true}` when it contains the text or
+created a forgotten memory or fact; a queued commit job is also failed, so it
+cannot re-insert what was forgotten. The forget job's own payload loses its
+`text_match`: it is rewritten to `{"redacted": true, "confirmed": true,
+"selector_hash": ...}`, and a re-run of such a payload is a no-op. Known gap: a
+commit job already running when the forget starts holds its payload in memory
+and waits for the commit lock, so it can still write its outcome after the
+forget commits (BOARD Proposed).
+
+Shared memories: with `entity_ids`, a memory that also cites a kept entity
+survives (the contract forgets "memories that only reference it"); only the
+forgotten id is removed from its `entity_ids`, so its text, and a consolidation
+summary quoting it, may still name the entity. Use `text_match` to remove the
+name everywhere.
 
 The `kind = 'self'` entity is never deleted (invariant I6): an entity id that
 resolves to it is dropped from the selection, so it forgets nothing. Unknown
@@ -25,8 +50,9 @@ whose `superseded_by` points at a forgotten row gets the pointer cleared and
 `status = 'retracted'` (I3 exempts retracted rows; `valid_to` is kept). A
 retracted semantic memory and its fact mirror each other's status (I4), so
 the retraction cascades between them. Forgotten entity ids are removed from
-`memories.entity_ids`, `merged_into` pointing at a forgotten entity is
-cleared, and deleted episode ids are removed from `provenance.episode_ids`.
+`memories.entity_ids` (duplicates merged into a forgotten entity are
+forgotten with it, never revived), and deleted episode ids are removed
+from `provenance.episode_ids`.
 The `self` entity's row survives even when its facts would match.
 
 Deleted rows: `working_set_items`, embedding rows, memories, facts, entities,
@@ -54,6 +80,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -61,12 +88,24 @@ from uuid import UUID
 from psycopg import AsyncConnection, sql
 
 from archive.contracts import ForgetRequest
+from archive.errors import ValidationFailed
 from archive.graph.casefold import fold
 from archive.store import outbox
 from archive.store.locks import COMMIT_LOCK
 
 REDACTED_CONTENT = "[FORGOTTEN]"
 REDACTED_FOLDED = "[forgotten]"
+REDACTED_PAYLOAD = {"redacted": True}
+MIN_TEXT_MATCH = 3  # folded characters
+
+
+def needle_of(text_match: str | None) -> str:
+    return fold(text_match).strip() if text_match else ""
+
+
+def word_pattern(needle: str) -> re.Pattern[str]:
+    """Whole-word match of `needle` in folded text (Unicode word characters)."""
+    return re.compile(r"(?<!\w)" + re.escape(needle) + r"(?!\w)")
 
 
 @dataclass
@@ -76,6 +115,10 @@ class Selection:
     entity_ids: set[UUID] = field(default_factory=set)
     episodes_delete: set[UUID] = field(default_factory=set)
     episodes_redact: set[UUID] = field(default_factory=set)
+    ws_items: set[UUID] = field(default_factory=set)
+    ws_sets: set[str] = field(default_factory=set)
+    entity_text: set[UUID] = field(default_factory=set)
+    signals: set[UUID] = field(default_factory=set)
 
 
 def selector_hash(request: ForgetRequest) -> str:
@@ -113,16 +156,45 @@ async def _sole_ref_memories(
     return out
 
 
+async def _matching(conn: AsyncConnection, query: str, pattern: re.Pattern[str]) -> set[Any]:
+    """Ids of rows whose text columns (all but the first, folded here) match `pattern`."""
+    out: set[Any] = set()
+    for row in await (await conn.execute(query)).fetchall():
+        if any(v and pattern.search(fold(v)) for v in row[1:]):
+            out.add(row[0])
+    return out
+
+
 async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
     sel = Selection(memory_ids=set(request.memory_ids), entity_ids=set(request.entity_ids))
+    needle = needle_of(request.text_match)
+    pattern = word_pattern(needle) if needle else None
+    if pattern is not None:
+        cur = await conn.execute(
+            "SELECT id, name_folded, aliases_folded FROM entities WHERE kind <> 'self'"
+        )
+        for eid, name, aliases in await cur.fetchall():
+            if pattern.search(name) or any(pattern.search(a) for a in aliases):
+                sel.entity_ids.add(eid)
     if sel.entity_ids:
-        ids = list(sel.entity_ids)
         # unknown ids and the self entity (I6) forget nothing
         sel.entity_ids = await _ids(
             await conn.execute(
-                "SELECT id FROM entities WHERE id = ANY(%s) AND kind <> 'self'", (ids,)
+                "SELECT id FROM entities WHERE id = ANY(%s) AND kind <> 'self'",
+                (list(sel.entity_ids),),
             )
         )
+    while sel.entity_ids:  # duplicates merged into a forgotten entity go with it
+        more = await _ids(
+            await conn.execute(
+                "SELECT id FROM entities WHERE merged_into = ANY(%s) AND NOT (id = ANY(%s)) "
+                "AND kind <> 'self'",
+                (list(sel.entity_ids), list(sel.entity_ids)),
+            )
+        )
+        if not more:
+            break
+        sel.entity_ids |= more
     if sel.entity_ids:
         ents = list(sel.entity_ids)
         sel.fact_ids |= await _ids(
@@ -131,15 +203,33 @@ async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
                 (ents, ents),
             )
         )
-    needle = fold(request.text_match) if request.text_match and request.text_match.strip() else ""
-    if needle:
-        sel.memory_ids |= await _ids(
+    if pattern is not None:
+        cur = await conn.execute(
+            "SELECT id, text_folded FROM memories WHERE strpos(text_folded, %s) > 0", (needle,)
+        )
+        sel.memory_ids |= {r[0] for r in await cur.fetchall() if pattern.search(r[1])}
+        sel.fact_ids |= await _matching(conn, "SELECT id, statement FROM facts", pattern)
+        sel.ws_items = await _matching(
+            conn,
+            "SELECT id, inline_text FROM working_set_items WHERE inline_text IS NOT NULL",
+            pattern,
+        )
+        sel.ws_sets = await _matching(
+            conn, "SELECT task_id, goal, state::text FROM working_sets", pattern
+        )
+        sel.entity_text = await _matching(
+            conn, "SELECT id, summary, attributes::text FROM entities", pattern
+        )
+        sel.signals = await _matching(
+            conn, "SELECT id, payload::text FROM feedback_signals", pattern
+        )
+    if sel.memory_ids:  # the fact behind a forgotten semantic memory goes too
+        sel.fact_ids |= await _ids(
             await conn.execute(
-                "SELECT id FROM memories WHERE strpos(text_folded, %s) > 0", (needle,)
+                "SELECT fact_id FROM memories WHERE id = ANY(%s) AND fact_id IS NOT NULL",
+                (list(sel.memory_ids),),
             )
         )
-        cur = await conn.execute("SELECT id, statement FROM facts")
-        sel.fact_ids |= {r[0] for r in await cur.fetchall() if needle in fold(r[1])}
     if sel.fact_ids:
         sel.memory_ids |= await _ids(
             await conn.execute(
@@ -148,11 +238,13 @@ async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
         )
     if sel.entity_ids or sel.fact_ids:
         sel.memory_ids |= await _sole_ref_memories(conn, sel.entity_ids, sel.fact_ids)
-    await _select_episodes(conn, sel, needle)
+    await _select_episodes(conn, sel, pattern)
     return sel
 
 
-async def _select_episodes(conn: AsyncConnection, sel: Selection, needle: str) -> None:
+async def _select_episodes(
+    conn: AsyncConnection, sel: Selection, pattern: re.Pattern[str] | None
+) -> None:
     """Delete episodes that match the needle or are cited only by forgotten
     memories; redact those a surviving memory also cites (module docstring)."""
     forgotten = sel.memory_ids
@@ -161,11 +253,13 @@ async def _select_episodes(conn: AsyncConnection, sel: Selection, needle: str) -
     for mid, eids in await cur.fetchall():
         for eid in eids:
             citing.setdefault(eid, set()).add(mid)
-    cur = await conn.execute("SELECT id, content_folded FROM episodes")
-    for eid, content_folded in await cur.fetchall():
+    cur = await conn.execute("SELECT id, content_folded, metadata::text FROM episodes")
+    for eid, content_folded, metadata in await cur.fetchall():
         citer = citing.get(eid, set())
         by_surviving = bool(citer - forgotten)
-        matches = bool(needle) and needle in content_folded
+        matches = pattern is not None and bool(
+            pattern.search(content_folded) or pattern.search(fold(metadata))
+        )
         if not (matches or citer & forgotten):
             continue
         if by_surviving:  # a surviving memory still cites it: redact, keep the row
@@ -212,8 +306,26 @@ async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
 
     await _repair_supersession(conn, mem, facts)
 
-    cur = await conn.execute("DELETE FROM working_set_items WHERE memory_id = ANY(%s)", (mem,))
+    cur = await conn.execute(
+        "DELETE FROM working_set_items WHERE memory_id = ANY(%s) OR id = ANY(%s)",
+        (mem, list(sel.ws_items)),
+    )
     counts["working_set_items"] = cur.rowcount
+    cur = await conn.execute(
+        "UPDATE working_sets SET goal = '', state = '{}' WHERE task_id = ANY(%s)",
+        (list(sel.ws_sets),),
+    )
+    counts["working_sets_redacted"] = cur.rowcount
+    cur = await conn.execute(
+        "UPDATE entities SET summary = '', attributes = '{}' "
+        "WHERE id = ANY(%s) AND NOT (id = ANY(%s))",
+        (list(sel.entity_text), ent),
+    )
+    counts["entities_redacted"] = cur.rowcount
+    cur = await conn.execute(
+        "UPDATE feedback_signals SET payload = '{}' WHERE id = ANY(%s)", (list(sel.signals),)
+    )
+    counts["signals_redacted"] = cur.rowcount
 
     embeddings = 0
     cur = await conn.execute("SELECT table_name FROM embedders")
@@ -240,9 +352,7 @@ async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
             "), '{}') WHERE entity_ids && %s",
             (ent, ent),
         )
-        await conn.execute(
-            "UPDATE entities SET merged_into = NULL WHERE merged_into = ANY(%s)", (ent,)
-        )
+        # every duplicate merged into a forgotten entity was selected with it (_select)
 
     prov_ids: set[UUID] = set()
     if mem:
@@ -294,12 +404,59 @@ async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
     return counts
 
 
+async def _redact_jobs(
+    conn: AsyncConnection, request: ForgetRequest, sel: Selection, digest: str
+) -> int:
+    """Remove the forgotten text from job payloads (module docstring)."""
+    needle = needle_of(request.text_match)
+    pattern = word_pattern(needle) if needle else None
+    gone = {str(i) for i in sel.memory_ids | sel.fact_ids}
+    redacted = 0
+    cur = await conn.execute(
+        "SELECT id, kind, status, payload::text, result FROM jobs WHERE NOT (payload ? 'redacted')"
+    )
+    for job_id, kind, status, payload, result in await cur.fetchall():
+        if kind == "forget":
+            text = json.loads(payload).get("text_match")
+            if not (needle and text and needle_of(text) == needle):
+                continue
+            new = {"redacted": True, "confirmed": True, "selector_hash": digest}
+            await conn.execute(
+                "UPDATE jobs SET payload = %s, updated_at = now() WHERE id = %s",
+                (json.dumps(new), job_id),
+            )
+            redacted += 1
+            continue
+        created = set()
+        for key in ("created_memory_ids", "created_fact_ids"):
+            created |= {str(i) for i in (result or {}).get(key, [])}
+        if not ((pattern is not None and pattern.search(fold(payload))) or created & gone):
+            continue
+        if status == "queued":  # never let it re-insert what was just forgotten
+            await conn.execute(
+                "UPDATE jobs SET payload = %s, status = 'failed', lease_until = NULL, "
+                "error = 'payload removed by forget', updated_at = now() WHERE id = %s",
+                (json.dumps(REDACTED_PAYLOAD), job_id),
+            )
+        else:
+            await conn.execute(
+                "UPDATE jobs SET payload = %s, updated_at = now() WHERE id = %s",
+                (json.dumps(REDACTED_PAYLOAD), job_id),
+            )
+        redacted += 1
+    return redacted
+
+
 async def run(conn: AsyncConnection, request: ForgetRequest) -> dict[str, Any]:
     """One transaction: select, delete, emit `memory.forgotten`. Returns counts + hash."""
+    needle = needle_of(request.text_match)
+    if request.text_match is not None and len(needle) < MIN_TEXT_MATCH:
+        raise ValidationFailed(f"text_match must be at least {MIN_TEXT_MATCH} characters")
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
         sel = await _select(conn, request)
         counts = await _delete(conn, sel)
         digest = selector_hash(request)
+        counts["jobs_redacted"] = await _redact_jobs(conn, request, sel, digest)
         await outbox.emit(conn, "memory.forgotten", {"counts": counts, "selector_hash": digest})
     return {"selector_hash": digest, "counts": counts}

@@ -70,7 +70,12 @@ def _empty(entity_ids: list[UUID], depth: int) -> GraphBundle:
 
 
 async def export_subgraph(conn: AsyncConnection, entity_ids: list[UUID], depth: int) -> GraphBundle:
-    """The subgraph around `entity_ids`, up to `depth` hops of current facts."""
+    """The subgraph around `entity_ids`, up to `depth` hops of current facts.
+
+    `depth` is clamped to 0..traverse.MAX_DEPTH, and the bundle records the
+    clamped value (the hops actually exported).
+    """
+    depth = max(0, min(depth, traverse.MAX_DEPTH))
     hops = await traverse.expand(conn, entity_ids, depth, None)
     ids = list(hops)
     if not ids:

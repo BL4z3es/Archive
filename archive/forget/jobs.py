@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 async def handle(
     conn: AsyncConnection, payload: dict[str, Any], *, tenant: TenantArchive
 ) -> dict[str, Any]:
+    if payload.get("redacted"):  # this forget already ran; its text_match is gone
+        return {"selector_hash": payload.get("selector_hash"), "counts": {}, "already_done": True}
     try:
         request = ForgetRequest.model_validate(payload)
     except Exception as exc:

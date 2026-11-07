@@ -81,9 +81,13 @@ async def test_rehydrate_and_forget_routes_are_live(app_client):
     r = await app_client.post("/v1/persons/p/rehydrate", headers=AUTH,
                               json={"task_id": "t", "token_budget": 100})  # fmt: skip
     assert r.status_code == 404 and r.json()["error"] == "working_set_not_found"  # T-014 built
-    forget = {"memory_ids": [], "text_match": "x", "confirmed": True}
+    forget = {"memory_ids": [], "text_match": "Kars", "confirmed": True}
     r = await app_client.post("/v1/persons/p/forget", headers=AUTH, json=forget)
     assert r.status_code == 202 and r.json()["kind"] == "forget"  # T-019 built
+    r = await app_client.post(
+        "/v1/persons/p/forget", headers=AUTH, json={**forget, "text_match": "x"}
+    )
+    assert r.status_code == 422 and r.json()["error"] == "validation_failed"  # too short
     r = await app_client.post(
         "/v1/persons/p/forget", headers=AUTH, json={**forget, "confirmed": False}
     )

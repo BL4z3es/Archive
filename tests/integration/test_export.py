@@ -211,7 +211,8 @@ async def test_export_clamped_at_max_depth(archive):
 
     assert MAX_DEPTH == 2
     bundle = await brain.export_subgraph([deniz], depth=5)
-    assert bundle.depth == 5
+    assert bundle.depth == 2  # the bundle records the clamped depth
+    assert (await brain.export_subgraph([deniz], depth=-3)).depth == 0
     # traversal still stops at MAX_DEPTH hops; same set as depth 2 (Ayla is hop 3)
     assert len(bundle.entities) == 4  # Deniz, Ankara, Teknofest, Robotik Kulubu
 

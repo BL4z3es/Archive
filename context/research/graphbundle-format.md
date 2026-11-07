@@ -27,7 +27,7 @@ Top-level object:
 | `version` | int | `1` |
 | `exported_at` | datetime | when the export ran (UTC) |
 | `root_entity_ids` | array of UUID | the seeds the export expanded from |
-| `depth` | int | hops actually requested (export clamps to 2, `traverse.MAX_DEPTH`) |
+| `depth` | int | hops exported: the requested depth clamped to 0..2 (`traverse.MAX_DEPTH`) |
 | `entities` | array of EntityView | subgraph entities, merged ones excluded |
 | `facts` | array of FactView | current (active, `valid_to IS NULL`) facts with subject and object inside the subgraph |
 | `provenance` | array of ProvenanceSummary | provenance of the exported facts; summaries only, never episode text |

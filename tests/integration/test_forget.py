@@ -18,6 +18,7 @@ from archive import Archive
 from archive.commit import jobs as commit_jobs
 from archive.contracts import (
     EpisodeIn,
+    FeedbackSignalIn,
     ForgetRequest,
     Learning,
     RecallQuery,
@@ -365,7 +366,11 @@ async def test_provenance_shared_with_survivor_is_kept(archive):
 
 
 async def test_superseded_history_pointing_at_forgotten_is_retracted(archive):
-    """A superseded survivor whose successor is forgotten keeps its row, retracted (I3)."""
+    """A superseded survivor whose successor is forgotten keeps its row, retracted (I3).
+
+    Forgetting the successor's semantic memory forgets its fact too (the memory is
+    the fact's text), so nothing current is left that names the forgotten city.
+    """
     brain = await archive.for_person("forget-chain")
     await commit_and_drain(brain, outcome("k1", lives("Bursa")))
     _, s2 = await commit_and_drain(brain, outcome("k2", lives("Antalya", days=10), days=10))
@@ -378,16 +383,17 @@ async def test_superseded_history_pointing_at_forgotten_is_retracted(archive):
     (status, sup) = await one(
         brain, "SELECT status, superseded_by FROM facts WHERE statement LIKE '%Bursa%'"
     )
-    assert status == "retracted"
-    # the successor FACT survives (only its memory was forgotten): the pointer is kept
-    assert sup is not None
+    assert status == "retracted" and sup is None
     (mstatus,) = await one(
         brain, "SELECT status FROM memories WHERE text LIKE '%Bursa%' AND kind = 'semantic'"
     )
     assert mstatus == "retracted"  # the fact's semantic memory mirrors it (I4)
-    # the Antalya fact itself was not selected (memory_ids selector) and survives
-    (astatus,) = await one(brain, "SELECT status FROM facts WHERE statement LIKE '%Antalya%'")
-    assert astatus == "active"
+    # the Antalya fact went with its memory: nothing still says Antalya
+    assert await rows(brain, "SELECT count(*) FROM facts WHERE statement LIKE '%Antalya%'") == [
+        (0,)
+    ]
+    view = await brain.entity("Deniz Aydin")
+    assert view is not None and all("Antalya" not in f.statement for f in view.facts)
     assert await invariants(brain) == {}
 
 
@@ -436,8 +442,10 @@ async def test_forget_is_idempotent_and_second_run_clean(archive):
     req = ForgetRequest(text_match="Sivas", confirmed=True)
     first = await forget_now(brain, req)
     assert first["counts"]["memories"] >= 1
+    assert first["counts"]["jobs_redacted"] == 2  # the commit job and this forget job
     second = await forget_now(brain, req)
-    assert second["counts"] == {k: 0 for k in first["counts"]}
+    # nothing left to forget; only the second forget's own text_match is redacted
+    assert second["counts"] == {k: 0 for k in first["counts"]} | {"jobs_redacted": 1}
     assert await invariants(brain) == {}
 
 
@@ -452,3 +460,132 @@ async def test_handler_rejects_unconfirmed_payload(archive):
     async with brain.pool.connection() as c:
         with pytest.raises(ValidationFailed):
             await forget_jobs.handle(c, {"text_match": "x", "confirmed": False}, tenant=brain)
+
+
+# ---------------------------------------------- review round 1 regressions ---
+
+SCAN_TYPES = ["text", "jsonb", "ARRAY", "character varying", "tsvector"]
+
+
+async def scan(brain, like: str) -> list[tuple[str, str]]:
+    """Every (table, column) of a text-like type holding `like` (ILIKE), in any table."""
+    cols = await rows(
+        brain,
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND data_type = ANY(%s)",
+        (SCAN_TYPES,),
+    )
+    hits = []
+    for table, col in cols:
+        q = f'SELECT count(*) FROM "{table}" WHERE "{col}"::text ILIKE %s'  # noqa: S608
+        if (await one(brain, q, (like,)))[0]:
+            hits.append((table, col))
+    return sorted(hits)
+
+
+async def test_text_match_leaves_no_copy_anywhere(archive):
+    """Turkish forms of the text, in every table that can hold it, are gone."""
+    brain = await archive.for_person("forget-everywhere")
+    ep = await brain.log_episode(
+        EpisodeIn(occurred_at=T0, source="user", actor="user", content="IZMIR toplantisi gizli")
+    )
+    await commit_and_drain(
+        brain, outcome("z1", lives("İzmir"), episode_ids=[ep.id], summary="Deniz izmir'e taşındı.")
+    )
+    await commit_and_drain(brain, outcome("z2", lives("Ankara", who="Ayla Kaya")))
+    await brain.open_working_set(WorkingSetOpen(task_id="task-z", goal="plan izmir trip"))
+    await brain.add_to_working_set("task-z", WorkingSetAdd(inline_text="note: İZMİR adresi"))
+    await brain.signal(
+        FeedbackSignalIn(kind="correction", occurred_at=T0, payload={"note": "not izmir"})
+    )
+    async with brain.pool.connection() as c:
+        await c.execute(
+            "UPDATE entities SET summary = 'Lives in Izmir' WHERE name_folded = 'ayla kaya'"
+        )
+    assert await scan(brain, "%zmir%")  # the probe sees the copies before
+    result = await forget_now(brain, text_match="İzmir", confirmed=True)
+    assert await scan(brain, "%zmir%") == []
+    assert result["counts"]["jobs_redacted"] >= 2  # the z1 commit job and this forget job
+    recalled = await brain.recall(RecallQuery(text="izmir", k=10))
+    assert all("zmir" not in m.text.lower() for m in recalled.memories)
+    assert await brain.entity("Ayla Kaya") is not None  # the survivor stays
+    assert await invariants(brain) == {}
+
+
+async def test_entity_forget_takes_merged_duplicates(archive):
+    brain = await archive.for_person("forget-dups")
+    await commit_and_drain(brain, outcome("m1", lives("Bodrum")))
+    (bod,) = await one(brain, "SELECT id FROM entities WHERE name_folded = %s", ("bodrum",))
+    async with brain.pool.connection() as c:
+        await c.execute(
+            "INSERT INTO entities (kind, canonical_name, name_folded, aliases, aliases_folded, "
+            "merged_into) VALUES ('place', 'Bodrum', 'bodrum', '{BODRUM}', '{bodrum}', %s)",
+            (bod,),
+        )
+    result = await forget_now(brain, entity_ids=[bod], confirmed=True)
+    assert result["counts"]["entities"] == 2
+    assert await rows(brain, "SELECT count(*) FROM entities WHERE name_folded = 'bodrum'") == [(0,)]
+    assert await brain.entity("Bodrum") is None
+    assert await invariants(brain) == {}
+
+
+async def test_short_or_partial_text_match_cannot_wipe_a_tenant(archive):
+    brain = await archive.for_person("forget-narrow")
+    await commit_and_drain(brain, outcome("n1", lives("Ankara")))
+    await commit_and_drain(
+        brain,
+        outcome(
+            "n2",
+            Learning(statement="Can Demir cancelled the candidate call.", subject="Can Demir",
+                     predicate="knows", object="Ece"),
+        ),
+    )  # fmt: skip
+    await commit_and_drain(
+        brain,
+        outcome(
+            "n3",
+            Learning(statement="Ece cancelled the meeting.", subject="Ece",
+                     predicate="likes", object="meetings"),
+        ),
+    )  # fmt: skip
+    for short in ("a", "an", " x "):
+        with pytest.raises(ValidationFailed):
+            await brain.forget(ForgetRequest(text_match=short, confirmed=True))
+    async with brain.pool.connection() as c:
+        with pytest.raises(ValidationFailed):  # the job handler refuses it too
+            await forget_jobs.handle(c, {"text_match": "a", "confirmed": True}, tenant=brain)
+    (before,) = await one(brain, "SELECT count(*) FROM memories")
+    await forget_now(brain, text_match="ank", confirmed=True)  # not a whole word
+    await forget_now(brain, text_match="%%%", confirmed=True)  # LIKE wildcards are literal
+    assert await one(brain, "SELECT count(*) FROM memories") == (before,)
+    await forget_now(brain, text_match="can", confirmed=True)  # whole word "Can" only
+    texts = [r[0] for r in await rows(brain, "SELECT text FROM memories")]
+    assert "Deniz Aydin lives in Ankara." in texts
+    assert "Ece cancelled the meeting." in texts  # "cancelled" is not the word "can"
+    assert all("Can Demir" not in t for t in texts)
+    assert await invariants(brain) == {}
+
+
+async def test_redacted_forget_payload_reruns_as_noop(archive):
+    brain = await archive.for_person("forget-rerun")
+    await commit_and_drain(brain, outcome("r1", lives("Sinop"), summary="Sinop sırrı"))
+    ref = await brain.forget(ForgetRequest(text_match="Sinop", confirmed=True))
+    async with brain.pool.connection() as conn:
+        job = await store_jobs.claim(conn, ["forget"], brain.settings.job_lease_seconds)
+        await forget_jobs.handle(conn, job.payload, tenant=brain)
+        # a crash before complete: the job is claimed again with its redacted payload
+        stored = await store_jobs.get(conn, ref.job_id)
+        assert stored.payload.get("redacted") is True and "text_match" not in stored.payload
+        again = await forget_jobs.handle(conn, stored.payload, tenant=brain)
+        assert again["already_done"] is True
+    assert await scan(brain, "%sinop%") == []
+
+
+async def test_queued_commit_holding_the_text_is_failed(archive):
+    brain = await archive.for_person("forget-queued")
+    await brain.commit(outcome("q1", lives("Mardin")))  # queued, not drained
+    await forget_now(brain, text_match="Mardin", confirmed=True)
+    (status, error) = await one(brain, "SELECT status, error FROM jobs WHERE kind = 'commit'")
+    assert status == "failed" and "forget" in error
+    await commit_jobs.drain(brain)  # nothing left to process
+    assert await scan(brain, "%mardin%") == []
