@@ -9,6 +9,7 @@ never blocks on inference.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 BATCH = 32
@@ -18,6 +19,39 @@ PREFIXES: dict[str, tuple[str, str]] = {
     "intfloat/multilingual-e5-small": ("query: ", "passage: "),
     "intfloat/multilingual-e5-base": ("query: ", "passage: "),
 }
+# Models fastembed does not list but can run from the model repo's own ONNX
+# export (T-008): name -> (dim, onnx file in the repo).
+CUSTOM: dict[str, tuple[int, str]] = {
+    "intfloat/multilingual-e5-small": (384, "onnx/model.onnx"),
+}
+
+
+def _register_custom(text_embedding: Any, model_name: str) -> None:
+    if model_name not in CUSTOM:
+        return
+    supported = {m["model"] for m in text_embedding.list_supported_models()}
+    if model_name in supported:
+        return
+    from fastembed.common.model_description import ModelSource, PoolingType
+
+    dim, model_file = CUSTOM[model_name]
+    text_embedding.add_custom_model(
+        model=model_name, pooling=PoolingType.MEAN, normalization=True,
+        sources=ModelSource(hf=model_name), dim=dim, model_file=model_file,
+    )  # fmt: skip
+
+
+def default_cache_dir() -> str | None:
+    """Where models live: FASTEMBED_CACHE_PATH, else $HF_HOME/fastembed.
+
+    fastembed's own default is a temp directory, which the systemd units make
+    private (PrivateTmp): the model would be downloaded again on every restart.
+    """
+    if os.environ.get("FASTEMBED_CACHE_PATH"):
+        return os.environ["FASTEMBED_CACHE_PATH"]
+    if os.environ.get("HF_HOME"):
+        return os.path.join(os.environ["HF_HOME"], "fastembed")
+    return None
 
 
 class EmbedderUnavailable(RuntimeError):
@@ -38,7 +72,7 @@ class FastEmbedEmbedder:
         self.revision = revision
         self.embedder_id = f"{model_name}@{revision}:{dim}"
         self._query_prefix, self._doc_prefix = PREFIXES.get(model_name, ("", ""))
-        self._cache_dir = cache_dir
+        self._cache_dir = cache_dir or default_cache_dir()
         self._threads = threads
         self._model: Any = None
 
@@ -50,6 +84,7 @@ class FastEmbedEmbedder:
                 raise EmbedderUnavailable(
                     "fastembed is not installed; it is added by T-008 (ADR-0004)"
                 ) from exc
+            _register_custom(TextEmbedding, self.model_name)
             self._model = TextEmbedding(
                 model_name=self.model_name, cache_dir=self._cache_dir, threads=self._threads
             )

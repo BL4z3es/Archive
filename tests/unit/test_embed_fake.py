@@ -66,3 +66,23 @@ def test_parse_embedder_id():
 async def test_fastembed_import_is_lazy():
     fe = FastEmbedEmbedder("intfloat/multilingual-e5-small", 384)
     assert fe._query_prefix == "query: " and fe._doc_prefix == "passage: "
+
+
+def test_fastembed_spec_with_revision():
+    fe = from_spec(
+        "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@abc123:384"
+    )
+    assert fe.model_name == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    assert (
+        fe.embedder_id == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@abc123:384"
+    )
+
+
+def test_fastembed_cache_follows_hf_home(monkeypatch):
+    from archive.embed.fastembed_impl import default_cache_dir
+
+    monkeypatch.delenv("FASTEMBED_CACHE_PATH", raising=False)
+    monkeypatch.setenv("HF_HOME", "/srv/archive/data/models")
+    assert default_cache_dir() == "/srv/archive/data/models/fastembed"
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/x")
+    assert default_cache_dir() == "/x"

@@ -5,4 +5,4 @@ Produced by research tasks (T-003, T-008). Each note: question, sources (linked)
 | Note | Task | Status |
 |---|---|---|
 | `prior-art.md` | T-003 | done |
-| `embedder-selection.md` | T-008 | pending |
+| `embedder-selection.md` | T-008 | done |
