@@ -71,4 +71,4 @@ async def handle_reembed(
 def _spec_for(record: registry.EmbedderRecord) -> str:
     if record.model_name == "fake-hash":
         return f"fake:{record.dim}"
-    return f"fastembed:{record.model_name}:{record.dim}"
+    return f"fastembed:{record.model_name}@{record.revision}:{record.dim}"
