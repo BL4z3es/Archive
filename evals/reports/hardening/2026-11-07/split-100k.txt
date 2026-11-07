@@ -1,0 +1,5 @@
+vector median/max ms, n: (56.5, 66.4, 50)
+fulltext median/max ms, n: (313.9, 465.0, 50)
+graph median/max ms, n: (476.3, 845.2, 50)
+link_entities median/max ms, n: (14.5, 19.4, 10)
+recall_total median/max ms, n: (586.2, 1018.8, None)

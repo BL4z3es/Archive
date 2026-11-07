@@ -11,6 +11,7 @@
 | [0007](ADR-0007-hybrid-retrieval-eval-gate.md) | Hybrid retrieval with RRF; changes are eval-gated | Accepted |
 | [0008](ADR-0008-interface.md) | Library first, thin HTTP service; OpenAI-compatible extractor adapter | Accepted |
 | [0009](ADR-0009-deployment.md) | Native Postgres clusters, easy-deploy, Remote Manager, claude-tasks workers; no containers | Accepted |
+| [0010](ADR-0010-encryption-at-rest.md) | Encryption at rest: volume-level for the production cluster and encrypted backups; no field-level encryption of searchable text | Proposed |
 
 ## Template
 
