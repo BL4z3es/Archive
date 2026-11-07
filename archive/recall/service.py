@@ -258,9 +258,20 @@ def _bump_access(tenant: TenantArchive, ids: list[UUID]) -> None:
 
 
 async def drain_background() -> None:
-    """Wait for pending access-stat updates (tests, shutdown)."""
-    while _background:
-        await asyncio.gather(*list(_background), return_exceptions=True)
+    """Wait for this event loop's pending access-stat updates (tests, shutdown).
+
+    Tasks of another (closed) loop never finish; they are dropped, not awaited,
+    or this would spin forever.
+    """
+    loop = asyncio.get_running_loop()
+    while True:
+        for task in list(_background):
+            if task.done() or task.get_loop() is not loop:
+                _background.discard(task)
+        mine = [task for task in _background if task.get_loop() is loop]
+        if not mine:
+            return
+        await asyncio.gather(*mine, return_exceptions=True)
 
 
 async def recall(
