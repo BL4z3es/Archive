@@ -20,7 +20,21 @@ outcome_id) retry connection errors, timeouts and 502/503/504, up to 3 attempts
 with exponential backoff from `retry_backoff` seconds. `open_working_set` and
 `close_working_set` are never retried (a retried DELETE of a closed set would
 turn a 404 into a surprise); every other POST is not idempotent and is never
-retried.
+retried. A retried `commit` whose first attempt landed answers `duplicate=True`
+for the caller's own first commit; harmless, the outcome is idempotent.
+
+What differs from the library (HTTP limits, by design):
+
+- connection errors and timeouts reach the caller as `httpx.TransportError`
+  after the last retry, not as an archive.errors type;
+- `Unauthorized` and `JobNotFound` are defined here (so the SDK imports neither
+  FastAPI nor the commit pipeline); they are not the server-side classes, so
+  catch these;
+- `job_status` answers `CommitStatus` for a commit job (API.md), `JobStatus`
+  for any other kind;
+- entity names and task ids containing `/`, or equal to `.` or `..`, cannot
+  reach their routes (the server decodes `%2F` before matching; httpx removes
+  dot segments), so those calls fail with a 404 or a validation error.
 """
 
 from __future__ import annotations
@@ -162,7 +176,11 @@ class RemoteTenant:
         return await self._post("/outcomes", outcome, CommitAccepted, retry=True)
 
     async def commit_status(self, job_id: UUID) -> CommitStatus:
-        return await self._get(f"/jobs/{_seg(job_id)}", CommitStatus)
+        """As the library: a job of another kind raises JobNotFound("not a commit job")."""
+        data = await self._request("GET", f"/jobs/{_seg(job_id)}", retry=True)
+        if data.get("kind", "commit") != "commit":  # API.md: other kinds answer JobStatus
+            raise JobNotFound("not a commit job")
+        return CommitStatus.model_validate(data)
 
     async def job_status(self, job_id: UUID) -> JobStatus | CommitStatus:
         """API.md: `GET /jobs/{id}` answers `CommitStatus` for a commit job, else `JobStatus`.

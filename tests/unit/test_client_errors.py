@@ -134,5 +134,5 @@ async def test_every_errors_by_code_class_is_reachable():
             httpx.MockTransport(body_responder({"error": code, "message": "m", "task": "T-019"}))
         )
         async with c:
-            with pytest.raises((cls, NotImplementedError)):
+            with pytest.raises(cls):
                 await c.for_person(PID).forget(ForgetRequest(memory_ids=[uuid4()], confirmed=True))

@@ -22,6 +22,7 @@ from archive import Archive
 from archive.api.app import create_app
 from archive.client import ArchiveClient, JobNotFound, Unauthorized
 from archive.commit.jobs import drain
+from archive.commit.service import JobNotFound as LibraryJobNotFound
 from archive.consolidate.jobs import handle
 from archive.contracts import (
     CommitStatus,
@@ -139,6 +140,10 @@ async def test_consolidate_then_latest_report(brain):
         await handle(conn, {}, tenant=tenant)
     report = await s.latest_consolidation()
     assert report is not None and report.finished_at is not None
+    with pytest.raises(JobNotFound, match="not a commit job"):  # as the library
+        await s.commit_status(ref.job_id)
+    with pytest.raises(LibraryJobNotFound, match="not a commit job"):  # a different class
+        await tenant.commit_status(ref.job_id)
 
 
 async def test_forget_501(brain):
