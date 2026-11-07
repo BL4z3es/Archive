@@ -66,7 +66,9 @@ Over HTTP, single tenant per run, 4 runs (small n: spot checks, not the 100k-mem
 | rehydrate | 12 | 22.4 | 136.9 | 400 ms | within |
 | commit processed | 12 | 985.6 | 2114.1 | 10 s | within; p50 is dominated by the worker's 1 s idle poll |
 
-Library-level measurements from the test suite (same machine, hash embedder): `log_episode` p95 1.2 to 2.2 ms over 200 calls; recall p95 58 to 71 ms over 10,000 memories; rehydrate p95 9 to 12 ms.
+Library-level measurements, UNVERIFIED as committed files: they are the timing lines the integration tests print (`tests/integration/test_episodes.py`, `test_recall_hybrid.py`, `test_rehydrate_pack.py`; same machine, hash embedder), read from local runs and not saved: `log_episode` p95 1.2 to 2.2 ms over 200 calls; recall p95 58 to 71 ms over 10,000 memories (the reviewer's rerun: 55.8 ms); rehydrate p95 9 to 12 ms (rerun: 9.2 and 12.4 ms). The 100k-memory measurement is in `docs/HARDENING.md` (T-021).
+
+Provenance of the runs: `health.json` names commit `4d15fe5`; the runs were made on that commit plus the uncommitted rehydrate fix that became `5a7be95` (an R14 slip: the measured tree had no commit id). The reviewer reran the demo on an export of `5a7be95` (2 runs, all checks ok; recall p50/p95 7.2/18.1 ms, rehydrate 6.9/9.6 ms, commit accept 2.5/10.2 ms), consistent with the table above.
 
 ## 5. What was built
 

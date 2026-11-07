@@ -11,8 +11,9 @@ recalled into the task's working set (by score), then those the goal (or
 `recall_query`) recalls; pinned items appear only under Pinned.
 
 Deterministic: the same database state and request give byte-identical
-`content` (no scores, timings or ids in the text; stable ordering; JSON with
-sorted keys). Rehydrate is a read: it does not add to the working set.
+`content` (no scores, timings or ids in the text; stable ordering; JSON sections
+in §7 order, nested `state` with sorted keys). Rehydrate is a read: it does not add
+to the working set.
 """
 
 from __future__ import annotations
