@@ -13,14 +13,20 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import time
 
 DEV_CLUSTER = {  # not secrets: the dev cluster holds fictional data only (RULES R18)
     "ARCHIVE_PG_HOST": "127.0.0.1",
     "ARCHIVE_PG_PORT": "5434",
     "ARCHIVE_PG_USER": "archive_dev",
     "ARCHIVE_PG_PASSWORD": "archive_dev",
-    "ARCHIVE_DB_PREFIX": "archive_t_rmeval",
 }
+
+
+def eval_prefix(now: float | None = None) -> str:
+    """`archive_t_<4 hex day>e5ed`: day-stamped so scripts/drop_test_dbs.py can clean it."""
+    day = int((time.time() if now is None else now) // 86400) & 0xFFFF
+    return f"archive_t_{day:04x}e5ed"
 
 
 async def consolidate(person_id: str) -> int:
@@ -80,7 +86,7 @@ async def drop_tenant(person_id: str) -> int:
 
 
 def eval_seed() -> int:
-    os.environ.update(DEV_CLUSTER)
+    os.environ.update(DEV_CLUSTER | {"ARCHIVE_DB_PREFIX": eval_prefix()})
     from evals.run import main as run
 
     out = os.environ.get("ARCHIVE_EVAL_OUT", "/srv/archive/data/eval-seed.md")
