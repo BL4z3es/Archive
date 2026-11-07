@@ -42,7 +42,7 @@ def next_run(local_time: time, tz: str, after: datetime) -> datetime:
     zone = ZoneInfo(tz)
     local_after = after.astimezone(zone)
     candidate = datetime.combine(local_after.date(), local_time, tzinfo=zone)
-    if candidate <= local_after:
+    if candidate.astimezone(UTC) <= after.astimezone(UTC):  # compare in UTC: DST folds
         candidate = datetime.combine(
             local_after.date() + timedelta(days=1), local_time, tzinfo=zone
         )
@@ -60,7 +60,11 @@ async def schedule_due(conn: AsyncConnection, settings: Settings) -> list[date]:
     now = datetime.now(UTC)
     await conn.execute(
         "INSERT INTO schedules (kind, local_time, timezone, next_run_at) "
-        "VALUES ('consolidate', %s, %s, %s) ON CONFLICT (kind) DO NOTHING",
+        "VALUES ('consolidate', %s, %s, %s) ON CONFLICT (kind) DO UPDATE "
+        "SET local_time = EXCLUDED.local_time, timezone = EXCLUDED.timezone, "
+        "next_run_at = EXCLUDED.next_run_at "
+        "WHERE (schedules.local_time, schedules.timezone) "
+        "IS DISTINCT FROM (EXCLUDED.local_time, EXCLUDED.timezone)",  # config changes apply
         (at, settings.timezone, next_run(at, settings.timezone, now)),
     )
     enqueued: list[date] = []
