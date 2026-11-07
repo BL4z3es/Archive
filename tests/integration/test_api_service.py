@@ -80,7 +80,7 @@ async def test_validation_error_does_not_echo_input(app_client):
 async def test_unbuilt_methods_answer_501_with_task(app_client):
     r = await app_client.post("/v1/persons/p/rehydrate", headers=AUTH,
                               json={"task_id": "t", "token_budget": 100})  # fmt: skip
-    assert r.status_code == 501 and r.json()["task"] == "T-014"
+    assert r.status_code == 404 and r.json()["error"] == "working_set_not_found"  # T-014 built
     forget = {"memory_ids": [], "text_match": "x", "confirmed": True}
     r = await app_client.post("/v1/persons/p/forget", headers=AUTH, json=forget)
     assert r.status_code == 501 and r.json()["task"] == "T-019"
@@ -146,10 +146,11 @@ async def test_scheduler_enqueues_once_per_day(archive):
         assert await cur.fetchone() == (True, True)
         cur = await c.execute("SELECT kind, dedupe_key FROM jobs")
         assert await cur.fetchall() == [("consolidate", f"nightly:{day.isoformat()}")]
-    await Worker(archive).sweep_tenant("sched")  # consolidate is a no-op until T-018
+    await Worker(archive).sweep_tenant("sched")  # runs the real consolidation (T-018)
     async with brain.pool.connection() as c:
         cur = await c.execute("SELECT status, result FROM jobs")
-        assert await cur.fetchall() == [("done", {"noop": "T-018"})]
+        [(status, result)] = await cur.fetchall()
+        assert status == "done" and "run_id" in result and "stats" in result
 
 
 def test_next_run_dst_and_timezone():

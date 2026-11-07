@@ -1,0 +1,2 @@
+commit_accept: n=30 p50=0.9 p95=8.9 max=11.5 ms
+commit_processed: n=30 p50=62.7 p95=1104.7 max=1530.9 ms

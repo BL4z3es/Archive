@@ -20,7 +20,7 @@ Archive needs a knowledge graph, a vector index, full-text search, a job queue, 
 | `python-dotenv` | installed by `installer.py` anyway | |
 | `httpx` | Extractor HTTP client | |
 | `fastapi`, `uvicorn` | HTTP service | |
-| embedding runtime | ONE of `fastembed` or `sentence-transformers` | Chosen in T-008 (ADR-0004) |
+| `fastembed` | embedding runtime (ONNX) | Chosen in T-008 (ADR-0004 amendment 2026-11-07); `platform_machine != "ARM64"` marker: `py-rust-stemmers` has no win-arm64 wheel |
 | dev (`requirements-dev.txt`): `pytest`, `pytest-asyncio`, `ruff` | tests, lint | |
 
 Anything else needs an amendment to this ADR (R3).
