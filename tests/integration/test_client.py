@@ -38,7 +38,7 @@ from archive.contracts import (
     WorkingSetOpen,
 )
 from archive.embed import FakeEmbedder
-from archive.errors import BudgetExceeded, WorkingSetNotFound
+from archive.errors import BudgetExceeded, NotConfirmed, WorkingSetNotFound
 
 TOKEN = "client-test-token"
 NOW = datetime.now(UTC)
@@ -146,13 +146,16 @@ async def test_consolidate_then_latest_report(brain):
         await tenant.commit_status(ref.job_id)
 
 
-async def test_forget_501(brain):
+async def test_forget_enqueues_and_refuses_unconfirmed(brain):
     s, _ = brain
-    with pytest.raises(NotImplementedError, match="T-019"):
-        await s.forget(ForgetRequest(memory_ids=[uuid4()], confirmed=True))
+    ref = await s.forget(ForgetRequest(text_match="Ankara", confirmed=True))
+    assert ref.kind == "forget" and ref.status == "queued"
+    with pytest.raises(NotConfirmed):
+        await s.forget(ForgetRequest(memory_ids=[uuid4()], confirmed=False))
 
 
-async def test_export_subgraph_is_t019(brain):
+async def test_export_subgraph_has_no_http_route(brain):
+    """API.md lists `export_subgraph` in the library table only; no HTTP route exists."""
     s, _ = brain
     with pytest.raises(NotImplementedError, match="T-019"):
         await s.export_subgraph([uuid4()], 1)
