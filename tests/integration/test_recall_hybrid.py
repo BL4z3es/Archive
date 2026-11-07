@@ -10,6 +10,7 @@ from archive import Archive
 from archive.commit import jobs as commit_jobs
 from archive.contracts import Learning, RecallQuery, VerifiedOutcome
 from archive.embed import FakeEmbedder, registry
+from archive.graph.casefold import fold
 from archive.recall import service as recall_service
 
 NOW = datetime.now(UTC).replace(microsecond=0)
@@ -171,8 +172,9 @@ async def test_p95_latency_10k_memories(archive, capsys):
         texts_ = [r[0] for r in rows]
         cur = await c.execute(
             "INSERT INTO memories (kind, text, text_folded, valid_from, provenance_id) "
-            "SELECT 'episodic', t, t, now(), %s FROM unnest(%s::text[]) t RETURNING id, text",
-            (prov, texts_),
+            "SELECT 'episodic', t, f, now(), %s FROM unnest(%s::text[], %s::text[]) AS u(t, f) "
+            "RETURNING id, text",
+            (prov, texts_, [fold(x) for x in texts_]),
         )
         inserted = await cur.fetchall()
         vecs = await emb.embed_documents([t for _, t in inserted])

@@ -33,6 +33,14 @@ A `match` identifies a memory by a stable `label` attached in the timeline (`met
 
 Every timestamp in a suite (`t`, `occurred_at`, `valid_from`, `as_of`) is moved so the first event lands one day after the replay. The as-of rule also requires `recorded_at <= as_of` (ARCHITECTURE §5) and `recorded_at` is the replay time, so an unshifted past `as_of` could never see anything.
 
+### Known gaps
+
+| Gap | Effect |
+|---|---|
+| Shifted timestamps are after the wall clock at question time | episodic/procedural/summary `decay` is 1.0 in every run, so half-life changes are invisible to the gate until recall takes an injectable "now" |
+| `recorded_at` is the replay time, before every shifted `as_of` | the `recorded_at <= as_of` half of the as-of rule is not exercised here (integration tests cover it) |
+| task_isolation notes are inline working-set items, never memories | the category feeds `isolation_violations` only; recall metrics print n/a |
+
 ### Abstention
 
 An abstention is "no result with score >= threshold" (default 0.0, i.e. no results at all). Hybrid recall almost always returns something, so `abstention_precision` is informational (not core) until a score threshold is calibrated.
