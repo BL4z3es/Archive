@@ -8,7 +8,7 @@
 | Reviewer | `reviewer` agent, independent of the code's authors |
 | Machine | Local stand-in, not the VPS: Ubuntu 24.04.5, 4 vCPU Intel Xeon 2.30 GHz, 16 GB RAM, Python 3.12.3, PostgreSQL 16.15 + pgvector stand-in for `archivedev` (UTF8 / C.UTF-8), `ARCHIVE_EMBEDDER=fake` (FakeEmbedder, 32 dims) |
 | Scope | `archive/` (api, tenancy, store, commit incl. scrubber, recall, stm, rehydrate, signals, consolidate, embed, extract, ops.py, worker.py, healthcheck.py), `deploy/` (units, easy-deploy.conf, make-env.sh, rm-app.toml, postgres-setup.sh), `.github/workflows/` |
-| Not in scope | `archive/forget/` (T-019) and `archive/client/` (T-017) are not in this tree; see the addendum placeholder. Fixing findings (they become tasks). |
+| Not in scope | Fixing findings (they become tasks). `archive/forget/` (T-019) and `archive/client/` (T-017) are covered by the addendum, from their task reviews. |
 | Encryption at rest | Decision proposed in [ADR-0010](../context/decisions/ADR-0010-encryption-at-rest.md) (Status: Proposed) |
 
 How evidence was produced: probe scripts (kept outside the repo, in the session scratchpad) ran the real HTTP app in process (`httpx.ASGITransport`) and a real `uvicorn` on `127.0.0.1:18795`, against throwaway databases with prefix `archive_t_t021sec_` on the stand-in dev cluster, all dropped afterwards (`scripts/drop_test_dbs.py --prefix archive_t_t021sec_ --older-than 0` -> `22 of 22 matching databases dropped`). Every number below was observed on this machine unless marked **extrapolated** or **UNVERIFIED**.
@@ -37,6 +37,14 @@ How evidence was produced: probe scripts (kept outside the repo, in the session 
 | H-17 | low | CI: actions pinned by tag, `secrets: inherit`, no `permissions:` block |
 | H-18 | info | One service token for every person; `/v1/health` is open; 422 `loc` echoes sent field names |
 | H-19 | info | Unbounded result sizes: hub-entity neighbourhoods, entity facts, rehydrate rendering |
+| H-21 | medium | A commit already running when a forget starts can write the forgotten text afterwards |
+| H-22 | low | With `entity_ids`, a shared memory's text (and summaries quoting it) can still name the entity; `text_match` covers it |
+| H-23 | low | Forgotten outcomes leave redacted `jobs` rows and id-only outbox rows; no retention rule prunes them |
+| H-24 | info | Forgetting a current fact retracts the one it superseded |
+| H-25 | low | Ids with `/` or equal to `.`/`..` cannot reach their HTTP routes (server decodes `%2F`) |
+| H-26 | info | Client SDK differences from the library, documented in its docstring |
+| H-27 | low | Forgotten rows survive in WAL, free space and older backups (ADR-0010 T6); no VACUUM or re-apply on restore |
+| H-28 | low | `ArchiveClient` accepts plain `http` to a remote host; the token would travel unencrypted off Tailscale |
 
 Tenant isolation held in every attempt (see "What was checked and found clean"). No SQL injection was found.
 
@@ -200,9 +208,78 @@ Observed defaults on PostgreSQL 16.15: `log_statement = none`, `log_min_duration
 | CI deploy gate | `.github/workflows/deploy.yml` | `deploy` runs only on `refs/heads/main` after `check`; pull requests never deploy. |
 | Unit tests | `env/bin/python -m pytest tests/unit -q` | `306 passed in 1.30s` |
 
-## Addendum: forget/export and client SDK (pending T-017/T-019 merge)
+## Addendum: forget/export and client SDK
 
-Not reviewed: `archive/forget/` (T-019) and `archive/client/` (T-017) are not in this tree. To check when they merge: forget removes rows from every table and embedder table (including `emb_*_entities`, working-set items, signals, outbox content), emits `memory.forgotten` with a selector hash and counts only, `text_match` cannot become a pattern injection, confirmation is enforced in the library and over HTTP, and the residue in WAL, free space and backups is documented (ADR-0010); export carries no episode text (`GraphBundle`) and stays inside one tenant; the client never logs request bodies or the token, verifies it talks to loopback or https, and does not retry non-idempotent calls blindly.
+Added by the manager after T-017 and T-019 merged. The evidence comes from the two task reviews (independent reviewer agents, probes against the stand-in dev cluster) and the regression tests they produced. It covers only what those reviews ran; it is not a second full pass.
+
+### Forget (T-019)
+
+What the first review found, all fixed before the merge and pinned by tests in `tests/integration/test_forget.py`:
+
+| Was | Now | Test |
+|---|---|---|
+| Forgetting a semantic memory left its fact `active`, still shown by `entity()` and export | The fact goes with its memory | `test_superseded_history_pointing_at_forgotten_is_retracted` |
+| Forgetting an entity revived duplicates merged into it (`merged_into = NULL`) | Merged duplicates are forgotten with it | `test_entity_forget_takes_merged_duplicates` |
+| `text_match` left the text in working-set items and goals, entity names and summaries, signal payloads, and `jobs.payload` (the commit's outcome and the forget's own `text_match`) | No copy anywhere: a scan of every text, jsonb, array and tsvector column of every table finds nothing | `test_text_match_leaves_no_copy_anywhere`, `test_redacted_forget_payload_reruns_as_noop`, `test_queued_commit_holding_the_text_is_failed` |
+| `text_match="a"` deleted every memory, and "Can" matched "cancel" | Folded, at least 3 characters, whole words only; LIKE wildcards are literal | `test_short_or_partial_text_match_cannot_wipe_a_tenant` |
+
+Checked clean by the review:
+- `confirmed=True` is required at the API (409) and again in the job handler.
+- The delete is one transaction under `COMMIT_LOCK`, so a crash rolls back. A re-claimed job is a no-op.
+- All SQL is parameterised, and table names go through `sql.Identifier`.
+- The `memory.forgotten` outbox event carries counts and a selector hash only (I8).
+- Tenants stay isolated.
+
+Remaining, ranked:
+
+- **H-21 (medium): a commit already running when a forget starts can write the forgotten text afterwards.**
+  - The running commit holds its payload in memory and waits for the commit lock. The forget fails only queued commit jobs.
+  - Proposed task: "Commit re-reads its job under the commit lock and stops if a forget redacted it".
+- **H-22 (low): with `entity_ids`, a shared memory survives as the contract says.**
+  - Only the forgotten id is removed from it, so its text, and a consolidation summary quoting it, can still name the entity. This is documented in `archive/forget/core.py`.
+  - `text_match` removes the name everywhere.
+- **H-23 (low): the job layer cannot hard-delete.**
+  - A forgotten outcome's `jobs` row survives as `{"redacted": true}`, and the `outbox_events` rows carry ids only.
+  - Neither holds content, and nothing prunes old rows (H-8's backup procedure should include a retention rule).
+- **H-27 (low): a forget deletes rows, but Postgres keeps the old tuples.**
+  - They stay in WAL and free space until vacuum and checkpoints recycle them, and in every backup taken before the forget.
+  - This is ADR-0010's threat T6. Only per-tenant key destruction would close it, and the ADR does not adopt that.
+  - The forget path runs no `VACUUM`. Proposed: "after a forget, `VACUUM` the touched tables and record the forget so a restore from an older backup re-applies it".
+- **H-24 (info): forgetting a current fact retracts the one it superseded.**
+  - The person then has no current value for that predicate. This is conservative and documented.
+
+### Export (T-019)
+
+The review found, all clean:
+- The GraphBundle carries no episode text, only `episode_count`.
+- It excludes merged entities and superseded or retracted facts.
+- Facts appear only between exported entities.
+- Depth is clamped to 0..2, and the bundle records the clamped depth.
+- A bundle seeded with another tenant's entity id leaks nothing.
+
+Export has no HTTP route (API.md lists it in the library table only).
+
+### Client SDK (T-017)
+
+The review found:
+- The token travels only in `Authorization: Bearer`. It never appears in URLs, exception text or debug logs (probe).
+- Path segments are percent-encoded.
+- Only GETs and `commit` are retried, with no retry on 4xx.
+- `commit_status` on a non-commit job raises `JobNotFound`, as the library does. Round 1 found it returning a made-up status; that is fixed.
+
+Remaining:
+- **H-25 (low): ids containing `/`, or equal to `.` or `..`, cannot reach their routes.**
+  - Entity names such as "CI/CD" are an example.
+  - The cause is server side: Starlette decodes `%2F` before matching, and httpx removes dot segments.
+  - This is on BOARD Proposed as an API.md change.
+- **H-28 (low): `ArchiveClient` accepts any `base_url`, plain `http` to a remote host included.**
+  - The bearer token would then cross the network unencrypted. The deployment is loopback or Tailscale only (ADR-0009), which encrypts the hop.
+  - The SDK does not check this. Proposed: refuse `http://` unless the host is loopback or a `.ts.net` name.
+- **Checked clean:** the client never logs request bodies, and does not retry non-idempotent calls (review probe).
+- **H-26 (info): differences from the library are documented in the client's module docstring.**
+  - Transport errors surface as `httpx.TransportError`.
+  - The SDK defines its own `Unauthorized` and `JobNotFound` classes.
+  - `job_status` answers `CommitStatus` for commit jobs.
 
 ## Performance at 100k memories
 
