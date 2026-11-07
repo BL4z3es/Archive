@@ -1,0 +1,165 @@
+"""OpenAI-compatible chat-completions extractor. Owner: T-010.
+
+One adapter, many providers: any server exposing POST `{base_url}/chat/completions`
+(OpenAI, OpenRouter, vLLM, llama.cpp server) is addressed the same way, plain
+JSON over httpx, no provider SDK (ADR-0008).
+
+Per call: POST with `temperature: 0` and `response_format: {"type":
+"json_object"}`, parse `choices[0].message.content` (a ```json fence is
+tolerated), validate against `ExtractionResult` with learning dicts
+sanitized. Invalid JSON or schema: one retry with the validation error
+appended to the user message, then `ValidationFailed`. Timeouts and transport
+errors raise `ExtractionFailed` without retry; a 5xx is retried once. Error
+messages never contain memory content or the API key.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+from pydantic import ValidationError
+
+from archive.contracts import ExtractionResult, Extractor
+from archive.errors import ValidationFailed
+
+from .errors import ExtractionFailed
+from .prompt import render_prompt
+from .schemas import DEFAULT_PREDICATES, parse_result
+
+_FENCE_START = "```"
+
+
+def strip_json_fence(content: str) -> str:
+    """Strip a ```json ... ``` fence, if the model wrapped its answer."""
+    text = content.strip()
+    if not text.startswith(_FENCE_START):
+        return text
+    lines = text.splitlines()
+    if len(lines) < 2:
+        return text
+    body = "\n".join(lines[1:])
+    if body.rstrip().endswith("```"):
+        body = body.rstrip()[:-3]
+    return body.strip()
+
+
+class OpenAICompatExtractor(Extractor):
+    """`Extractor` speaking the OpenAI-compatible `/chat/completions` interface.
+
+    Args:
+        base_url: e.g. `https://api.openai.com/v1`; `/chat/completions` is appended.
+        model: model name sent in the request body; also `model_id`.
+        api_key: sent as `Authorization: Bearer <key>`; None sends no
+            Authorization header (local servers).
+        timeout: per-request timeout in seconds.
+    """
+
+    def __init__(
+        self, base_url: str, model: str, api_key: str | None = None, timeout: float = 30.0
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.api_key = api_key
+        self.timeout = timeout
+        self.model_id = model
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(timeout))
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    def _payload(self, system: str, user: str) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+        }
+
+    def _user_content(self, summary: str, episodes: list[str]) -> str:
+        parts = [f"Outcome summary:\n{summary}"]
+        for index, episode in enumerate(episodes, start=1):
+            parts.append(f"\nEpisode {index}:\n{episode}")
+        return "\n".join(parts)
+
+    async def extract(
+        self,
+        summary: str,
+        episodes: list[str],
+        known_entities: list[str],
+        *,
+        predicates: list[str] | None = None,
+    ) -> ExtractionResult:
+        """Extract entities and learnings; `predicates` None uses the defaults."""
+        active = predicates if predicates is not None else list(DEFAULT_PREDICATES)
+        system = render_prompt(active, known_entities)
+        user = self._user_content(summary, episodes)
+        payload = self._payload(system, user)
+
+        first = await self._post(payload)
+        try:
+            return parse_result(self._decode(first), self.model_id)
+        except (ValueError, ValidationError) as exc:
+            retry_payload = self._retry_payload(payload, exc)
+
+        second = await self._post(retry_payload)
+        try:
+            return parse_result(self._decode(second), self.model_id)
+        except (ValueError, ValidationError) as exc:
+            raise ValidationFailed(
+                f"extraction output failed schema validation twice ({type(exc).__name__})"
+            ) from exc
+
+    def _retry_payload(self, payload: dict[str, Any], error: Exception) -> dict[str, Any]:
+        """Copy of `payload` with the validation error appended to the user message."""
+        retried = json.loads(json.dumps(payload))  # deep copy
+        messages = retried["messages"]
+        messages[-1]["content"] += (
+            f"\n\nYour previous reply was not valid against the required schema "
+            f"({type(error).__name__}). Return exactly one JSON object that matches "
+            f"the schema; no markdown, no commentary."
+        )
+        return retried
+
+    def _decode(self, content: str) -> dict[str, Any]:
+        """Parse the message content into a JSON object, tolerating a ```json fence."""
+        try:
+            decoded = json.loads(strip_json_fence(content))
+        except json.JSONDecodeError as exc:
+            raise ValueError("extraction reply is not valid JSON") from exc
+        if not isinstance(decoded, dict):
+            raise ValueError("extraction reply is not a JSON object")
+        return decoded
+
+    async def _post(self, payload: dict[str, Any]) -> str:
+        """POST once, retrying a 5xx once; return `choices[0].message.content`."""
+        response = await self._post_once(payload)
+        if response.status_code >= 500:
+            response = await self._post_once(payload)
+        if not 200 <= response.status_code < 300:
+            raise ExtractionFailed(f"extraction endpoint returned HTTP {response.status_code}")
+        try:
+            return response.json()["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ExtractionFailed("extraction endpoint reply has an unexpected shape") from exc
+
+    async def _post_once(self, payload: dict[str, Any]) -> httpx.Response:
+        try:
+            return await self._client.post(
+                f"{self.base_url}/chat/completions", json=payload, headers=self._headers()
+            )
+        except httpx.TimeoutException as exc:
+            raise ExtractionFailed("extraction request timed out") from exc
+        except httpx.HTTPError as exc:
+            raise ExtractionFailed("extraction request failed") from exc
+
+    async def aclose(self) -> None:
+        """Release the underlying HTTP connection pool."""
+        await self._client.aclose()
+
+
+__all__ = ["OpenAICompatExtractor", "strip_json_fence"]
