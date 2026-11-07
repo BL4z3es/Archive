@@ -37,7 +37,9 @@ class Day:
         self.timings: dict[str, list[float]] = defaultdict(list)
         self.failures: list[str] = []
         self.notes: list[str] = []
-        self.day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        # yesterday's clock times: every step is in the past (no future-dated episodes)
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.day = today - timedelta(days=1)
 
     def call(self, op: str, method: str, path: str, body: Any = None) -> httpx.Response:
         start = time.perf_counter()
@@ -138,13 +140,14 @@ class Day:
             )
             self.expect(r.status_code == 201, f"{label}: signal -> {r.status_code}")
         elif do == "rehydrate":
-            r = self.call(
-                "rehydrate", "POST", "/rehydrate", {"task_id": task, "token_budget": 1500}
-            )
-            if r.status_code == 501:
-                self.notes.append(f"rehydrate not built yet ({r.json().get('task')}, M2)")
-            else:
-                self.expect(r.status_code == 200, f"{label}: rehydrate -> {r.status_code}")
+            body = {"task_id": task, "token_budget": 1500}
+            r = self.call("rehydrate", "POST", "/rehydrate", body)
+            self.expect(r.status_code == 200, f"{label}: rehydrate -> {r.status_code}")
+            content = r.json().get("content", "") if r.status_code == 200 else ""
+            for want in step.get("expect", []):
+                self.expect(want in content, f"{label}: {want!r} missing from the pack")
+            for bad in step.get("forbid", []):
+                self.expect(bad not in content, f"{label}: {bad!r} in the pack")
         elif do == "close":
             r = self.call("working_set_close", "DELETE", f"/working-sets/{task}")
             self.expect(r.status_code == 204, f"{label}: close -> {r.status_code}")
@@ -165,13 +168,62 @@ def summarize(day: Day, person: str) -> dict[str, Any]:
     }
 
 
+def aggregate(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """p50 = median of the runs' p50; p95 = the worst run's p95; n summed."""
+    ops = sorted({op for r in runs for op in r["latency"]})
+    lat = {}
+    for op in ops:
+        rows = [r["latency"][op] for r in runs if op in r["latency"]]
+        lat[op] = {
+            "n": sum(x["n"] for x in rows),
+            "p50_ms": statistics.median(x["p50_ms"] for x in rows),
+            "p95_ms": max(x["p95_ms"] for x in rows),
+        }
+    return {
+        "runs": len(runs),
+        "ok": all(r["ok"] for r in runs),
+        "failures": [f for r in runs for f in r["failures"]],
+        "people": [r["person"] for r in runs],
+        "latency": lat,
+    }
+
+
+def run_many(args: argparse.Namespace) -> int:
+    scenario = json.loads(SCENARIO.read_text(encoding="utf-8"))
+    out = args.out_dir
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+    runs = []
+    for n in range(1, max(args.runs, 1) + 1):
+        person = f"demo-{secrets.token_hex(4)}"
+        day = Day(args.base_url, args.token, person)
+        for step in scenario["steps"]:
+            day.run(step)
+        summary = summarize(day, person)
+        runs.append(summary)
+        if out:
+            (out / f"run-{n}.json").write_text(
+                json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+    agg = aggregate(runs)
+    text = json.dumps(agg, indent=2, ensure_ascii=False)
+    print(text)
+    if out:
+        (out / "aggregate.json").write_text(text + "\n", encoding="utf-8")
+    return 0 if agg["ok"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--base-url", required=True)
     p.add_argument("--token", required=True)
     p.add_argument("--person", default=f"demo-{secrets.token_hex(4)}")
     p.add_argument("--json", type=Path)
+    p.add_argument("--runs", type=int, default=1, help="fresh people, one after another")
+    p.add_argument("--out-dir", type=Path, help="write run-<n>.json and aggregate.json here")
     args = p.parse_args(argv)
+    if args.runs > 1 or args.out_dir:
+        return run_many(args)
     scenario = json.loads(SCENARIO.read_text(encoding="utf-8"))
     day = Day(args.base_url, args.token, args.person)
     health = httpx.get(args.base_url.rstrip("/") + "/v1/health", timeout=10)

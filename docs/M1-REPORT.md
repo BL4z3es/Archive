@@ -12,7 +12,7 @@
 
 | M1 criterion (ARCHITECTURE §12) | Status |
 |---|---|
-| Commit, recall, working sets over HTTP | works: the demo day passes 4 of 4 runs over HTTP |
+| Commit, recall, working sets over HTTP | works: the demo day passes 4 of 4 runs over HTTP (rehydrate too) |
 | Measured | yes: eval suite, latency table and invariants below |
 | Deployed | **not yet**: the deploy wiring is written and tested (T-022), but the first install needs Unal's root steps (`docs/RUNBOOK.md`), starting with T-000 |
 
@@ -35,35 +35,38 @@ Per category (MiniLM): single_hop recall@10 1.000, multi_hop 0.933, temporal 0.9
 
 ## 3. Demo day (T-020)
 
-`scripts/demo_day.py` against `uvicorn archive.api.app:create_app --factory --port 8796` with one in-process worker, scenario `evals/datasets/demo_day/scenario.json`: a fictional engineer, three tasks opened by triggers (email, calendar, scheduler), two episodes, three verified outcomes, inline notes in two tasks, a mid-day knowledge update (Ankara to İzmir), recall after each step in Turkish and English, isolation checks between tasks, a signal, rehydrate, and all tasks closed.
+`scripts/demo_day.py --runs 4 --out-dir evals/reports/demo_day/2026-11-07` against `uvicorn archive.api.app:create_app --factory --port 8796` with one in-process worker and the MiniLM embedder (`health.json` in that folder), scenario `evals/datasets/demo_day/scenario.json`: a fictional engineer, three tasks opened by triggers (email, calendar, scheduler), two episodes, three verified outcomes, inline notes in two tasks, a mid-day knowledge update (Ankara to İzmir), a recall after each outcome (6 per run, Turkish and English), a rehydrate per task (3 per run), isolation checks between tasks, a signal, and all tasks closed. Steps are timestamped yesterday, so nothing is future-dated.
 
-| Check | Result (4 runs) |
+Every number below is in `evals/reports/demo_day/2026-11-07/` (`run-1.json` to `run-4.json`, `aggregate.json`, `invariants.txt`).
+
+| Check (per run) | Result (4 runs) |
 |---|---|
-| Expected memory in the top 3 (4 recalls per run) | 16 of 16 |
-| Stale city returned after the move (2 recalls per run, TR and EN) | 0 of 8 |
-| A task's notes visible in the other task (2 checks per run) | 0 of 8 |
-| Commit jobs done | 12 of 12 |
+| Expected memory in the recall top 3 (6 recalls) | 24 of 24 |
+| Stale city returned after the move (2 recalls, TR and EN) | 0 of 8 |
+| Rehydrate pack holds the task's pinned note and its facts, and not the other task's note (2 packs) | 8 of 8 |
+| Rehydrate pack after the move holds İzmir and not "lives in Ankara" (1 pack) | 4 of 4 |
+| A task's notes visible in the other task (2 checks) | 0 of 8 |
+| Commit jobs done (3) | 12 of 12 |
 | Invariants I1 to I9 on the 4 demo tenants (`archive.ops invariants`) | 0 violations |
-| Rehydrate | answers 501 "T-014" (M2, by design) |
 
-One run's full summary is `evals/reports/2026-11-07-demo-day.json`.
+The rehydrate checks found a real bug on their first run (T-014 left memories already recalled into the working set out of the pack); fixed and covered by a test before these runs.
 
 ## 4. Latency vs ARCHITECTURE §11
 
-Over HTTP, single tenant, 4 demo runs (small n: these are spot checks, not the 100k-memory measurement T-021 owes). p50 is the median of the runs' p50s; p95 is the worst run's p95.
+Over HTTP, single tenant per run, 4 runs (small n: spot checks, not the 100k-memory measurement T-021 owes). p50 is the median of the runs' p50s; p95 is the worst run's p95 (`aggregate.json`).
 
 | Operation | n | p50 ms | p95 ms | Budget p95 | |
 |---|---|---|---|---|---|
-| `log_episode` | 8 | 7.0 | 14.2 | 30 ms | within |
-| `commit` (accept) | 12 | 3.9 | 30.0 | 50 ms | within |
-| `recall` | 16 | 26.1 | 58.5 | 300 ms | within |
-| working set add | 8 | 6.8 | 9.7 | 50 ms | within |
-| working set get | 8 | 4.0 | 10.5 | 50 ms | within |
-| working set open | 12 | 6.8 | 276.5 | (not budgeted) | the first call per person provisions its database |
-| `rehydrate` | 4 | n/a | n/a | 400 ms | not built (T-014, M2) |
-| `commit` (processed, async) | 12 | 1003.9 | 3211.8 | 10 s | within; p50 is dominated by the worker's 1 s idle poll |
+| log episode | 8 | 3.9 | 7.5 | 30 ms | within |
+| commit accept | 12 | 3.5 | 9.8 | 50 ms | within |
+| recall | 24 | 24.2 | 51.4 | 300 ms | within |
+| working set add | 8 | 7.7 | 14.4 | 50 ms | within |
+| working set get | 8 | 3.2 | 5.4 | 50 ms | within |
+| working set open | 12 | 3.4 | 324.3 | (not budgeted) | the first call per person provisions its database |
+| rehydrate | 12 | 22.4 | 136.9 | 400 ms | within |
+| commit processed | 12 | 985.6 | 2114.1 | 10 s | within; p50 is dominated by the worker's 1 s idle poll |
 
-Library-level measurements from the test suite (same machine, hash embedder): `log_episode` p95 1.2 to 2.2 ms over 200 calls; recall p95 58 to 59 ms over 10,000 memories.
+Library-level measurements from the test suite (same machine, hash embedder): `log_episode` p95 1.2 to 2.2 ms over 200 calls; recall p95 58 to 71 ms over 10,000 memories; rehydrate p95 9 to 12 ms.
 
 ## 5. What was built
 
@@ -83,9 +86,10 @@ Library-level measurements from the test suite (same machine, hash embedder): `l
 | T-013 | working sets | 1 |
 | T-015 | signal log (M2, built early) | 1 |
 | T-016 | HTTP service, worker, scheduler, outbox | 1 (+ follow-ups) |
-| T-008 | embedder selection: MiniLM-L12 via fastembed | see BOARD |
+| T-014 | re-hydration ContextPack (M2, built early) | 1 (+ follow-ups) |
+| T-008 | embedder selection: MiniLM-L12 via fastembed, revision pinned | 2 |
 | T-022 | deploy wiring, RM app, RUNBOOK | 2 |
-| T-020 | this report and the demo day | see BOARD |
+| T-020 | this report and the demo day | 2 |
 
 ## 6. Failures observed (honest list)
 

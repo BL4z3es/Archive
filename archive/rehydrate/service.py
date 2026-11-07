@@ -6,6 +6,10 @@ and pinned items first (pinned are never dropped: if they alone do not fit,
 BudgetExceeded), then facts, recent episodes, procedures, open conflicts,
 each item whole or not at all.
 
+Facts and procedures: first the current semantic/procedural memories already
+recalled into the task's working set (by score), then those the goal (or
+`recall_query`) recalls; pinned items appear only under Pinned.
+
 Deterministic: the same database state and request give byte-identical
 `content` (no scores, timings or ids in the text; stable ordering; JSON with
 sorted keys). Rehydrate is a read: it does not add to the working set.
@@ -102,8 +106,31 @@ async def _candidates(tenant: TenantArchive, req: RehydrateRequest) -> dict[str,
     facts: list[Item] = []
     procedures: list[Item] = []
     entity_ids: list[UUID] = []
+    pinned_ids = {i.memory_id for i in ws.items if i.pinned and i.memory_id}
+    seen: set[UUID] = set(pinned_ids)
+    # memories recalled into this task's working set come first (by their score),
+    # current ones only; superseded ones (e.g. recalled before a move) are left out
+    placed = [
+        i
+        for i in sorted(ws.items, key=lambda i: (-i.score, i.added_at))
+        if i.memory_id and not i.pinned and i.inherited_from is None
+    ]
+    if placed:
+        async with tenant.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT id, kind, text, entity_ids FROM memories WHERE id = ANY(%s) "
+                "AND status = 'active' AND valid_to IS NULL",
+                ([i.memory_id for i in placed],),
+            )
+            current = {r[0]: r for r in await cur.fetchall()}
+        for item in placed:
+            row = current.get(item.memory_id)
+            if row is None or row[1] not in ("semantic", "procedural"):
+                continue
+            (facts if row[1] == "semantic" else procedures).append(Item(_one_line(row[2]), row[0]))
+            seen.add(row[0])
+            entity_ids.extend(e for e in row[3] if e not in entity_ids)
     if query:
-        pinned_ids = {i.memory_id for i in ws.items if i.memory_id}
         for kind, bucket in (("semantic", facts), ("procedural", procedures)):
             # one recall per kind, so many facts cannot crowd procedures out; a read:
             # no access-count bump (consolidation decay must not see rehydrate as use)
@@ -111,8 +138,9 @@ async def _candidates(tenant: TenantArchive, req: RehydrateRequest) -> dict[str,
                 tenant, RecallQuery(text=query, k=RECALL_K, kinds=[kind]), bump_access=False
             )
             for m in result.memories:
-                if m.id in pinned_ids:
+                if m.id in seen:
                     continue
+                seen.add(m.id)
                 bucket.append(Item(_one_line(m.text), m.id))
                 entity_ids.extend(e for e in m.entity_ids if e not in entity_ids)
     return {

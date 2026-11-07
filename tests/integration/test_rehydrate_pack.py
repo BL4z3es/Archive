@@ -128,3 +128,23 @@ async def test_p95_under_budget(brain):
     p95 = statistics.quantiles(times, n=100)[94]
     print(f"\nrehydrate p95={p95:.1f} ms (n=30, hash embedder)")
     assert p95 < 400
+
+
+async def test_working_set_recalls_reach_the_pack_current_only(brain):
+    from archive.contracts import RecallQuery
+
+    await brain.commit(VerifiedOutcome(
+        outcome_id="city1", verified_by="user", occurred_at=NOW, summary="",
+        learnings=[Learning(statement="Ayla lives in Ankara.", subject="Ayla",
+                            predicate="lives_in", object="Ankara")]))  # fmt: skip
+    await commit_jobs.drain(brain)
+    await brain.recall(RecallQuery(text="Where does Ayla live?", k=3, task_id="t"))
+    pack = await brain.rehydrate(RehydrateRequest(task_id="t", token_budget=4000))
+    assert "Ayla lives in Ankara." in pack.content  # placed by recall, not by the goal
+    await brain.commit(VerifiedOutcome(
+        outcome_id="city2", verified_by="user", occurred_at=NOW + timedelta(days=1), summary="",
+        learnings=[Learning(statement="Ayla lives in İzmir.", subject="Ayla", predicate="lives_in",
+                            object="İzmir", valid_from=NOW + timedelta(days=1))]))  # fmt: skip
+    await commit_jobs.drain(brain)
+    pack = await brain.rehydrate(RehydrateRequest(task_id="t", token_budget=4000))
+    assert "Ayla lives in Ankara." not in pack.content  # superseded: left out

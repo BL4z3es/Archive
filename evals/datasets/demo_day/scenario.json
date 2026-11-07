@@ -1,31 +1,243 @@
 {
   "persona": "Ayla Tekin (fictional), a robotics engineer in Ankara",
   "steps": [
-    {"at": "08:00", "do": "open", "task": "mail-sponsor", "trigger": "email", "goal": "Answer the sponsor email about the TEKNOFEST budget"},
-    {"at": "08:01", "do": "episode", "task": "mail-sponsor", "source": "email", "actor": "external:sponsor", "content": "Merhaba Ayla, TEKNOFEST bütçesi için güncel rakamı paylaşır mısın?"},
-    {"at": "08:05", "do": "open", "task": "cal-standup", "trigger": "calendar", "goal": "Prepare the 10:00 robot arm standup"},
-    {"at": "08:06", "do": "episode", "task": "cal-standup", "source": "calendar", "actor": "external:calendar", "content": "Standup 10:00: robot arm torque sensor status"},
-    {"at": "08:10", "do": "open", "task": "sched-weekly", "trigger": "scheduler", "goal": "Weekly review of open projects"},
-    {"at": "08:12", "do": "commit", "task": "mail-sponsor", "id": "d1", "summary": "Ayla confirmed the TEKNOFEST budget is 85,000 TL.", "learnings": [
-      {"statement": "The TEKNOFEST budget of Kanat Takımı is 85,000 TL.", "subject": "Kanat Takımı", "predicate": "status_of", "object": "budget 85,000 TL"},
-      {"statement": "Ayla Tekin leads Kanat Takımı.", "subject": "Ayla Tekin", "predicate": "leads", "object": "Kanat Takımı"}]},
-    {"at": "08:15", "do": "note", "task": "mail-sponsor", "text": "Draft reply: thank sponsor, attach budget sheet"},
-    {"at": "08:16", "do": "note", "task": "cal-standup", "text": "Torque sensor recalibration pending"},
-    {"at": "08:20", "do": "commit", "task": "cal-standup", "id": "d2", "summary": "Ayla runs the robot arm on ROS 2 Humble.", "learnings": [
-      {"statement": "Ayla Tekin's robot arm runs on ROS 2 Humble.", "subject": "Ayla Tekin", "predicate": "uses", "object": "ROS 2 Humble"},
-      {"statement": "Ayla Tekin lives in Ankara.", "subject": "Ayla Tekin", "predicate": "lives_in", "object": "Ankara"}]},
-    {"at": "09:00", "do": "recall", "task": "mail-sponsor", "query": "TEKNOFEST bütçesi ne kadar?", "expect": ["85,000 TL"]},
-    {"at": "09:05", "do": "recall", "task": "cal-standup", "query": "Which ROS version does the robot arm use?", "expect": ["ROS 2 Humble"]},
-    {"at": "09:10", "do": "isolation", "task": "cal-standup", "forbid": ["Draft reply: thank sponsor"]},
-    {"at": "09:11", "do": "isolation", "task": "mail-sponsor", "forbid": ["Torque sensor recalibration"]},
-    {"at": "12:00", "do": "commit", "task": "sched-weekly", "id": "d3", "summary": "Ayla moved to İzmir; the team relocates with her.", "learnings": [
-      {"statement": "Ayla Tekin lives in İzmir.", "subject": "Ayla Tekin", "predicate": "lives_in", "object": "İzmir"}]},
-    {"at": "12:05", "do": "recall", "task": "sched-weekly", "query": "Where does Ayla live now?", "expect": ["İzmir"], "forbid": ["lives in Ankara"]},
-    {"at": "12:06", "do": "recall", "task": "sched-weekly", "query": "Ayla şu an hangi şehirde yaşıyor?", "expect": ["İzmir"], "forbid": ["lives in Ankara"]},
-    {"at": "12:10", "do": "signal", "task": "sched-weekly", "kind": "re_ask"},
-    {"at": "13:00", "do": "rehydrate", "task": "mail-sponsor"},
-    {"at": "17:00", "do": "close", "task": "mail-sponsor"},
-    {"at": "17:01", "do": "close", "task": "cal-standup"},
-    {"at": "17:02", "do": "close", "task": "sched-weekly"}
+    {
+      "at": "08:00",
+      "do": "open",
+      "task": "mail-sponsor",
+      "trigger": "email",
+      "goal": "Answer the sponsor email about the TEKNOFEST budget"
+    },
+    {
+      "at": "08:01",
+      "do": "episode",
+      "task": "mail-sponsor",
+      "source": "email",
+      "actor": "external:sponsor",
+      "content": "Merhaba Ayla, TEKNOFEST bütçesi için güncel rakamı paylaşır mısın?"
+    },
+    {
+      "at": "08:05",
+      "do": "open",
+      "task": "cal-standup",
+      "trigger": "calendar",
+      "goal": "Prepare the 10:00 robot arm standup"
+    },
+    {
+      "at": "08:06",
+      "do": "episode",
+      "task": "cal-standup",
+      "source": "calendar",
+      "actor": "external:calendar",
+      "content": "Standup 10:00: robot arm torque sensor status"
+    },
+    {
+      "at": "08:10",
+      "do": "open",
+      "task": "sched-weekly",
+      "trigger": "scheduler",
+      "goal": "Weekly review of open projects"
+    },
+    {
+      "at": "08:12",
+      "do": "commit",
+      "task": "mail-sponsor",
+      "id": "d1",
+      "summary": "Ayla confirmed the TEKNOFEST budget is 85,000 TL.",
+      "learnings": [
+        {
+          "statement": "The TEKNOFEST budget of Kanat Takımı is 85,000 TL.",
+          "subject": "Kanat Takımı",
+          "predicate": "status_of",
+          "object": "budget 85,000 TL"
+        },
+        {
+          "statement": "Ayla Tekin leads Kanat Takımı.",
+          "subject": "Ayla Tekin",
+          "predicate": "leads",
+          "object": "Kanat Takımı"
+        }
+      ]
+    },
+    {
+      "at": "08:13",
+      "do": "recall",
+      "task": "mail-sponsor",
+      "query": "Kanat Takımı TEKNOFEST budget",
+      "expect": [
+        "85,000 TL"
+      ]
+    },
+    {
+      "at": "08:15",
+      "do": "note",
+      "task": "mail-sponsor",
+      "text": "Draft reply: thank sponsor, attach budget sheet"
+    },
+    {
+      "at": "08:16",
+      "do": "note",
+      "task": "cal-standup",
+      "text": "Torque sensor recalibration pending"
+    },
+    {
+      "at": "08:20",
+      "do": "commit",
+      "task": "cal-standup",
+      "id": "d2",
+      "summary": "Ayla runs the robot arm on ROS 2 Humble.",
+      "learnings": [
+        {
+          "statement": "Ayla Tekin's robot arm runs on ROS 2 Humble.",
+          "subject": "Ayla Tekin",
+          "predicate": "uses",
+          "object": "ROS 2 Humble"
+        },
+        {
+          "statement": "Ayla Tekin lives in Ankara.",
+          "subject": "Ayla Tekin",
+          "predicate": "lives_in",
+          "object": "Ankara"
+        }
+      ]
+    },
+    {
+      "at": "08:21",
+      "do": "recall",
+      "task": "cal-standup",
+      "query": "Where does Ayla live?",
+      "expect": [
+        "Ankara"
+      ]
+    },
+    {
+      "at": "09:00",
+      "do": "recall",
+      "task": "mail-sponsor",
+      "query": "TEKNOFEST bütçesi ne kadar?",
+      "expect": [
+        "85,000 TL"
+      ]
+    },
+    {
+      "at": "09:05",
+      "do": "recall",
+      "task": "cal-standup",
+      "query": "Which ROS version does the robot arm use?",
+      "expect": [
+        "ROS 2 Humble"
+      ]
+    },
+    {
+      "at": "09:10",
+      "do": "isolation",
+      "task": "cal-standup",
+      "forbid": [
+        "Draft reply: thank sponsor"
+      ]
+    },
+    {
+      "at": "09:11",
+      "do": "isolation",
+      "task": "mail-sponsor",
+      "forbid": [
+        "Torque sensor recalibration"
+      ]
+    },
+    {
+      "at": "09:20",
+      "do": "rehydrate",
+      "task": "mail-sponsor",
+      "expect": [
+        "Draft reply: thank sponsor",
+        "85,000 TL"
+      ],
+      "forbid": [
+        "Torque sensor"
+      ]
+    },
+    {
+      "at": "09:21",
+      "do": "rehydrate",
+      "task": "cal-standup",
+      "expect": [
+        "Torque sensor recalibration",
+        "ROS 2 Humble"
+      ],
+      "forbid": [
+        "Draft reply"
+      ]
+    },
+    {
+      "at": "12:00",
+      "do": "commit",
+      "task": "sched-weekly",
+      "id": "d3",
+      "summary": "Ayla moved to İzmir; the team relocates with her.",
+      "learnings": [
+        {
+          "statement": "Ayla Tekin lives in İzmir.",
+          "subject": "Ayla Tekin",
+          "predicate": "lives_in",
+          "object": "İzmir"
+        }
+      ]
+    },
+    {
+      "at": "12:05",
+      "do": "recall",
+      "task": "sched-weekly",
+      "query": "Where does Ayla live now?",
+      "expect": [
+        "İzmir"
+      ],
+      "forbid": [
+        "lives in Ankara"
+      ]
+    },
+    {
+      "at": "12:06",
+      "do": "recall",
+      "task": "sched-weekly",
+      "query": "Ayla şu an hangi şehirde yaşıyor?",
+      "expect": [
+        "İzmir"
+      ],
+      "forbid": [
+        "lives in Ankara"
+      ]
+    },
+    {
+      "at": "12:10",
+      "do": "signal",
+      "task": "sched-weekly",
+      "kind": "re_ask"
+    },
+    {
+      "at": "12:15",
+      "do": "rehydrate",
+      "task": "sched-weekly",
+      "expect": [
+        "İzmir"
+      ],
+      "forbid": [
+        "lives in Ankara"
+      ]
+    },
+    {
+      "at": "17:00",
+      "do": "close",
+      "task": "mail-sponsor"
+    },
+    {
+      "at": "17:01",
+      "do": "close",
+      "task": "cal-standup"
+    },
+    {
+      "at": "17:02",
+      "do": "close",
+      "task": "sched-weekly"
+    }
   ]
 }
