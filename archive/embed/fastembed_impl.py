@@ -1,7 +1,10 @@
 """A real embedder on `fastembed` (ONNX runtime, CPU), behind a lazy import.
 
-The runtime is not a dependency until T-008 picks the model (ADR-0004); until
-then this module imports fine and fails only when a model is loaded.
+The runtime is `fastembed` (T-008, ADR-0004), imported lazily so the package
+works without it (the laptop). A spec with a revision loads exactly that
+snapshot of the model's source repo (huggingface_hub `snapshot_download`
+with `revision`, handed to fastembed as `specific_model_path`); fastembed on
+its own would fetch whatever the repo's head is.
 `embed_documents` runs in batches of 32 in a worker thread, so the event loop
 never blocks on inference.
 """
@@ -85,10 +88,42 @@ class FastEmbedEmbedder:
                     "fastembed is not installed; it is added by T-008 (ADR-0004)"
                 ) from exc
             _register_custom(TextEmbedding, self.model_name)
+            kwargs: dict[str, Any] = {}
+            if self.revision not in ("", "main"):
+                kwargs["specific_model_path"] = self._pinned_snapshot(TextEmbedding)
             self._model = TextEmbedding(
-                model_name=self.model_name, cache_dir=self._cache_dir, threads=self._threads
-            )
+                model_name=self.model_name, cache_dir=self._cache_dir, threads=self._threads,
+                **kwargs,
+            )  # fmt: skip
         return self._model
+
+    def _source(self, text_embedding: Any) -> tuple[str, str]:
+        """(Hugging Face repo, ONNX file in it) that fastembed would load for this model."""
+        for m in text_embedding.list_supported_models():
+            if m["model"] != self.model_name:
+                continue
+            sources = m.get("sources") or {}
+            hf = sources.get("hf") if isinstance(sources, dict) else getattr(sources, "hf", None)
+            if hf:
+                return hf, m.get("model_file") or "model_optimized.onnx"
+        raise EmbedderUnavailable(f"no Hugging Face source known for {self.model_name}")
+
+    def _pinned_snapshot(self, text_embedding: Any) -> str:
+        """Download exactly `self.revision` of the model's source repo (R10: the vectors
+        under one embedder_id must come from one set of weights); refuse anything else.
+        Only the ONNX file and tokenizer/config files are fetched."""
+        from huggingface_hub import snapshot_download
+
+        repo, model_file = self._source(text_embedding)
+        path = snapshot_download(
+            repo_id=repo,
+            revision=self.revision,
+            cache_dir=self._cache_dir,
+            allow_patterns=[model_file, "*.json", "*.model", "*.txt"],
+        )
+        if os.path.basename(os.path.normpath(path)) != self.revision:
+            raise EmbedderUnavailable(f"{repo}: got snapshot {path}, expected {self.revision}")
+        return path
 
     def _embed_sync(self, texts: list[str]) -> list[list[float]]:
         model = self._load()

@@ -25,13 +25,15 @@ Which embedding model and runtime should Archive own (ADR-0004), judged in order
 
 Machine: the manager's build container (Linux x86_64, 4 vCPU, 16 GB RAM, Python 3.12.3), NOT the VPS and NOT the laptop. Database: the local stand-in for `archivedev` (PostgreSQL 16.15, pgvector 0.6.0). Command: `scripts/bench_embedder.py --eval` (query latency over the 105 seed questions, one at a time after warm-up) and `python -m evals.run --suite seed --target library --repeat 3` (identical metrics across replays).
 
-| Embedder | recall@5 | recall@10 | cross-lingual recall@10 | mrr | query embed p50 / p95 ms | eval recall p95 ms | load s (first, incl. download) | on disk |
-|---|---|---|---|---|---|---|---|---|
-| hash FakeEmbedder | 0.747 | 0.827 | 0.467 | 0.628 | 0.0 / 0.1 | 10.3 | 0 | 0 |
-| multilingual-e5-small | 0.760 | 0.867 | 0.733 | 0.576 | 4.9 / 10.6 | 23.8 | 17.9 | about 470 MB (fp32 ONNX) |
-| **paraphrase-multilingual-MiniLM-L12-v2** | **0.840** | **0.933** | **0.867** | **0.700** | **3.8 / 8.9** | **20.1** | 5.2 (31 s on the very first download) | about 236 MB (quantized ONNX) |
+| Embedder | recall@5 | recall@10 | cross-lingual recall@10 | mrr | stale_rate | query embed p50 / p95 ms | eval recall p95 ms | load s (first, incl. download) | on disk |
+|---|---|---|---|---|---|---|---|---|---|
+| hash FakeEmbedder | 0.747 | 0.827 | 0.467 | 0.628 | 0.000 | 0.0 / 0.1 | 8.8 (`BASELINE-fake.md`, median of 5) | 0 | 0 |
+| multilingual-e5-small | 0.760 | 0.867 | 0.733 | 0.576 | 0.033 | 4.9 / 10.6 (reviewer rerun: 4.5 / 8.2) | 23.8 (rerun 21.7) | 17.9 | 470 MB (fp32 ONNX) |
+| **paraphrase-multilingual-MiniLM-L12-v2** | **0.840** | **0.933** | **0.867** | **0.700** | **0.000** | **3.8 / 8.9** (rerun 3.7 / 8.6) | **20.1** (rerun 19.7) | 5.2 (31 s on the very first download) | 235 MB (Qdrant's optimized ONNX export) |
 
-Per category with MiniLM (`evals/reports/2026-11-07-T-008-minilm-seed.md`): single_hop recall@10 1.0, multi_hop 0.933, temporal 0.933, knowledge_update 0.933, cross_lingual 0.867; stale_rate 0 and isolation_violations 0 everywhere.
+Query latency is a tie within noise between the two models on this machine; the decision rests on recall@10 and cross-lingual recall@10, and e5-small additionally fails the gate's mrr and stale_rate checks against the hash baseline. On-disk sizes are the ONNX files (235,052,644 and 470,268,510 bytes).
+
+Per category with MiniLM (`evals/reports/2026-11-07-44485b7-seed-minilm.md`): single_hop recall@10 1.0, multi_hop 0.933, temporal 0.933, knowledge_update 0.933, cross_lingual 0.867; stale_rate 0 and isolation_violations 0 everywhere.
 
 ## 4. Install
 

@@ -33,8 +33,15 @@ CANDIDATES = [
 ]
 
 
-def dir_size_mb(path: Path) -> float:
-    total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+def model_size_mb(spec: str) -> float:
+    """Size of this model's pinned snapshot (symlinks resolved), 0 for non-fastembed specs."""
+    if not spec.startswith("fastembed:") or "@" not in spec:
+        return 0.0
+    revision = spec.rsplit("@", 1)[1].rsplit(":", 1)[0]
+    root = Path(os.environ["HF_HOME"]) / "fastembed"
+    total = 0
+    for snap in root.glob(f"models--*/snapshots/{revision}"):
+        total += sum(f.resolve().stat().st_size for f in snap.rglob("*") if f.is_file())
     return total / 1e6
 
 
@@ -95,7 +102,7 @@ def main() -> int:
     print("|---|---|---|---|---|---|---|---|")
     for spec in args.specs:
         lat = asyncio.run(latency(spec, questions))
-        size = dir_size_mb(Path(os.environ["HF_HOME"]))
+        size = model_size_mb(spec)
         ev = run_eval(spec) if args.eval else None
         cells = [f"{lat['load_s']:.1f}", f"{lat['p50_ms']:.1f}", f"{lat['p95_ms']:.1f}",
                  f"{size:.0f}"]  # fmt: skip
