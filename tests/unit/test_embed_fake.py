@@ -45,7 +45,7 @@ def test_load_and_specs():
 
 def test_slug_is_safe_short_and_distinct():
     ids = [
-        "intfloat/multilingual-e5-small@abc123:384",
+        "intfloat/multilingual-e5-small@faf4aa4225822f3bc6376869cb1164e8e3feedd0:384",
         "intfloat/multilingual-e5-small@abc124:384",
         "x" * 300 + "@r:8",
         'evil"; DROP TABLE memories; --@1:4',
@@ -70,12 +70,10 @@ async def test_fastembed_import_is_lazy():
 
 def test_fastembed_spec_with_revision():
     fe = from_spec(
-        "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@abc123:384"
+        "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@faf4aa4225822f3bc6376869cb1164e8e3feedd0:384"
     )
     assert fe.model_name == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    assert (
-        fe.embedder_id == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@abc123:384"
-    )
+    assert fe.embedder_id.endswith("@faf4aa4225822f3bc6376869cb1164e8e3feedd0:384")
 
 
 def test_fastembed_cache_follows_hf_home(monkeypatch):
@@ -86,3 +84,12 @@ def test_fastembed_cache_follows_hf_home(monkeypatch):
     assert default_cache_dir() == "/srv/archive/data/models/fastembed"
     monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/x")
     assert default_cache_dir() == "/x"
+
+
+def test_short_revision_refused_before_download():
+    from archive.embed.fastembed_impl import EmbedderUnavailable
+
+    with pytest.raises(EmbedderUnavailable):
+        from_spec(
+            "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@faf4aa4:384"
+        )

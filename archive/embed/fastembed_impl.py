@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from typing import Any
 
 BATCH = 32
@@ -73,6 +74,10 @@ class FastEmbedEmbedder:
         self.model_name = model_name
         self.dim = dim
         self.revision = revision
+        if revision != "main" and not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise EmbedderUnavailable(
+                f"revision {revision!r}: use a full 40-hex commit sha (or 'main' for tests)"
+            )  # refused before anything is downloaded
         self.embedder_id = f"{model_name}@{revision}:{dim}"
         self._query_prefix, self._doc_prefix = PREFIXES.get(model_name, ("", ""))
         self._cache_dir = cache_dir or default_cache_dir()
