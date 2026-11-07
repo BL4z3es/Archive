@@ -159,6 +159,8 @@ async def test_summaries_decay_report_and_idempotency(archive):
             )
         )
     await commit(b, "o", summary="Deniz finished the report.")
+    async with b.pool.connection() as c:  # an older memory, recorded before the window
+        await c.execute("UPDATE memories SET recorded_at = now() - interval '3 days'")
     first = await run(b)
     assert first.stats["summaries_created"] == 1 and first.stats["memories_decayed"] >= 1
     assert "stagnation" in first.stats and first.report.startswith("Consolidation")
@@ -212,3 +214,73 @@ async def test_isolation(archive):
     await run(a)
     assert await b.latest_consolidation() is None
     assert await rows(b, "SELECT count(*) FROM memories") == [(0,)]
+
+
+async def _dup_without_aliases(b, name: str, kind: str = "person"):
+    async with b.pool.connection() as c:
+        cur = await c.execute(
+            "INSERT INTO entities (kind, canonical_name, name_folded) VALUES (%s, %s, %s) "
+            "RETURNING id",
+            (kind, name.upper(), fold(name)),
+        )
+        return (await cur.fetchone())[0]
+
+
+async def test_merge_without_aliases_and_same_object_duplicates(archive):
+    b = await archive.for_person("cons-noalias")
+    await commit(
+        b,
+        "o1",
+        Learning(statement="Ece likes Ankara.", subject="Ece", predicate="likes", object="Ankara"),
+    )
+    dup = await _dup_without_aliases(b, "Ece")  # no aliases on either side
+    async with b.pool.connection() as c:
+        cur = await c.execute("SELECT provenance_id FROM facts")
+        (prov,) = await cur.fetchone()
+        cur = await c.execute(
+            "INSERT INTO facts (subject_id, predicate, object_value, statement, valid_from, "
+            "provenance_id) VALUES (%s, 'likes', '\"ANKARA\"', 'ECE likes ANKARA.', %s, %s) "
+            "RETURNING id",
+            (dup, NOW + timedelta(minutes=1), prov),
+        )
+        fid = (await cur.fetchone())[0]
+        cur = await c.execute(
+            "INSERT INTO memories (kind, text, text_folded, fact_id, entity_ids, valid_from, "
+            "provenance_id) VALUES ('semantic', 'ECE likes ANKARA.', %s, %s, %s, %s, %s) "
+            "RETURNING id",
+            (fold("ECE likes ANKARA."), fid, [dup], NOW + timedelta(minutes=1), prov),
+        )
+        mid = (await cur.fetchone())[0]
+        await registry.write_vectors(
+            c, await registry.active(c), [mid], await b.embedder.embed_documents(["x"])
+        )
+    report = await run(b)
+    assert report.stats["merges"] == 1
+    current = await rows(
+        b,
+        "SELECT statement FROM facts WHERE status = 'active' "
+        "AND valid_to IS NULL AND predicate = 'likes'",
+    )
+    assert len(current) == 1  # one current fact says it, not two
+    assert await invariants(b) == {}
+
+
+async def test_rerun_after_missed_nights_is_idempotent(archive):
+    b = await archive.for_person("cons-missed")
+    d1, d3 = NOW - timedelta(days=2), NOW
+    await b.log_episode(
+        EpisodeIn(
+            occurred_at=NOW - timedelta(hours=30), source="user", actor="user", content="day two"
+        )
+    )
+    await run(b, {"scheduled_for": d1.isoformat()})
+    first = await run(b, {"scheduled_for": d3.isoformat()})
+    again = await run(b, {"scheduled_for": d3.isoformat()})  # re-claimed job, window recomputed
+    assert again.run_id == first.run_id
+    assert await rows(b, "SELECT count(*) FROM consolidation_runs") == [(2,)]
+    summaries = await rows(b, "SELECT count(*) FROM memories WHERE kind = 'summary'")
+    assert summaries == [(1,)]
+    [(started, finished)] = await rows(
+        b, "SELECT started_at, finished_at FROM consolidation_runs WHERE id = %s", first.run_id
+    )
+    assert finished >= started

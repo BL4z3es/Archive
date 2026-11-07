@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -135,6 +136,15 @@ async def _repoint_fact(
 ) -> None:
     """Supersede `fact` by a copy with entity `old` replaced by `new` (subject or object)."""
     fid, subject, predicate, obj, value, statement, conf, valid_from, group = fact
+    new_subject, new_object = (new if subject == old else subject), (new if obj == old else obj)
+    if new_object is not None and new_subject == new_object:
+        # "X related_to X" after the merge says nothing: retract it (I3 exempts retracted)
+        await conn.execute("UPDATE facts SET status = 'retracted' WHERE id = %s", (fid,))
+        await conn.execute(
+            "UPDATE memories SET status = 'retracted' WHERE fact_id = %s AND status = 'active'",
+            (fid,),
+        )
+        return
     cur = await conn.execute(
         "INSERT INTO facts (subject_id, predicate, object_id, object_value, statement, confidence, "
         "valid_from, conflict_group, provenance_id) "
@@ -225,6 +235,35 @@ async def _collapse_functional(conn: AsyncConnection, subject: UUID, now: dateti
             )
 
 
+async def _collapse_same_object(conn: AsyncConnection, entity: UUID, now: datetime) -> None:
+    """After a merge: two current facts saying the same thing about `entity` become one
+    (the earliest stays; the later is superseded by it)."""
+    cur = await conn.execute(
+        "SELECT array_agg(id ORDER BY valid_from, recorded_at, id) FROM facts "
+        "WHERE status = 'active' AND valid_to IS NULL AND (subject_id = %s OR object_id = %s) "
+        "GROUP BY subject_id, predicate, coalesce(object_id::text, lower(object_value::text)) "
+        "HAVING count(*) > 1",
+        (entity, entity),
+    )
+    for (ids,) in await cur.fetchall():
+        keep, *dups = ids
+        cur2 = await conn.execute(
+            "SELECT id FROM memories WHERE fact_id = %s AND status = 'active'", (keep,)
+        )
+        keep_mem = await cur2.fetchone()
+        for fid in dups:
+            await conn.execute(
+                "UPDATE facts SET status = 'superseded', valid_to = %s, superseded_by = %s "
+                "WHERE id = %s",
+                (now, keep, fid),
+            )
+            await conn.execute(
+                "UPDATE memories SET status = 'superseded', valid_to = %s, superseded_by = %s "
+                "WHERE fact_id = %s AND status = 'active'",
+                (now, keep_mem[0] if keep_mem else None, fid),
+            )
+
+
 async def merge_duplicates(conn: AsyncConnection, now: datetime) -> int:
     cur = await conn.execute(
         "SELECT name_folded, kind, array_agg(id ORDER BY created_at, id) FROM entities "
@@ -254,8 +293,10 @@ async def merge_duplicates(conn: AsyncConnection, now: datetime) -> int:
                 (dup, canonical, dup),
             )
             await conn.execute(
-                "UPDATE entities c SET aliases = (SELECT array_agg(DISTINCT a) FROM unnest("
-                "c.aliases || d.aliases) a), aliases_folded = (SELECT array_agg(DISTINCT a) FROM "
+                "UPDATE entities c SET aliases = (SELECT coalesce(array_agg(DISTINCT a), '{}') "
+                "FROM unnest("
+                "c.aliases || d.aliases) a), aliases_folded = (SELECT "
+                "coalesce(array_agg(DISTINCT a), '{}') FROM "
                 "unnest(c.aliases_folded || d.aliases_folded) a), updated_at = now() "
                 "FROM entities d WHERE c.id = %s AND d.id = %s",
                 (canonical, dup),
@@ -265,6 +306,7 @@ async def merge_duplicates(conn: AsyncConnection, now: datetime) -> int:
                 (canonical, dup),
             )
             merged += 1
+        await _collapse_same_object(conn, canonical, now)
         await _collapse_functional(conn, canonical, now)
     return merged
 
@@ -290,9 +332,10 @@ async def summarise(
         "WHERE occurred_at >= %s AND occurred_at < %s ORDER BY occurred_at, id",
         (frm, to),
     )
+    zone = ZoneInfo(tenant.settings.timezone)  # days as the person lives them
     by_day: dict[str, list[tuple]] = defaultdict(list)
     for e in await cur.fetchall():
-        by_day[e[4].astimezone(UTC).date().isoformat()].append(e)
+        by_day[e[4].astimezone(zone).date().isoformat()].append(e)
     if not by_day:
         return 0
     record = await registry.ensure_active(conn, tenant.embedder) if tenant.embedder else None
@@ -317,8 +360,9 @@ async def decay(conn: AsyncConnection, frm: datetime) -> int:
     cur = await conn.execute(
         "UPDATE memories SET importance = greatest(%s, importance * %s) "
         "WHERE status = 'active' AND kind <> 'semantic' "
-        "AND (last_accessed_at IS NULL OR last_accessed_at < %s) AND importance > %s",
-        (IMPORTANCE_FLOOR, DECAY, frm, IMPORTANCE_FLOOR),
+        "AND (last_accessed_at IS NULL OR last_accessed_at < %s) AND importance > %s "
+        "AND recorded_at < %s",  # new in this window (incl. this run's summaries): no decay yet
+        (IMPORTANCE_FLOOR, DECAY, frm, IMPORTANCE_FLOOR, frm),
     )
     return cur.rowcount
 
@@ -347,11 +391,11 @@ async def handle(
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
         last = await _report_row(conn, "finished_at IS NOT NULL", ())
         frm, to = parse_window(payload, last.window_to if last else None)
-        same = await _report_row(
-            conn, "finished_at IS NOT NULL AND window_from = %s AND window_to = %s", (frm, to)
-        )
+        # Idempotent: a finished run that already reaches `to` covers this job, whatever
+        # window was recomputed (a re-claimed job after a crash, or a repeated request).
+        same = await _report_row(conn, "finished_at IS NOT NULL AND window_to >= %s", (to,))
         if same is not None:
-            return same  # idempotent: this window is already consolidated
+            return same
         started = datetime.now(UTC)
         signals = await apply_signals(conn, to)
         merges = await merge_duplicates(conn, started)
@@ -372,7 +416,7 @@ async def handle(
         }
         cur = await conn.execute(
             "INSERT INTO consolidation_runs (started_at, finished_at, window_from, window_to, "
-            "stats, report) VALUES (%s, now(), %s, %s, %s, %s) RETURNING id",
+            "stats, report) VALUES (%s, clock_timestamp(), %s, %s, %s, %s) RETURNING id",
             (started, frm, to, Jsonb(stats), render(stats, frm, to)),
         )
         run_id = (await cur.fetchone())[0]
