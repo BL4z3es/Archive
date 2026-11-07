@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Task | T-021 (hardening review), security pass |
+| Task | T-021 (hardening review): security pass by the reviewer agent; performance at 100k memories by the manager |
 | Date | 2026-11-07 |
 | Commit reviewed | `1e80653` (branch `local/T-021`) |
 | Reviewer | `reviewer` agent, independent of the code's authors |
@@ -19,6 +19,7 @@ How evidence was produced: probe scripts (kept outside the repo, in the session 
 |---|---|---|
 | H-1 | blocking | Scrubber runs in quadratic time on the event loop; one long dash-heavy text freezes the whole service |
 | H-2 | blocking | Settings fail open to the dev cluster; any process without the production env writes real memory to `archivedev` |
+| H-20 | blocking | recall p95 is 1,329 ms at 100k memories (budget 300 ms): no retriever uses its index (see Performance) |
 | H-3 | high | Scrubber coverage gaps against R9 (PIN, CVV, passphrases, Basic auth, PGP keys, spaced ids, ...) |
 | H-4 | high | Tenant pools keep idle connections; about 50 active tenants exhaust `max_connections = 100` |
 | H-5 | medium | Every request, reads included, provisions a database for an unknown person id; person ids are unbounded |
@@ -205,4 +206,42 @@ Not reviewed: `archive/forget/` (T-019) and `archive/client/` (T-017) are not in
 
 ## Performance at 100k memories
 
-Filled by the manager from the 100k benchmark.
+Measured by the manager. Machine: the manager's build container (Linux x86_64, 4 vCPU, 15 GB RAM), NOT the VPS. Database: the local stand-in for `archivedev` (PostgreSQL 16.15, pgvector 0.6.0), default Postgres settings. Every number below comes from the files in `evals/reports/hardening/2026-11-07/`.
+
+Data (`scripts/bench_100k.py`): 60 outcomes committed through the real pipeline, then 100,000 memories in total bulk-loaded by SQL with Turkish and English sentences (55% episodic, 30% semantic, 10% procedural, 5% summary), 0 to 3 entity links each, 15,140 facts over 3,019 entities, and a 384-d vector per memory with its HNSW index. The database is 456 MB. The 384-d hash embedder stands in for MiniLM-L12 (same dimension and index). MiniLM's own query embedding adds p95 8.9 ms (`context/research/embedder-selection.md`), which the recall rows below do not include. The synthetic corpus is dense: 10 person names and 8 cities recur in most sentences, so full-text and graph matches cover more rows than real memories probably would (UNVERIFIED for real data).
+
+Commands: `env/bin/python scripts/bench_100k.py --n 100000 --reps 100 --prefix archive_t_bench100k1 --out evals/reports/hardening/2026-11-07/bench-100k.json` (load 196.5 s, log in `bench-100k.log`), then `scripts/bench_100k_split.py`, `scripts/bench_100k_explain.py` and `scripts/bench_100k_variants.py` with `archive_t_bench100k1`, against the same tenant (outputs `split-100k.txt`, `explain-100k.txt`, `variants-100k.txt`). Drop the tenant afterwards with `scripts/drop_test_dbs.py --prefix archive_t_bench100k1 --older-than 0`.
+
+| Operation | n | p50 ms | p95 ms | Budget p95 | |
+|---|---|---|---|---|---|
+| `log_episode` | 100 | 1.3 | 1.9 | 30 ms | within |
+| `commit` (accept) | 100 | 1.0 | 2.7 | 50 ms | within |
+| `recall` (k=10) | 100 | 609.8 | 1328.6 | 300 ms | **over, 4.4x** |
+| `recall` with `entities` | 100 | 651.2 | 1305.4 | 300 ms | **over, 4.4x** |
+| working set add | 100 | 1.7 | 2.4 | 50 ms | within |
+| working set get | 100 | 0.7 | 0.9 | 50 ms | within |
+| `rehydrate` (4k budget) | 33 | 216.6 | 357.5 | 400 ms | within, at 89% of budget (it runs two recalls) |
+
+These are library calls (no HTTP). The HTTP layer added about 2 to 10 ms per call in the M1 demo runs.
+
+### Worst three and why
+
+1. **recall, p95 1,329 ms (budget 300).** The three retrievers run in parallel, so recall takes as long as the slowest one plus ranking. Median and max per retriever over 24 queries (`split-100k.txt`):
+
+   | Retriever | median ms | max ms |
+   |---|---|---|
+   | graph | 476 | 845 |
+   | full-text | 314 | 465 |
+   | vector | 57 | 66 |
+   | entity linking (inside graph) | 15 | 19 |
+
+   The causes, from `EXPLAIN (ANALYZE)` (`explain-100k.txt`):
+   - **Graph** (`archive/recall/service.py:162-189`): depth-2 expansion from 2 seed entities reached 301 entities. `entity_ids && <301 ids>` then matched 14,167 memories. The planner chose a seq scan over all 100k rows (262 ms). All 14k rows, each with `word_similarity` computed, go back to Python to be sorted. Depth 1 with the ranking and `LIMIT` in SQL: median 30 ms, max 57 ms (`variants-100k.txt`).
+   - **Full-text** (`service.py:120-137`): the `tsv @@ tq OR q <% text_folded` filter cannot use either GIN index as written. It runs a parallel seq scan, computing `ts_rank_cd` + `word_similarity` on about 25k matching rows (382 ms). A `UNION` of two capped, index-backed candidate sets brings the median down to 116 ms, but the max stays at 364 ms: `ts_rank_cd` still ranks every match of a common term. It needs a cap that does not rank everything, for example GiST trigram KNN (`<<->`) for the fuzzy side.
+   - **Vector** (`service.py:110-113`): `ORDER BY e.vec <=> q, m.text_folded, m.valid_from` has tie-break columns (added in T-012 for deterministic replays), so pgvector cannot use the HNSW index. Every recall computes the distance to all 100k vectors and sorts them (58 ms; it grows linearly with the tenant). An HNSW subquery ordered by distance alone, with the ties sorted in an outer query, takes 2.1 ms median and 3.4 ms max, with the same determinism (the tie-break moves outside). Caveat: in that variant run `hnsw.ef_search` was left at pgvector's default 40, so it returned 40 rows, not 50. The shipped code sets 100.
+2. **rehydrate, p95 358 ms (budget 400).** Inside the budget, but it runs one recall per kind (semantic, procedural) with `kinds` filters, so it inherits recall's scans. Fixing recall fixes it. With the real embedder, two query embeddings add up to about 18 ms.
+3. **working set add, p95 2.4 ms (budget 50).** It is the third highest share of its budget (5%). It is far inside budget: one indexed insert plus the eviction query on a small set. `log_episode` (6%) and `commit` accept (5%) are similar. None of the write-path budgets is at risk at 100k.
+
+Not measured here: `commit` processing at 100k (the entity resolution and supersession queries run per learning against 3k entities; at 100k entities the trigram `word_similarity(...) >= t` form in `link_entities` and `graph/resolve.py` is a seq scan, the same pattern as full-text). Concurrent load, and the VPS CPU shared with Nebula, RM and claude-tasks, are also not measured (Unal: rerun `scripts/bench_100k.py` on the VPS against the dev cluster).
+
+Finding **H-20 (blocking)**: recall misses its p95 budget 4.4x at 100k memories, so Axiom-AGI's per-turn recall would take over a second for a long-lived person. Proposed task: "Recall at 100k: index-backed retrievers (HNSW subquery, capped full-text/trigram candidates, graph fan-out cap with ranking and LIMIT in SQL) plus a 100k latency test in CI-optional form". Acceptance: recall p95 at most 300 ms on `scripts/bench_100k.py`, and the seed eval gate unchanged (R11, `--repeat 3` identical).

@@ -1,0 +1,78 @@
+  loaded 5180
+  loaded 10180
+  loaded 15180
+  loaded 20180
+  loaded 25180
+  loaded 30180
+  loaded 35180
+  loaded 40180
+  loaded 45180
+  loaded 50180
+  loaded 55180
+  loaded 60180
+  loaded 65180
+  loaded 70180
+  loaded 75180
+  loaded 80180
+  loaded 85180
+  loaded 90180
+  loaded 95180
+  loaded 100000
+counts {'memories': 100000, 'facts': 15140, 'entities': 3019, 'db_size': '456 MB'}
+{
+  "n_target": 100000,
+  "counts": {
+    "memories": 100000,
+    "facts": 15140,
+    "entities": 3019,
+    "db_size": "456 MB"
+  },
+  "load_s": 196.5,
+  "embedder": "fake-hash@1:384",
+  "prefix": "archive_t_bench100k1",
+  "latency_ms": {
+    "log_episode": {
+      "n": 100,
+      "p50": 1.3,
+      "p95": 1.9,
+      "max": 11.9
+    },
+    "commit_accept": {
+      "n": 100,
+      "p50": 1.0,
+      "p95": 2.7,
+      "max": 5.1
+    },
+    "recall": {
+      "n": 100,
+      "p50": 609.8,
+      "p95": 1328.6,
+      "max": 1405.0
+    },
+    "recall_entity": {
+      "n": 100,
+      "p50": 651.2,
+      "p95": 1305.4,
+      "max": 1445.3
+    },
+    "ws_add": {
+      "n": 100,
+      "p50": 1.7,
+      "p95": 2.4,
+      "max": 4.8
+    },
+    "ws_get": {
+      "n": 100,
+      "p50": 0.7,
+      "p95": 0.9,
+      "max": 1.0
+    },
+    "rehydrate": {
+      "n": 33,
+      "p50": 216.6,
+      "p95": 357.5,
+      "max": 362.0
+    }
+  },
+  "measured_at": "2026-11-07T11:04:27.021030+00:00"
+}

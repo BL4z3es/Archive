@@ -1,0 +1,6 @@
+vector: as shipped                                      median    51.1  max    57.7 ms  rows 50
+vector: HNSW subquery, ties sorted outside              median     2.0  max     3.7 ms  rows 40
+fulltext: as shipped                                    median   310.9  max   387.4 ms  rows 50
+fulltext: UNION of two capped candidate sets            median   124.4  max   390.6 ms  rows 50
+graph: as shipped (depth 2, all rows to Python)         median   410.1  max   753.9 ms  rows 32327
+graph: depth 1, ranked + LIMIT in SQL                   median    29.6  max    57.2 ms  rows 50
