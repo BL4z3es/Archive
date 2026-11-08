@@ -31,6 +31,19 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | done |
 | 8 | [T-022](T-022-deploy-wiring.md) | Deploy wiring: easy-deploy config, systemd units, healthcheck, RM manifest, runbook | M1 | ops-engineer | worker | T-016 | done |
 | 9 | [T-021](T-021-hardening-review.md) | Hardening review: security, performance, encryption-at-rest decision | M2 | reviewer | local | T-014, T-015, T-017, T-018, T-019, T-020, T-022 | done |
+| 10 | [T-023](T-023-recall-at-100k.md) | Recall at 100k memories within budget (H-20) | M3 | retrieval-engineer | local | T-021 | todo |
+| 10 | [T-024](T-024-config-fails-closed.md) | Settings fail closed outside dev and test (H-2) | M3 | ops-engineer | local | T-021 | todo |
+| 10 | [T-025](T-025-scrubber-linear.md) | Scrubber: linear time, off the event loop, coverage round 2 (H-1, H-3) | M3 | pipeline-engineer | local | T-021 | todo |
+| 10 | [T-026](T-026-bounded-pools.md) | Bounded Postgres connections across tenant pools (H-4, H-12) | M3 | db-engineer | local | T-021 | todo |
+| 11 | [T-027](T-027-runtime-policy.md) | Runtime policy store and the approved contract rules | M3 | api-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 12 | [T-028](T-028-forget-complete.md) | Forget: senders, caller ids, running commits, keyed hash (H-21, H-29, H-30, H-31) | M3 | db-engineer | local | T-027 | todo |
+| 11 | [T-029](T-029-privacy-transport.md) | Logs and transport privacy (H-7, H-10, H-15, H-28, H-32) | M3 | api-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 11 | [T-030](T-030-jobs-consolidation.md) | Job lease token and consolidation off the commit lock (P-7, P-8) | M3 | pipeline-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 11 | [T-031](T-031-wsets-dates.md) | Working-set parent pins and relative dates (P-6, P-9) | M3 | retrieval-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 12 | [T-032](T-032-asof-successor.md) | As-of through the successor's recorded_at (ADR-0003 amendment) | M3 | db-engineer | local | T-027 | todo |
+| 12 | [T-033](T-033-same-name-links.md) | Link entities with identical names, keep their records separate | M3 | pipeline-engineer | local | T-027 | todo |
+| 12 | [T-034](T-034-backups.md) | Encrypted nightly backups with pluggable destinations (ADR-0010) | M3 | ops-engineer | local | T-027 | todo |
+| 12 | [T-035](T-035-ops-hardening.md) | Ops hardening and housekeeping (H-13, H-14, H-16, H-17, agents, invariants) | M3 | ops-engineer | local | T-027 | todo |
 
 ## Waves (a task may start when all its dependencies are `done`; wave 0 is the sequential chain T-000 (Unal) → T-001 → T-002 (manager))
 
@@ -46,6 +59,9 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 7 | T-014, T-016 |
 | 8 | T-017, T-018, T-019, T-020, T-022 |
 | 9 | T-021 |
+| 10 | T-023, T-024, T-025, T-026 |
+| 11 | T-027, T-029, T-030, T-031 |
+| 12 | T-028, T-032, T-033, T-034, T-035 |
 
 ## Dependency graph
 
@@ -129,6 +145,7 @@ Contract changes, accepted ADRs, and accepted research recommendations are recor
 | 2026-11-07 | T-020 | Accepted after R1 REJECT (only 1 of 4 claimed runs committed; invariants unchecked; rehydrate content unchecked). Decisions: every M1-REPORT number traces to `evals/reports/demo_day/2026-11-07/` (4 runs, aggregate, invariants, health); the scenario has 6 recalls and 3 rehydrates with expect/forbid checks; steps dated yesterday so none lie in the future. Slip recorded in the report: the runs were made on 4d15fe5 plus the uncommitted fix that became 5a7be95; the reviewer's rerun on 5a7be95 agrees. Library-level test-suite timings marked UNVERIFIED. | manager; reviewer R2 ACCEPT |
 | 2026-11-07 | T-017 | Worker DONE at USD 23.94 (over the USD 10 per-task line; within the approval to keep using workers). Its 10 integration tests had never run (no cluster from the worker); the manager ran them: missing `archive` fixture, `job_status` parsed a commit job's `CommitStatus` as `JobStatus`, consolidate case stale after T-018; fixed by the manager. Review R1 REJECT (`commit_status` on a non-commit job returned a made-up status instead of `JobNotFound`), fixed, R2 ACCEPT. Decisions: retries only for GETs and `commit` (3 attempts, backoff); `job_status` over HTTP answers `CommitStatus` for commit jobs (API.md); SDK-local `Unauthorized`/`JobNotFound`; transport errors surface as `httpx.TransportError`. Owns amended: `tests/unit/test_client_errors.py`, `tests/unit/test_client_retries.py`. Worker session ended; PR #2 holds the worker commits. | manager; reviewer R2 ACCEPT |
 | 2026-11-07 | T-019 | Worker spent USD 54.65 (over the USD 10 per-task line, past 5 hours, integration tests never run: no cluster from the worker); interrupted and told to commit as is. The manager ran the 27 tests (19 failed on test bugs: helpers double-wrapped params, an event-kind Teknofest split the graph, a non-folded name) and fixed them. Review R1 REJECT, five blocking privacy holes: a forgotten memory kept its fact; merged duplicates were revived; `text_match` left copies in working sets, entity names and summaries, signals and job payloads; a one-letter selector wiped a tenant. Fixed by the manager (whole-word folded match, at least 3 characters; every copy removed or redacted; queued commits holding the text failed; forget job keeps only its selector hash), R2 ACCEPT after a full-column scan came back empty. Owns amended: `tests/integration/test_api_service.py`, `tests/integration/test_client.py` (forget no longer 501). Worker session ended; PR #3 holds the worker commits. | manager; reviewer R2 ACCEPT |
+| 2026-11-08 | M3 decisions | Unal (in session): as-of through the successor's recorded_at, no schema change; identical names are linked, records and memories stay separate; approved size limits, safer delete, safe names in web addresses, reads do not create, all changeable at runtime ("I do not want a hardcoded system"); ADR-0010 backups approved, Google Drive for now, behind a connector list (GitHub, other drives, SSH, Remote Manager). Tasks T-023 to T-035 created from these and the T-021 findings. | Unal |
 | 2026-11-07 | T-021 | Security pass (reviewer agent) and performance at 100k memories (manager) merged; reviewer R1 REJECT (commit processing not measured at 100k, two numbers not from the files, worst three mis-ranked), R2 ACCEPT. Findings: blocking H-1 (scrubber quadratic on the event loop), H-2 (settings and embedder fail open to dev/`fake`), H-20 (recall p95 1,329 ms at 100k against 300); high H-3 (scrubber coverage), H-4 (tenant pools exhaust connections); tenant isolation held, no SQL injection. ADR-0010 Proposed: volume-level encryption of the production cluster, `age`-encrypted backups, no pgcrypto on searchable text. Owns amended: `scripts/bench_100k*.py`, `evals/reports/hardening/`, `context/decisions/README.md` (ADR-0010 row). Addendum on forget/export and the client SDK (H-21 to H-32) after T-017/T-019 merged: R1 REJECT ("no copy anywhere" overstated; sender/caller-id and selector-hash gaps missing; the 3-letter wipe shown as fixed), R2 ACCEPT. | manager; reviewer R2 ACCEPT; addendum R2 ACCEPT |
 
 ## Proposed
