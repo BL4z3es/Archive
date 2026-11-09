@@ -30,6 +30,7 @@ from archive.contracts import RecalledMemory, RecallQuery, RecallResult, TokenCo
 from archive.embed import registry
 from archive.graph import traverse
 from archive.graph.casefold import fold
+from archive.graph.traverse import MAX_DEPTH, valid_clause
 from archive.recall.params import DEFAULT, RankParams
 
 if TYPE_CHECKING:
@@ -98,6 +99,10 @@ def memory_filter(q: RecallQuery, alias: str = "m") -> tuple[sql.Composable, lis
 async def vector_retriever(
     tenant: TenantArchive, q: RecallQuery, n: int, params: RankParams
 ) -> list[UUID]:
+    """Nearest `n` memories. The inner query orders by distance only so pgvector uses the HNSW
+    index (extra ORDER BY columns defeat it); the outer query sorts ties by content, which
+    keeps replays deterministic. The WHERE filter runs after the index scan, so the inner query
+    over-fetches; if the filter still leaves fewer than `n`, the exact scan answers instead."""
     if tenant.embedder is None:
         return []
     async with tenant.pool.connection() as conn:
@@ -105,36 +110,81 @@ async def vector_retriever(
         if record is None:
             return []
         registry.require_match(record, tenant.embedder)
-        qvec = await tenant.embedder.embed_query(q.text)
+        qvec = list(map(float, await tenant.embedder.embed_query(q.text)))
         where, wparams = memory_filter(q)
-        query = sql.SQL(
-            "SELECT m.id FROM {} e JOIN memories m ON m.id = e.memory_id WHERE {} "
-            "ORDER BY e.vec <=> %s::vector, m.text_folded, m.valid_from LIMIT %s"
-        ).format(sql.Identifier(record.table_name), where)
+        inner = max(n, n * params.vector_overfetch)
+        ef = min(max(int(params.hnsw_ef_search), inner), 1000)  # pgvector's ceiling
+        table = sql.Identifier(record.table_name)
+        approx = sql.SQL(
+            "SELECT id FROM (SELECT m.id, e.vec <=> %s::vector AS d, m.text_folded, m.valid_from "
+            "FROM {} e JOIN memories m ON m.id = e.memory_id WHERE {} "
+            "ORDER BY e.vec <=> %s::vector LIMIT %s) s ORDER BY d, text_folded, valid_from LIMIT %s"
+        ).format(table, where)
         async with conn.transaction():
-            await conn.execute(f"SET LOCAL hnsw.ef_search = {int(params.hnsw_ef_search)}")
-            cur = await conn.execute(query, [*wparams, list(map(float, qvec)), n])
+            await conn.execute(f"SET LOCAL hnsw.ef_search = {ef}")
+            cur = await conn.execute(approx, [qvec, *wparams, qvec, min(inner, ef), n])
+            ids = [r[0] for r in await cur.fetchall()]
+            if len(ids) >= n:
+                return ids
+            exact = sql.SQL(
+                "SELECT m.id FROM {} e JOIN memories m ON m.id = e.memory_id WHERE {} "
+                "ORDER BY e.vec <=> %s::vector, m.text_folded, m.valid_from LIMIT %s"
+            ).format(table, where)
+            cur = await conn.execute(exact, [*wparams, qvec, n])
             return [r[0] for r in await cur.fetchall()]
 
 
 async def fulltext_retriever(
-    tenant: TenantArchive, q: RecallQuery, n: int, folded: str
+    tenant: TenantArchive, q: RecallQuery, n: int, folded: str, params: RankParams = DEFAULT
 ) -> list[UUID]:
+    """Rank a capped candidate set, never every match of a common term (H-20).
+
+    Candidates come from the existing GIN indexes, without ranking them first: the rare terms of
+    the query (document frequency <= `fulltext_rare_df`; a common word adds little rank anyway)
+    and the trigram matches, each capped. Only those rows are ranked, with the full query, so a
+    candidate's score is the one the uncapped query gave it. Too few candidates widen the
+    tsquery side to every term, still capped. Ties break on content, never on uuids."""
     terms = query_terms(folded)
     if not terms:
         return []
     tsq = " | ".join(terms)
     where, wparams = memory_filter(q)
-    query = sql.SQL(
-        "SELECT m.id FROM memories m, to_tsquery('simple', %s) tq WHERE {} "
-        "AND (m.tsv @@ tq OR %s <%% m.text_folded) "
-        "ORDER BY ts_rank_cd(m.tsv, tq) + 0.5 * word_similarity(%s, m.text_folded) DESC, "
-        "m.text_folded, m.valid_from, m.id "
-        "LIMIT %s"
-    ).format(where)
+    cap = params.fulltext_cap
     async with tenant.pool.connection() as conn:
-        cur = await conn.execute(query, [tsq, *wparams, folded, folded, n])
-        return [r[0] for r in await cur.fetchall()]
+        cur = await conn.execute(
+            "SELECT t, (SELECT count(*) FROM (SELECT 1 FROM memories "
+            "WHERE tsv @@ to_tsquery('simple', t) LIMIT %s) x) FROM unnest(%s::text[]) t",
+            [params.fulltext_rare_df + 1, terms],
+        )
+        df = dict(await cur.fetchall())
+        rare = [t for t in terms if df[t] <= params.fulltext_rare_df]
+        # all terms common: the conjunction is the most specific thing the index can give
+        picks = [" | ".join(rare) if rare else " & ".join(terms)]
+        if picks[0] != tsq:
+            picks.append(tsq)  # too few candidates: widen to every term, still capped
+        ids: list[UUID] = []
+        for pick in picks:
+            ids = await _ranked_candidates(conn, where, wparams, pick, tsq, folded, cap, n)
+            if len(ids) >= n:
+                break
+        return ids
+
+
+async def _ranked_candidates(
+    conn: AsyncConnection, where: sql.Composable, wparams: list[Any], pick: str, tsq: str,
+    folded: str, cap: int, n: int,
+) -> list[UUID]:  # fmt: skip
+    """Rank the (capped) rows matching tsquery `pick` or the trigram match, scored by `tsq`."""
+    query = sql.SQL(
+        "WITH tq AS (SELECT to_tsquery('simple', %s) AS q, to_tsquery('simple', %s) AS p), c AS ("
+        "(SELECT m.id FROM memories m, tq WHERE {w} AND m.tsv @@ tq.p LIMIT %s) UNION "
+        "(SELECT m.id FROM memories m WHERE {w} AND %s <%% m.text_folded LIMIT %s)) "
+        "SELECT m.id FROM memories m JOIN c USING (id), tq "
+        "ORDER BY ts_rank_cd(m.tsv, tq.q) + 0.5 * word_similarity(%s, m.text_folded) DESC, "
+        "m.text_folded, m.valid_from, m.id LIMIT %s"
+    ).format(w=where)
+    cur = await conn.execute(query, [tsq, pick, *wparams, cap, *wparams, folded, cap, folded, n])
+    return [r[0] for r in await cur.fetchall()]
 
 
 async def link_entities(
@@ -159,30 +209,65 @@ async def link_entities(
     return linked
 
 
+async def _next_hop(
+    conn: AsyncConnection, frontier: list[UUID], known: list[UUID], as_of: Any, cap: int
+) -> list[UUID]:
+    """Entities one fact away from `frontier` and not yet `known`: the `cap` most important
+    first (name, then id, break ties), so a hub entity cannot fan out into the whole graph."""
+    clause, cparams = valid_clause(as_of)
+    cur = await conn.execute(
+        "SELECT e.id FROM entities e WHERE e.id <> ALL(%s) AND e.id IN ("
+        f"  SELECT subject_id FROM facts WHERE object_id = ANY(%s) AND {clause} UNION "
+        f"  SELECT object_id FROM facts WHERE subject_id = ANY(%s) AND {clause}) "
+        "ORDER BY e.importance DESC, e.name_folded, e.id LIMIT %s",
+        [known, frontier, *cparams, frontier, *cparams, cap],
+    )
+    return [r[0] for r in await cur.fetchall()]
+
+
+async def _graph_rows(
+    conn: AsyncConnection, q: RecallQuery, folded: str, hops: dict[UUID, int], n: int
+) -> list[UUID]:
+    """Memories touching `hops`, ranked and limited in SQL: nearest hop first; within a hop,
+    closest to the query; content-stable ties."""
+    where, wparams = memory_filter(q)
+    query = sql.SQL(
+        "SELECT m.id FROM memories m WHERE {} AND m.entity_ids && %s::uuid[] "
+        "ORDER BY (SELECT min(h.hop) FROM unnest(m.entity_ids) eid "
+        "          JOIN unnest(%s::uuid[], %s::int[]) h(id, hop) ON h.id = eid), "
+        "round(word_similarity(%s, m.text_folded)::numeric, 6) DESC, m.kind <> 'semantic', "
+        "m.importance DESC, m.text_folded, m.valid_from LIMIT %s"
+    ).format(where)
+    cur = await conn.execute(
+        query, [*wparams, list(hops), list(hops), list(hops.values()), folded, n]
+    )
+    return [r[0] for r in await cur.fetchall()]
+
+
 async def graph_retriever(
     tenant: TenantArchive, q: RecallQuery, n: int, folded: str, params: RankParams
 ) -> list[UUID]:
+    """Seeds, then at most `graph_fanout` entities per hop, ranked and limited in SQL.
+    Depth 2 is only expanded when depth 1 yields fewer than `n` memories (nearest hop sorts
+    first, so a full depth-1 answer is the answer depth 2 would give)."""
     async with tenant.pool.connection() as conn:
         seeds = await link_entities(conn, q, folded, params.entity_link_threshold)
         if not seeds:
             return []
-        hops = await traverse.expand(conn, seeds, params.graph_depth, q.as_of)
-        where, wparams = memory_filter(q)
-        ids = list(hops)
-        query = sql.SQL(
-            "SELECT m.id, m.entity_ids, m.kind, m.importance, "
-            "word_similarity(%s, m.text_folded) AS sim, m.text_folded FROM memories m "
-            "WHERE {} AND m.entity_ids && %s::uuid[]"
-        ).format(where)
-        cur = await conn.execute(query, [folded, *wparams, ids])
-        rows = await cur.fetchall()
-
-    def key(r: tuple) -> tuple:
-        """Nearest hop first; within a hop, closest to the query; content-stable ties."""
-        nearest = min(hops[e] for e in r[1] if e in hops)
-        return (nearest, -round(r[4], 6), r[2] != "semantic", -r[3], r[5])
-
-    return [r[0] for r in sorted(rows, key=key)[:n]]
+        hops = {s: 0 for s in seeds}
+        frontier = list(hops)
+        ids: list[UUID] = []
+        ranked = False
+        for depth in range(1, min(params.graph_depth, MAX_DEPTH) + 1):
+            new = await _next_hop(conn, frontier, list(hops), q.as_of, params.graph_fanout)
+            if not new:
+                break
+            hops.update({e: depth for e in new})
+            ids, ranked = await _graph_rows(conn, q, folded, hops, n), True
+            if len(ids) >= n:
+                return ids
+            frontier = new
+        return ids if ranked else await _graph_rows(conn, q, folded, hops, n)
 
 
 # ------------------------------------------------------------------ ranking ---
@@ -282,7 +367,7 @@ async def recall(
     n = max(params.n_per_retriever, q.k)
     vector, fulltext, graph = await asyncio.gather(
         vector_retriever(tenant, q, n, params),
-        fulltext_retriever(tenant, q, n, folded),
+        fulltext_retriever(tenant, q, n, folded, params),
         graph_retriever(tenant, q, n, folded, params),
     )
     candidates = fuse({"vector": vector, "fulltext": fulltext, "graph": graph}, params.rrf_k)

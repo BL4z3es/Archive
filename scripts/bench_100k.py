@@ -11,6 +11,12 @@ added separately in the report, not here.
 
 The tenant database is kept for the probe scripts; drop it with
 scripts/drop_test_dbs.py --prefix <prefix> --older-than 0.
+
+`--reuse` measures an already loaded tenant again (same prefix) without
+re-seeding, so repeated measurements (T-023: three runs) skip the ~200 s load.
+The measured queries come from their own seeded RNG, so a reused tenant gets
+the same queries as a fresh one; ids written while measuring carry a per-run
+tag so a rerun never hits an idempotent replay.
 """
 
 from __future__ import annotations
@@ -175,7 +181,7 @@ async def timed(fn, reps: int) -> list[float]:
     return out
 
 
-async def measure(tenant, rng: random.Random, reps: int) -> dict:
+async def measure(tenant, rng: random.Random, reps: int, tag: str) -> dict:
     queries = [sentence(rng, 10**7 + i).split(" (#")[0] for i in range(reps)]
     queries += [f"{p} nerede yaşıyor?" for p in PEOPLE]
     res: dict[str, list[float]] = {}
@@ -191,7 +197,7 @@ async def measure(tenant, rng: random.Random, reps: int) -> dict:
         reps,
     )  # fmt: skip
     res["commit_accept"] = await timed(
-        lambda i: tenant.commit(VerifiedOutcome(outcome_id=f"bench-m-{i}", verified_by="user",
+        lambda i: tenant.commit(VerifiedOutcome(outcome_id=f"bench-m-{tag}-{i}", verified_by="user",
                                                 occurred_at=now, summary=queries[i])),
         reps,
     )  # fmt: skip
@@ -202,18 +208,19 @@ async def measure(tenant, rng: random.Random, reps: int) -> dict:
         lambda i: tenant.recall(RecallQuery(text=queries[i], entities=[PEOPLE[i % 10]], k=10)),
         reps,
     )
-    await tenant.open_working_set(WorkingSetOpen(task_id="bench-ws", goal="Ayla İzmir taşınma"))
+    ws = f"bench-ws-{tag}"
+    await tenant.open_working_set(WorkingSetOpen(task_id=ws, goal="Ayla İzmir taşınma"))
     r = await tenant.recall(RecallQuery(text="Ayla İzmir", k=50))
     ids = [m.id for m in r.memories]
     res["ws_add"] = await timed(
         lambda i: tenant.add_to_working_set(
-            "bench-ws", WorkingSetAdd(memory_id=ids[i % len(ids)], score=rng.random())
+            ws, WorkingSetAdd(memory_id=ids[i % len(ids)], score=rng.random())
             if i % 3 else WorkingSetAdd(inline_text=f"not {i}", pinned=i % 30 == 0)),
         reps,
     )  # fmt: skip
-    res["ws_get"] = await timed(lambda i: tenant.get_working_set("bench-ws"), reps)
+    res["ws_get"] = await timed(lambda i: tenant.get_working_set(ws), reps)
     res["rehydrate"] = await timed(
-        lambda i: tenant.rehydrate(RehydrateRequest(task_id="bench-ws", token_budget=4000)),
+        lambda i: tenant.rehydrate(RehydrateRequest(task_id=ws, token_budget=4000)),
         max(20, reps // 3),
     )
     return {
@@ -241,6 +248,7 @@ async def main() -> int:
     ap.add_argument("--reps", type=int, default=100)
     ap.add_argument("--prefix", default=f"archive_t_bench{uuid.uuid4().hex[:6]}")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--reuse", action="store_true", help="measure an already loaded tenant")
     a = ap.parse_args()
     rng = random.Random(21)
     settings = Settings(db_prefix=a.prefix, workers=0)
@@ -249,14 +257,19 @@ async def main() -> int:
     try:
         tenant = await archive.for_person("bench-person")
         t0 = time.perf_counter()
-        await seed_pipeline(tenant, 60)
-        await bulk_load(tenant, emb, a.n, rng)
-        load_s = time.perf_counter() - t0
         counts = await explain(tenant)
+        if a.reuse and counts["memories"] >= a.n:
+            load_s = None
+        else:
+            await seed_pipeline(tenant, 60)
+            await bulk_load(tenant, emb, a.n, rng)
+            load_s = round(time.perf_counter() - t0, 1)
+            counts = await explain(tenant)
         print("counts", counts, flush=True)
-        lat = await measure(tenant, rng, a.reps)
+        tag = uuid.uuid4().hex[:6]
+        lat = await measure(tenant, random.Random(23), a.reps, tag)
         await drain(tenant)
-        out = {"n_target": a.n, "counts": counts, "load_s": round(load_s, 1),
+        out = {"n_target": a.n, "counts": counts, "load_s": load_s, "reused": load_s is None,
                "embedder": emb.embedder_id, "prefix": a.prefix, "latency_ms": lat,
                "measured_at": datetime.now(UTC).isoformat()}  # fmt: skip
         Path(a.out).write_text(json.dumps(out, indent=2, ensure_ascii=False))  # noqa: ASYNC240

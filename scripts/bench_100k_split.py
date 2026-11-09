@@ -1,6 +1,10 @@
-"""T-021 probe on a tenant loaded by scripts/bench_100k.py.
+"""T-021 probe on a tenant loaded by scripts/bench_100k.py: time per retriever.
 
-    env/bin/python <this> <db_prefix>
+    env/bin/python <this> <db_prefix> [repeats, default 3]
+
+Each retriever runs the 8 queries `repeats` times (T-023 runs 13: 104 calls,
+enough for a p95). `graph_entities` adds the query's person as `entities`,
+as bench_100k.py's recall_entity does. The last column is the result count.
 
 The SQL strings are the queries as measured (kept verbatim, hence E501).
 """
@@ -34,7 +38,12 @@ QS = [
 ]
 
 
+def pct95(xs):
+    return statistics.quantiles(xs, n=100)[94] if len(xs) > 1 else xs[0]
+
+
 async def main():
+    repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     a = await Archive.connect(
         Settings(db_prefix=sys.argv[1], workers=0), embedder=FakeEmbedder(384)
     )
@@ -43,13 +52,14 @@ async def main():
 
     async def tm(name, fn):
         xs = []
-        for _ in range(3):
+        for _ in range(repeats):
             for q in QS:
                 s = time.perf_counter()
                 out = await fn(q)
                 xs.append((time.perf_counter() - s) * 1000)
         res[name] = (
             round(statistics.median(xs), 1),
+            round(pct95(xs), 1),
             round(max(xs), 1),
             len(out) if isinstance(out, list) else None,
         )
@@ -58,6 +68,12 @@ async def main():
     await tm("vector", lambda q: rs.vector_retriever(t, RecallQuery(text=q), n, P))
     await tm("fulltext", lambda q: rs.fulltext_retriever(t, RecallQuery(text=q), n, fold(q)))
     await tm("graph", lambda q: rs.graph_retriever(t, RecallQuery(text=q), n, fold(q), P))
+    await tm(
+        "graph_entities",
+        lambda q: rs.graph_retriever(
+            t, RecallQuery(text=q, entities=[q.split()[0]]), n, fold(q), P
+        ),
+    )
 
     async def link(q):
         async with t.pool.connection() as c:
@@ -66,7 +82,7 @@ async def main():
     await tm("link_entities", link)
     await tm("recall_total", lambda q: t.recall(RecallQuery(text=q, k=10)))
     for k, v in res.items():
-        print(k, "median/max ms, n:", v)
+        print(k, "median/p95/max ms, n:", v)
     await rs.drain_background()
     await a.close()
 
