@@ -4,14 +4,60 @@ Defaults point at the dev cluster on loopback (role and password `archive_dev`,
 not a secret, RULES R18), so a worker clone works after `cp .env.example .env`
 or with no `.env` at all. Production overrides every
 database setting in `/etc/archive/archive.env` (socket host, peer auth).
+
+Settings fail closed (H-2). `ARCHIVE_ENV` is `dev` (default), `test` or
+`production`. In production, construction refuses dev-cluster settings (a TCP
+host, port 5434, a password, a prefix other than `archive`, the fake embedder).
+In dev and test it refuses a process that looks like production without the
+env: the OS user is `archive`, or `/etc/archive/archive.env` exists and
+`ARCHIVE_ENV` is not set. Errors name the field and never print a secret value.
 """
 
 from __future__ import annotations
 
+import getpass
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PRODUCTION_USER = "archive"
+PRODUCTION_ENV_FILE = Path("/etc/archive/archive.env")
+
+
+class ConfigError(RuntimeError):
+    """Settings refused to load. Not a ValueError, so pydantic never echoes input values."""
+
+
+def current_user() -> str:
+    """OS user of this process (tests monkeypatch this)."""
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):  # no passwd entry for the uid (some containers)
+        return ""
+
+
+def production_env_file() -> Path:
+    """Where production settings live (tests monkeypatch this)."""
+    return PRODUCTION_ENV_FILE
+
+
+def production_problems(s: Settings) -> list[str]:
+    """What makes `s` unfit for production, naming fields only (never values)."""
+    problems = []
+    if not s.pg_host.startswith("/"):
+        problems.append("ARCHIVE_PG_HOST must be a unix socket directory (starts with /), not TCP")
+    if s.pg_port == 5434:
+        problems.append("ARCHIVE_PG_PORT must not be 5434 (the dev cluster)")
+    if s.pg_password is not None and s.pg_password.get_secret_value():
+        problems.append("ARCHIVE_PG_PASSWORD must be empty (peer auth)")
+    if s.db_prefix != "archive":
+        problems.append("ARCHIVE_DB_PREFIX must be 'archive'")
+    if s.embedder == "fake" or s.embedder.startswith("fake:"):
+        problems.append("ARCHIVE_EMBEDDER must not be the fake embedder")
+    return problems
 
 
 class Settings(BaseSettings):
@@ -21,6 +67,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    env: Literal["dev", "test", "production"] = "dev"
 
     # database
     pg_host: str = "127.0.0.1"  # a hostname, an IP, or a unix-socket directory
@@ -56,6 +104,28 @@ class Settings(BaseSettings):
     # nightly consolidation
     consolidate_at: str = "03:30"
     timezone: str = "Europe/Istanbul"
+
+    @model_validator(mode="after")
+    def _fail_closed(self) -> Settings:
+        if self.env == "production":
+            problems = production_problems(self)
+            if problems:
+                raise ConfigError(
+                    "ARCHIVE_ENV=production refuses these settings: " + "; ".join(problems)
+                )
+            return self
+        reasons = []
+        if current_user() == PRODUCTION_USER:
+            reasons.append(f"the OS user is {PRODUCTION_USER}")
+        if "env" not in self.model_fields_set and production_env_file().exists():
+            reasons.append(f"{production_env_file()} exists")
+        if reasons:
+            raise ConfigError(
+                f"ARCHIVE_ENV={self.env} on what looks like a production box ("
+                + "; ".join(reasons)
+                + "): set ARCHIVE_ENV=production with the production settings"
+            )
+        return self
 
     @property
     def control_db(self) -> str:

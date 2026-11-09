@@ -31,6 +31,8 @@ Environment=ARCHIVE_DB_PREFIX=archive
 EnvironmentFile=-/etc/archive/archive.env
 # Jobs run in archive-worker.service; the env file also sets ARCHIVE_WORKERS=0.
 Environment=ARCHIVE_WORKERS=0
+# After EnvironmentFile on purpose: the env file cannot turn the production guard off (H-2).
+Environment=ARCHIVE_ENV=production
 
 ExecStart=/srv/archive/env/bin/python -m uvicorn archive.api.app:create_app --factory --host 127.0.0.1 --port 8795 --no-proxy-headers
 

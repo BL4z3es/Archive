@@ -1,6 +1,9 @@
 """`python -m archive.healthcheck`: easy-deploy's `health_check` hook (ADR-0009).
 
 Exit 0 when healthy, else exit 1 with one line saying why. Healthy means:
+0. the settings load, and under `ARCHIVE_ENV=production` they are production
+   settings (socket host, port not 5434, no password, prefix `archive`, a real
+   embedder; H-2), so a mis-edited env file fails the deploy;
 1. the control database answers;
 2. the configured embedder loads and returns a vector of its dimension;
 3. one round trip on the canary tenant (`ARCHIVE_CANARY_PERSON`, default
@@ -16,6 +19,23 @@ import os
 import sys
 
 CANARY = os.environ.get("ARCHIVE_CANARY_PERSON", "archive-canary")
+
+
+def settings_problem() -> str | None:
+    """None if the settings load and, in production, are production settings."""
+    from archive.config import ConfigError, get_settings, production_problems
+
+    try:
+        settings = get_settings()
+    except ConfigError as exc:
+        return str(exc)
+    except Exception as exc:  # pydantic ValidationError text can echo values: type only
+        return f"settings invalid: {type(exc).__name__}"
+    if settings.env == "production":
+        problems = production_problems(settings)
+        if problems:
+            return "not production settings: " + "; ".join(problems)
+    return None
 
 
 async def check() -> str | None:
@@ -55,7 +75,7 @@ async def check() -> str | None:
 
 
 def main() -> int:
-    reason = asyncio.run(check())
+    reason = settings_problem() or asyncio.run(check())
     if reason:
         print(f"unhealthy: {reason}", file=sys.stderr)
         return 1

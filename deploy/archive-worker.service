@@ -22,6 +22,8 @@ Environment=ARCHIVE_PG_USER=archive
 Environment=ARCHIVE_PG_PASSWORD=
 Environment=ARCHIVE_DB_PREFIX=archive
 EnvironmentFile=-/etc/archive/archive.env
+# After EnvironmentFile on purpose: the env file cannot turn the production guard off (H-2).
+Environment=ARCHIVE_ENV=production
 
 ExecStart=/srv/archive/env/bin/python -m archive.worker
 
