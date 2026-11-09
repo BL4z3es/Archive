@@ -114,14 +114,18 @@ class Settings(BaseSettings):
                     "ARCHIVE_ENV=production refuses these settings: " + "; ".join(problems)
                 )
             return self
+        if "env" in self.model_fields_set:
+            # dev or test stated explicitly (the RM eval action, a test): a deliberate
+            # choice. The services cannot be here: their units force production.
+            return self
         reasons = []
         if current_user() == PRODUCTION_USER:
             reasons.append(f"the OS user is {PRODUCTION_USER}")
-        if "env" not in self.model_fields_set and production_env_file().exists():
+        if production_env_file().exists():
             reasons.append(f"{production_env_file()} exists")
         if reasons:
             raise ConfigError(
-                f"ARCHIVE_ENV={self.env} on what looks like a production box ("
+                "ARCHIVE_ENV is not set on what looks like a production box ("
                 + "; ".join(reasons)
                 + "): set ARCHIVE_ENV=production with the production settings"
             )

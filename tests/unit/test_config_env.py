@@ -101,13 +101,18 @@ def test_dev_and_test_allow_dev_cluster_settings(monkeypatch, env):
     assert s.env == env and s.pg_port == 5434 and s.embedder == "fake"
 
 
-@pytest.mark.parametrize("env", [None, "dev", "test"])
-def test_dev_and_test_refuse_os_user_archive(monkeypatch, env):
+def test_unset_env_refused_for_os_user_archive(monkeypatch):
     monkeypatch.setattr(config, "current_user", lambda: "archive")
-    if env:
-        monkeypatch.setenv("ARCHIVE_ENV", env)
     with pytest.raises(ConfigError, match="OS user is archive"):
         Settings()
+
+
+@pytest.mark.parametrize("env", ["dev", "test"])
+def test_explicit_dev_or_test_is_allowed_for_os_user_archive(monkeypatch, env):
+    """The RM eval action runs as `archive` against the dev cluster with ARCHIVE_ENV=test."""
+    monkeypatch.setattr(config, "current_user", lambda: "archive")
+    monkeypatch.setenv("ARCHIVE_ENV", env)
+    assert Settings().env == env
 
 
 def test_unset_env_refused_when_production_env_file_exists(monkeypatch, tmp_path):

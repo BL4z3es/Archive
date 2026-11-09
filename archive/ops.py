@@ -86,7 +86,8 @@ async def drop_tenant(person_id: str) -> int:
 
 
 def eval_seed() -> int:
-    os.environ.update(DEV_CLUSTER | {"ARCHIVE_DB_PREFIX": eval_prefix()})
+    # explicit test env: this runs as the archive user on the production box (H-2 guard)
+    os.environ.update(DEV_CLUSTER | {"ARCHIVE_DB_PREFIX": eval_prefix(), "ARCHIVE_ENV": "test"})
     from evals.run import main as run
 
     out = os.environ.get("ARCHIVE_EVAL_OUT", "/srv/archive/data/eval-seed.md")
