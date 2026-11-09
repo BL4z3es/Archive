@@ -160,9 +160,10 @@ def test_real_current_user_helper(monkeypatch):
 
 def test_deploy_files_set_production_env():
     for unit in ("archive.service", "archive-worker.service"):
-        lines = (ROOT / "deploy" / unit).read_text().splitlines()
-        env_file = lines.index("EnvironmentFile=-/etc/archive/archive.env")
-        assert lines.index("Environment=ARCHIVE_ENV=production") > env_file  # file cannot override
+        text = (ROOT / "deploy" / unit).read_text()
+        # on the command line: EnvironmentFile= would override an Environment= line
+        assert "ExecStart=/usr/bin/env ARCHIVE_ENV=production /srv/archive/env/bin/python" in text
+        assert "Environment=ARCHIVE_ENV" not in text
     conf = (ROOT / "deploy" / "easy-deploy.conf").read_text()
     assert len(re.findall(r'ARCHIVE_ENV=production "\$PY" -m archive\.', conf)) == 2
     import tomllib
