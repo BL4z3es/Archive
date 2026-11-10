@@ -247,11 +247,11 @@ DETECTORS: list[Detector] = [
     ),
     Detector(
         "otp",
-        re.compile(rf"(?i)(?<!\w){_OTP}(?!\w){_Q}{SEP}(\d{{4,8}}|\d{{3}}[ -]\d{{3}})(?!\d)"),
+        re.compile(rf"(?i)(?<!\w){_OTP}(?!\w){_Q}{SEP}{_Q}(\d{{4,8}}|\d{{3}}[ -]\d{{3}})(?!\d)"),
         group=1,
     ),
-    Detector("pin", re.compile(rf"(?i)(?<!\w){_PIN}(?!\w){_Q}{SEP}(\d{{4,8}})(?!\d)"), group=1),
-    Detector("cvv", re.compile(rf"(?i)(?<!\w){_CVV}(?!\w){_Q}{SEP}(\d{{3,4}})(?!\d)"), group=1),
+    Detector("pin", re.compile(rf"(?i)(?<!\w){_PIN}(?!\w){_Q}{SEP}{_Q}(\d{{4,8}})(?!\d)"), group=1),
+    Detector("cvv", re.compile(rf"(?i)(?<!\w){_CVV}(?!\w){_Q}{SEP}{_Q}(\d{{3,4}})(?!\d)"), group=1),
     Detector(
         "password",
         re.compile(

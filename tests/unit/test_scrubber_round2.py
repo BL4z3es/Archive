@@ -394,3 +394,23 @@ async def test_accept_does_not_stall_the_loop(monkeypatch):
     await service.commit(tenant, outcome)
     task.cancel()
     assert worst < 0.15, worst  # before the fix this input blocked the loop for seconds
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"pin":"4821"}',
+        '{"pin": "4821"}',
+        "{'pin': '4821'}",
+        'PIN: "4821"',
+        'PIN is "4821"',
+        "PIN '4821'",
+        '{"cvv":"123"}',
+        '{"otp":"123456"}',
+        '"doğrulama kodu": "482193"',
+    ],
+)
+def test_quoted_numeric_values_are_redacted(text):
+    out, count = scrub(text)
+    assert count == 1, (text, out)
+    assert not any(d in out for d in ("4821", "123456", "482193", '"123"'))
