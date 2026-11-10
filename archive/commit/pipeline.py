@@ -128,7 +128,10 @@ class Extracted:
 
 
 async def extract(
-    conn: AsyncConnection, outcome: VerifiedOutcome, extractor: Extractor | None
+    conn: AsyncConnection,
+    outcome: VerifiedOutcome,
+    extractor: Extractor | None,
+    timezone: str = "Europe/Istanbul",
 ) -> Extracted:
     """Step 4: structured learnings as given, else ask the Extractor (output scrubbed)."""
     if outcome.learnings or extractor is None or not outcome.summary.strip():
@@ -145,10 +148,17 @@ async def extract(
     known = [r[0] for r in await cur.fetchall()]
     cur = await conn.execute("SELECT name FROM predicates ORDER BY name")
     predicates = [r[0] for r in await cur.fetchall()]
-    if "predicates" in inspect.signature(extractor.extract).parameters:
-        result = await extractor.extract(outcome.summary, episodes, known, predicates=predicates)
-    else:  # an Extractor without the optional keyword
-        result = await extractor.extract(outcome.summary, episodes, known)
+    # optional keywords, passed only to extractors that take them (the protocol is frozen):
+    # relative dates resolve against when the outcome happened, never the wall clock (P-9)
+    params = inspect.signature(extractor.extract).parameters
+    extra: dict[str, Any] = {}
+    if "predicates" in params:
+        extra["predicates"] = predicates
+    if "occurred_at" in params:
+        extra["occurred_at"] = outcome.occurred_at
+    if "timezone" in params:
+        extra["timezone"] = timezone
+    result = await extractor.extract(outcome.summary, episodes, known, **extra)
     total = 0
     learnings = []
     for learning in result.learnings:
@@ -522,5 +532,5 @@ async def run(
     previous = await _existing_result(conn, outcome.outcome_id, redactions)
     if previous is not None:  # seen: no second extraction call (ARCHITECTURE §4 step 1)
         return previous
-    extracted = await extract(conn, outcome, extractor)
+    extracted = await extract(conn, outcome, extractor, settings.timezone)
     return await write(conn, outcome, extracted, redactions, embedder, settings)

@@ -170,3 +170,37 @@ async def test_expired_parent_pins_hidden(brain):
     ws = await brain.get_working_set(child)
     assert [i.text for i in ws.items] == ["child own"]
     assert ws.tokens_used == sum(i.tokens for i in ws.items)
+
+
+async def test_commit_resolves_relative_dates_against_occurred_at(test_settings):
+    """P-9 end to end: 'dün' in an outcome dated 2026-03-10 14:00 Istanbul is 2026-03-09."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from archive import Archive
+    from archive.commit import jobs as commit_jobs
+    from archive.contracts import VerifiedOutcome
+    from archive.embed import FakeEmbedder
+    from archive.extract.fake import FakeExtractor
+
+    a = await Archive.connect(test_settings, embedder=FakeEmbedder(32), extractor=FakeExtractor())
+    try:
+        brain = await a.for_person("p9-dates")
+        occurred = datetime(2026, 3, 10, 11, 0, tzinfo=UTC)  # 14:00 in Istanbul
+        await brain.commit(
+            VerifiedOutcome(
+                outcome_id="p9", verified_by="user", occurred_at=occurred,
+                summary="Ayla dün Ankara'ya taşındı.",
+            )
+        )  # fmt: skip
+        await commit_jobs.drain(brain)
+        async with brain.pool.connection() as c:
+            cur = await c.execute(
+                "SELECT valid_from FROM facts WHERE statement ILIKE %s", ("%ankara%",)
+            )
+            rows = await cur.fetchall()
+        assert rows, "the extractor produced no fact"
+        tz = ZoneInfo(test_settings.timezone)
+        assert {r[0].astimezone(tz).date().isoformat() for r in rows} == {"2026-03-09"}
+    finally:
+        await a.close()
