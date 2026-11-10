@@ -138,6 +138,13 @@ class Worker:
         self.stopping = asyncio.Event()
 
     async def sweep_tenant(self, person_id: str) -> dict[str, int]:
+        try:
+            return await self._sweep_tenant(person_id)
+        finally:  # idle connections of swept tenants must not pile up (H-4)
+            with contextlib.suppress(Exception):
+                await self.archive.router.release(person_id)
+
+    async def _sweep_tenant(self, person_id: str) -> dict[str, int]:
         tenant = await self.archive.for_person(person_id)
         done = 0
         async with tenant.pool.connection() as conn:

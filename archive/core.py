@@ -46,7 +46,7 @@ from archive.contracts import (
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from psycopg_pool import AsyncConnectionPool
+    from archive.tenancy.pools import TenantPool
 
 # facade method -> (module, function, implementing task)
 IMPLEMENTATIONS: dict[str, tuple[str, str, str]] = {
@@ -108,7 +108,7 @@ class TenantArchive:
     """One person's brain. Every object here is bound to that person's database only."""
 
     person_id: str
-    pool: AsyncConnectionPool
+    pool: TenantPool  # resolves a live pool per use; never closed under the caller
     settings: Settings
     embedder: Embedder | None = None
     extractor: Extractor | None = None
