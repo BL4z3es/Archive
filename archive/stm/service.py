@@ -6,7 +6,9 @@
 - Expiry is lazy: an expired set behaves as closed. Re-opening a closed or
   expired task starts it empty.
 - Isolation: a task sees only its own items, plus (read-only) the pinned
-  items of its `parent_task_id`.
+  items of its `parent_task_id`, and only while that parent is open and
+  unexpired: a closed or expired parent contributes nothing. Inherited items
+  never count toward the child's `tokens_used` or its eviction.
 - Inline notes are scratch, not memories (they never auto-promote, ADR-0005);
   they are scrubbed like everything stored (R9).
 """
@@ -45,6 +47,12 @@ FROM working_set_items i LEFT JOIN memories m ON m.id = i.memory_id
 WHERE i.task_id = %s {pinned}
 ORDER BY i.pinned DESC, i.score DESC, i.added_at, i.id
 """
+
+# Same rows, but only if the owning working set is itself open (parent pins).
+PARENT_PINS = ITEMS.format(
+    pinned="AND i.pinned AND EXISTS (SELECT 1 FROM working_sets p WHERE p.task_id = i.task_id "
+    "AND p.closed_at IS NULL AND p.expires_at > now())"
+)
 
 
 @dataclass
@@ -103,7 +111,7 @@ async def _read(conn: AsyncConnection, task_id: str) -> WorkingSet:
            for r in await cur.fetchall()]  # fmt: skip
     inherited: list[WorkingSetItem] = []
     if parent is not None:
-        cur = await conn.execute(ITEMS.format(pinned="AND i.pinned"), (parent,))
+        cur = await conn.execute(PARENT_PINS, (parent,))
         inherited = [WorkingSetItem(id=r[0], memory_id=r[1], inline_text=r[2], text=r[3] or "",
                                     pinned=r[4], score=r[5], tokens=r[6], added_at=r[7],
                                     inherited_from=parent)

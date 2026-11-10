@@ -131,3 +131,39 @@ async def test_isolation_between_tenants(archive):
     await a.add_to_working_set("same-id", note("A only"))
     with pytest.raises(WorkingSetNotFound):
         await b.get_working_set("same-id")
+
+
+async def _child_of(brain, parent):
+    await brain.open_working_set(WorkingSetOpen(task_id="parent"))
+    await brain.add_to_working_set("parent", note("parent constraint", pinned=True))
+    await brain.open_working_set(WorkingSetOpen(task_id="child", parent_task_id="parent"))
+    await brain.add_to_working_set("child", note("child own"))
+
+
+async def test_open_parent_pins_shown_everywhere(brain):
+    await _child_of(brain, "parent")
+    ws = await brain.get_working_set("child")
+    assert sorted(i.text for i in ws.items) == ["child own", "parent constraint"]
+    ws = await brain.add_to_working_set("child", note("another"))
+    assert "parent constraint" in [i.text for i in ws.items]
+    assert ws.tokens_used == sum(i.tokens for i in ws.items if i.inherited_from is None)
+
+
+async def test_closed_parent_pins_hidden(brain):
+    await _child_of(brain, "parent")
+    await brain.close_working_set("parent")
+    ws = await brain.get_working_set("child")
+    assert [i.text for i in ws.items] == ["child own"]
+    ws = await brain.add_to_working_set("child", note("more"))
+    assert all(i.inherited_from is None for i in ws.items)
+
+
+async def test_expired_parent_pins_hidden(brain):
+    await _child_of(brain, "parent")
+    async with brain.pool.connection() as c:
+        await c.execute(
+            "UPDATE working_sets SET expires_at = now() - interval '1 s' WHERE task_id = 'parent'"
+        )
+    ws = await brain.get_working_set("child")
+    assert [i.text for i in ws.items] == ["child own"]
+    assert ws.tokens_used == sum(i.tokens for i in ws.items)
