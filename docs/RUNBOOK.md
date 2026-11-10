@@ -95,6 +95,10 @@ cd /srv/rm && sudo env/bin/python -B -m app.main --check-app /srv/archive/deploy
 
 Expected: the app's tabs and actions, no errors. Before that, set `repo` in `deploy/rm-app.toml` to the real path of the editable checkout.
 
+## ARCHIVE_ENV (production guard)
+
+`ARCHIVE_ENV` is `dev` (the default), `test` or `production`. Under `production`, `archive.config` refuses to load dev-cluster settings (a TCP host, port 5434, a password, a prefix other than `archive`, the `fake` embedder) and names the offending variable, never its value. When `ARCHIVE_ENV` is not set at all, it refuses a process that looks like production: the OS user is `archive`, or `/etc/archive/archive.env` exists. An explicit `dev` or `test` is allowed (the RM eval action uses `test`), so keep `/srv/archive/.env` and the `archive` user's shell free of `ARCHIVE_ENV`. The units, the easy-deploy hooks and the RM actions set `ARCHIVE_ENV=production` themselves (the units on the `ExecStart` command line, because values in the env file override a unit's `Environment=` lines), and `archive.healthcheck` fails the deploy if the settings are not production settings. For a manual command, use the `arc` helper below; a bare `sudo -u archive python ...` now fails with a clear error instead of touching the dev cluster.
+
 ## Day-2 operations
 
 Archive's commands must see the production settings, and `sudo -u archive` does not load `/etc/archive/archive.env` (without it `archive.config` falls back to the dev cluster). Run them through systemd with the real env file; define this once per shell:

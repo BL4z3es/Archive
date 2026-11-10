@@ -22,8 +22,11 @@ Environment=ARCHIVE_PG_USER=archive
 Environment=ARCHIVE_PG_PASSWORD=
 Environment=ARCHIVE_DB_PREFIX=archive
 EnvironmentFile=-/etc/archive/archive.env
+# The production guard (H-2) is set on the command line below, not with Environment=:
+# values from EnvironmentFile= override Environment= (systemd.exec), so only the command
+# line cannot be turned off by a mis-edited env file.
 
-ExecStart=/srv/archive/env/bin/python -m archive.worker
+ExecStart=/usr/bin/env ARCHIVE_ENV=production /srv/archive/env/bin/python -m archive.worker
 
 Restart=on-failure
 RestartSec=5s

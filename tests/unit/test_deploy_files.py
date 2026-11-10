@@ -63,7 +63,7 @@ def test_units_have_required_keys(unit, execstart):
         "NoNewPrivileges=true", "PrivateTmp=true", "ProtectSystem=strict", "ProtectHome=true",
         "ProtectKernelTunables=true", "ProtectKernelModules=true", "ProtectControlGroups=true",
         "RestrictSUIDSGID=true", "RestrictRealtime=true", "LockPersonality=true",
-        f"ExecStart=/srv/archive/env/bin/python {execstart}",
+        f"ExecStart=/usr/bin/env ARCHIVE_ENV=production /srv/archive/env/bin/python {execstart}",
     ]  # fmt: skip
     for key in required:
         assert key in text, (unit, key)
