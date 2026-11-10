@@ -1,6 +1,11 @@
 """Nightly consolidation (ARCHITECTURE §8): one batched pass per tenant per window.
 
-Steps, in order, in one transaction under the tenant's commit lock:
+The summary texts are computed and embedded BEFORE the commit lock is taken (P-8): a real
+embedder takes seconds, and commits must not wait for it. Then, in one transaction under
+the tenant's commit lock, everything is re-read and re-checked, and the precomputed
+vectors are used only for texts that came out identical (and the same active embedder);
+any other text (a commit landed in between) is embedded under the lock, so a stale set
+is recomputed, never written. Steps, in order, under the lock:
 1. apply signals: correction lowers the memory's (and its fact's) confidence
    and feedback; re_ask raises importance; explicit_positive / _negative move
    `feedback_mult` within [0.5, 1.5]; override and ignored_scheduled_task are
@@ -23,6 +28,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -49,8 +55,10 @@ IMPORTANCE_FLOOR = 0.05
 TREND_RUNS = 7
 
 
-def parse_window(payload: dict[str, Any], last_to: datetime | None) -> tuple[datetime, datetime]:
-    now = datetime.now(UTC)
+def parse_window(
+    payload: dict[str, Any], last_to: datetime | None, now: datetime | None = None
+) -> tuple[datetime, datetime]:
+    now = now or datetime.now(UTC)
     to = payload.get("window_to") or payload.get("scheduled_for")
     window_to = datetime.fromisoformat(to) if to else now
     frm = payload.get("window_from")
@@ -324,9 +332,10 @@ def summary_text(day: str, episodes: list[tuple]) -> str:
     return "; ".join(parts) + f". First: {first}"
 
 
-async def summarise(
+async def day_groups(
     conn: AsyncConnection, tenant: TenantArchive, frm: datetime, to: datetime
-) -> int:
+) -> dict[str, list[tuple]]:
+    """The window's episodes grouped by the person's local day."""
     cur = await conn.execute(
         "SELECT id, source, task_id, content, occurred_at FROM episodes "
         "WHERE occurred_at >= %s AND occurred_at < %s ORDER BY occurred_at, id",
@@ -336,10 +345,75 @@ async def summarise(
     by_day: dict[str, list[tuple]] = defaultdict(list)
     for e in await cur.fetchall():
         by_day[e[4].astimezone(zone).date().isoformat()].append(e)
+    return by_day
+
+
+@dataclass
+class Prepared:
+    """What the lock-free phase computed: the window's `now` and the embedded summary texts."""
+
+    now: datetime
+    record_id: str | None = None
+    vectors: dict[str, list[float]] = field(default_factory=dict)
+    done: ConsolidationReport | None = None
+
+
+async def _finished(
+    conn: AsyncConnection, payload: dict[str, Any], frm: datetime, to: datetime
+) -> ConsolidationReport | None:
+    """Idempotent. An explicit window (a backfill) is done only by a run of exactly that
+    window. An implicit (nightly) one is done by any finished run reaching `to`, whatever
+    window was recomputed (a re-claimed job after a crash, a repeat)."""
+    if payload.get("window_from") and payload.get("window_to"):
+        return await _report_row(
+            conn, "finished_at IS NOT NULL AND window_from = %s AND window_to = %s", (frm, to)
+        )
+    return await _report_row(conn, "finished_at IS NOT NULL AND window_to >= %s", (to,))
+
+
+async def prepare(
+    conn: AsyncConnection, payload: dict[str, Any], tenant: TenantArchive
+) -> Prepared:
+    """Read and embed the summary texts without the commit lock. Writes nothing."""
+    prep = Prepared(now=datetime.now(UTC))
+    last = await _report_row(conn, "finished_at IS NOT NULL", ())
+    frm, to = parse_window(payload, last.window_to if last else None, prep.now)
+    prep.done = await _finished(conn, payload, frm, to)
+    if prep.done is not None or tenant.embedder is None:
+        return prep
+    texts = [
+        summary_text(d, eps) for d, eps in sorted((await day_groups(conn, tenant, frm, to)).items())
+    ]
+    if not texts:
+        return prep
+    record = await registry.active(conn)
+    if record is not None:
+        try:
+            registry.require_match(record, tenant.embedder)
+        except Exception:  # a mismatch raises, as before, in the locked phase
+            return prep
+    # no active record yet: the locked phase registers this very embedder (ensure_active)
+    unique = list(dict.fromkeys(texts))
+    prep.vectors = dict(zip(unique, await tenant.embedder.embed_documents(unique), strict=True))
+    prep.record_id = tenant.embedder.embedder_id
+    return prep
+
+
+async def summarise(
+    conn: AsyncConnection,
+    tenant: TenantArchive,
+    frm: datetime,
+    to: datetime,
+    prep: Prepared | None = None,
+) -> int:
+    """Write one summary memory per day. Runs under the commit lock; embeds only the texts
+    `prep` does not already hold a vector for (none, unless a commit landed in between)."""
+    by_day = await day_groups(conn, tenant, frm, to)
     if not by_day:
         return 0
     record = await registry.ensure_active(conn, tenant.embedder) if tenant.embedder else None
     prov = await _provenance(conn)
+    cache = prep.vectors if prep is not None and record and prep.record_id == record.id else {}
     created: list[tuple[UUID, str]] = []
     for day, eps in sorted(by_day.items()):
         text = summary_text(day, eps)
@@ -351,7 +425,9 @@ async def summarise(
         )
         created.append(((await cur.fetchone())[0], text))
     if tenant.embedder is not None and record is not None:
-        vectors = await tenant.embedder.embed_documents([t for _, t in created])
+        missing = list(dict.fromkeys(t for _, t in created if t not in cache))
+        fresh = dict(zip(missing, await tenant.embedder.embed_documents(missing), strict=True))
+        vectors = [cache[t] if t in cache else fresh[t] for _, t in created]
         await registry.write_vectors(conn, record, [i for i, _ in created], vectors)
     return len(created)
 
@@ -387,27 +463,20 @@ def render(stats: dict[str, Any], frm: datetime, to: datetime) -> str:
 async def handle(
     conn: AsyncConnection, payload: dict[str, Any], *, tenant: TenantArchive
 ) -> ConsolidationReport:
+    prep = await prepare(conn, payload, tenant)  # reads and embeds, no lock held
+    if prep.done is not None:
+        return prep.done
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
         last = await _report_row(conn, "finished_at IS NOT NULL", ())
-        frm, to = parse_window(payload, last.window_to if last else None)
-        # Idempotent. An explicit window (a backfill) is done only by a run of exactly that
-        # window. An implicit (nightly) one is done by any finished run reaching `to`,
-        # whatever window was recomputed (a re-claimed job after a crash, a repeat).
-        if payload.get("window_from") and payload.get("window_to"):
-            same = await _report_row(
-                conn,
-                "finished_at IS NOT NULL AND window_from = %s AND window_to = %s",
-                (frm, to),
-            )
-        else:
-            same = await _report_row(conn, "finished_at IS NOT NULL AND window_to >= %s", (to,))
+        frm, to = parse_window(payload, last.window_to if last else None, prep.now)
+        same = await _finished(conn, payload, frm, to)  # re-checked: a run may have finished
         if same is not None:
             return same
         started = datetime.now(UTC)
         signals = await apply_signals(conn, to)
         merges = await merge_duplicates(conn, started)
-        summaries = await summarise(conn, tenant, frm, to)
+        summaries = await summarise(conn, tenant, frm, to, prep)
         decayed = await decay(conn, frm)
         cur = await conn.execute(
             "SELECT count(DISTINCT conflict_group) FROM facts WHERE conflict_group IS NOT NULL "
