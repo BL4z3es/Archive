@@ -1,0 +1,6 @@
+vector median/p95/max ms, n: (9.6, 26.8, 29.5, 50)
+fulltext median/p95/max ms, n: (56.2, 119.5, 121.7, 50)
+graph median/p95/max ms, n: (73.1, 107.8, 107.9, 50)
+graph_entities median/p95/max ms, n: (71.4, 95.5, 96.1, 50)
+link_entities median/p95/max ms, n: (19.6, 29.3, 30.1, 10)
+recall_total median/p95/max ms, n: (113.3, 159.6, 160.4, None)
