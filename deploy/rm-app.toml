@@ -70,6 +70,15 @@ env = { ARCHIVE_ENV = "production", ARCHIVE_PG_HOST = "/var/run/postgresql", ARC
 timeout_seconds = 600
 
 [[actions]]
+id = "policy-list"
+label = "Policy"
+description = "Every runtime limit and switch with its value (read-only; change with archive.ops policy set on the CLI)"
+argv = ["/srv/archive/env/bin/python", "-m", "archive.ops", "policy", "list"]
+cwd = "/srv/archive"
+run_as = "archive"
+env = { ARCHIVE_ENV = "production", ARCHIVE_PG_HOST = "/var/run/postgresql", ARCHIVE_PG_PORT = "5433", ARCHIVE_PG_USER = "archive", ARCHIVE_PG_PASSWORD = "", ARCHIVE_DB_PREFIX = "archive" }
+
+[[actions]]
 id = "eval-seed"
 label = "Eval (seed, dev cluster)"
 description = "Seed retrieval eval against the dev cluster (fictional data only, R18)"

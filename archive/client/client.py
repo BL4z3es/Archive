@@ -229,7 +229,12 @@ class RemoteTenant:
 
     async def entity(self, name_or_id: str | UUID) -> EntityView | None:
         try:
-            return await self._get(f"/entities/{_seg(name_or_id)}", EntityView)
+            if isinstance(name_or_id, UUID):
+                return await self._get(f"/entities/{_seg(name_or_id)}", EntityView)
+            try:  # an id as text still takes the id route; anything else is a name (query form)
+                return await self._get(f"/entities/{_seg(UUID(name_or_id))}", EntityView)
+            except ValueError:
+                return await self._get("/entities", EntityView, params={"name": name_or_id})
         except ArchiveError as exc:
             if exc.code == "not_found":
                 return None

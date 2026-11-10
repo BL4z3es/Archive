@@ -14,12 +14,13 @@ contract):
 when a forget is accepted and again when it runs: at least `forget.min_chars` folded
 characters, not made only of `forget.stopwords`, and at most
 `forget.max_memories_per_text_match` memories hit by the text itself. With
-`forget.whole_words` (the default) it matches whole words of the folded text (`ankara` matches "Ankara'ya" and
-"ANKARA", not "Ankaralı"; `can` does not match "cancel"), so a short or common
-string cannot wipe a tenant. Beyond the rows it selects, every other copy of
-the text is removed in the same transaction: working-set inline items are
-deleted, working-set goals and state, entity summaries and attributes, and
-feedback-signal payloads that contain it are blanked, and job payloads that
+`forget.whole_words` (the default) it matches whole words of the folded text
+(`ankara` matches "Ankara'ya" and "ANKARA", not "Ankaralı"; `can` does not match
+"cancel"), so a short or common string cannot wipe a tenant. Beyond the rows it
+selects, every other copy of the text is removed in the same transaction:
+working-set inline items are deleted, working-set goals and state, entity
+summaries and attributes, and feedback-signal payloads that contain it are
+blanked, and job payloads that
 hold it are redacted (below).
 
 Job payloads (`jobs.payload`) are the last copy of an outcome's text: a commit
