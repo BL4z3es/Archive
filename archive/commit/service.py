@@ -2,11 +2,13 @@
 
 `commit` validates, scrubs (so the job payload never holds a secret, R9) and
 enqueues one job per `outcome_id` (the idempotency key); it never runs the
-pipeline itself.
+pipeline itself. The scrub runs in a worker thread (H-1): a large text must not
+stall the event loop, and with it every other request.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -25,7 +27,7 @@ class JobNotFound(ArchiveError):
 
 
 async def commit(tenant: TenantArchive, outcome: VerifiedOutcome) -> CommitAccepted:
-    clean, redactions = scrub_outcome(outcome)
+    clean, redactions = await asyncio.to_thread(scrub_outcome, outcome)
     payload = {"outcome": clean.model_dump(mode="json"), "redactions": redactions}
     async with tenant.pool.connection() as conn:
         job_id, created = await jobs.enqueue_or_get(conn, "commit", payload, outcome.outcome_id)
