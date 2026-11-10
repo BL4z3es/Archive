@@ -113,3 +113,13 @@ def test_forget_needle_rules():
 def test_word_pattern_whole_or_substring():
     assert core.word_pattern("ank").search("ankara") is None
     assert core.word_pattern("ank", whole_words=False).search("ankara")
+
+
+@pytest.mark.parametrize("task_id", ["a\x00b", "a\nb", "\x7f"])
+async def test_task_ids_with_control_characters_are_refused(task_id):
+    """Checked before any policy read: NUL cannot reach a Postgres text column."""
+    from archive.errors import ValidationFailed
+    from archive.policy.enforce import check_task_id
+
+    with pytest.raises(ValidationFailed):
+        await check_task_id(task_id)

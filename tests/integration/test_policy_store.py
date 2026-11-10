@@ -177,3 +177,15 @@ async def test_ttl_falls_back_to_the_environment_then_30(test_settings, monkeypa
     monkeypatch.setenv("ARCHIVE_POLICY_CACHE_SECONDS", "junk")
     assert store._ttl(test_settings) == 30
     assert store._ttl(test_settings.model_copy(update={"policy_cache_seconds": 2})) == 2
+
+
+async def test_a_row_with_the_wrong_type_falls_back_to_the_default(archive, test_settings):
+    """A direct SQL edit that bypasses validation must not break reads (review finding)."""
+    with psycopg.connect(test_settings.dsn(test_settings.control_db), autocommit=True) as c:
+        c.execute(
+            "INSERT INTO policy (key, value, updated_by) VALUES (%s, %s::jsonb, %s)",
+            ("limits.recall_words", json.dumps("abc"), "direct edit"),
+        )
+    policy.clear_cache()
+    default = REGISTRY["limits.recall_words"].default
+    assert await policy.get("limits.recall_words", settings=test_settings) == default

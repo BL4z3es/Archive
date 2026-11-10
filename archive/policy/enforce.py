@@ -37,6 +37,8 @@ async def check_task_id(task_id: str | None, settings: Settings | None = None) -
     """Refuse a task id with a forbidden character or a forbidden name (safe in web addresses)."""
     if task_id is None:
         return
+    if any(ord(c) < 32 or ord(c) == 127 for c in task_id):  # not a policy: NUL breaks Postgres text
+        raise ValidationFailed("task id may not contain control characters")
     chars = await store.get("ids.forbidden_task_id_chars", settings=settings)
     for bad in chars:
         if bad in task_id:

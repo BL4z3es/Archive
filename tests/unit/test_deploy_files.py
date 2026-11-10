@@ -83,7 +83,7 @@ def test_rm_manifest():
     assert m["tabs"][0]["blocks"] == ["status", "actions", "unit", "logs", "runs"]
     actions = {a["id"]: a for a in m["actions"]}
     assert set(actions) == {"deploy", "update", "migrate-status", "consolidate-now",
-                            "invariants", "eval-seed"}  # fmt: skip
+                            "invariants", "eval-seed", "policy-list"}  # fmt: skip
     assert actions["update"] == {"id": "update", "label": "Update", "steps": ["action:deploy"]}
     for aid, a in actions.items():
         if aid == "update":

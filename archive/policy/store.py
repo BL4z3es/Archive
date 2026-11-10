@@ -113,7 +113,14 @@ async def _refresh(settings: Settings) -> _Cache:
     try:
         async with await _connect(settings) as conn:
             cur = await conn.execute("SELECT key, value FROM policy")
-            rows = {k: v for k, v in await cur.fetchall() if k in REGISTRY}
+            rows = {}
+            for k, v in await cur.fetchall():
+                if k not in REGISTRY:
+                    continue
+                try:
+                    rows[k] = REGISTRY[k].validate(v)
+                except PolicyError:  # a direct SQL edit with the wrong type: keep the default
+                    log.warning("policy row %s has an invalid value; using the default", k)
         cache.rows = rows
     except (psycopg.Error, OSError) as exc:
         log.warning("policy store unreadable (%s); using the last loaded values or defaults",

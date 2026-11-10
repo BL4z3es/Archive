@@ -36,9 +36,9 @@ async def test_tenant_migrations_create_schema_and_are_idempotent(test_settings,
 
 async def test_control_migrations(test_settings, fresh_db):
     async with await AsyncConnection.connect(test_settings.dsn(fresh_db), autocommit=True) as c:
-        assert await migrate.apply(c, "control") == [1]
+        assert await migrate.apply(c, "control") == [1, 2]
         assert await migrate.apply(c, "control") == []
-        assert await tables(c) == {"tenants", "schema_migrations"}
+        assert await tables(c) == {"tenants", "schema_migrations", "policy", "policy_history"}
 
 
 async def test_concurrent_runners_apply_once(test_settings, fresh_db):

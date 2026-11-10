@@ -12,7 +12,7 @@ Error mapping (mirrors archive.api.app's error bodies):
 - `not_implemented` (501) -> NotImplementedError naming the task;
 - `unauthorized` (401) -> Unauthorized (defined here, mirroring the server's);
 - `not_found` (404) -> None for entity() and latest_consolidation();
-- `job_not_found` (404) -> JobNotFound (defined here, mirroring the server's);
+- `job_not_found` (404) -> archive.errors.JobNotFound, the library's own class;
 - anything else -> ArchiveError.
 
 Retries (never for non-idempotent calls): every GET and `commit` (idempotent on
@@ -27,9 +27,9 @@ What differs from the library (HTTP limits, by design):
 
 - connection errors and timeouts reach the caller as `httpx.TransportError`
   after the last retry, not as an archive.errors type;
-- `Unauthorized` and `JobNotFound` are defined here (so the SDK imports neither
-  FastAPI nor the commit pipeline); they are not the server-side classes, so
-  catch these;
+- `Unauthorized` is defined here (so the SDK does not import FastAPI); it is
+  not the server-side class, so catch this one. `JobNotFound` is the library's
+  archive.errors class;
 - `job_status` answers `CommitStatus` for a commit job (API.md), `JobStatus`
   for any other kind;
 - entity names and task ids containing `/`, or equal to `.` or `..`, cannot
@@ -72,7 +72,7 @@ from archive.contracts import (
     WorkingSetAdd,
     WorkingSetOpen,
 )
-from archive.errors import ERRORS_BY_CODE, ArchiveError
+from archive.errors import ERRORS_BY_CODE, ArchiveError, JobNotFound
 
 T = TypeVar("T")
 
@@ -91,16 +91,8 @@ class Unauthorized(ArchiveError):
     code = "unauthorized"
 
 
-class JobNotFound(ArchiveError):
-    """404 job_not_found: unknown job id, or not a commit job for commit_status."""
-
-    http_status = 404
-    code = "job_not_found"
-
-
 _EXTRA_BY_CODE: dict[str, type[ArchiveError]] = {
     "unauthorized": Unauthorized,
-    "job_not_found": JobNotFound,
 }
 
 
