@@ -37,6 +37,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from archive.contracts import (
     EntityKind,
@@ -47,8 +48,11 @@ from archive.contracts import (
     LearningKind,
 )
 
+from .dates import TURKISH_WHEN, resolve_valid_from
+
 Build = Callable[[re.Match[str]], tuple[list[ExtractedEntity], list[Learning]]]
 CONFIDENCE = 0.9
+DEFAULT_TIMEZONE = "Europe/Istanbul"  # Settings.timezone default; the pipeline passes the real one
 
 # A capitalized word, possibly multi-word: "Ayla", "Axiom AGI", "Istanbul".
 _CAP = "[A-ZÇĞİÖŞÜ]"
@@ -62,6 +66,9 @@ _STOP = r"(?:to|the|a|an|and|of|in|at|on|for|with|bir|ve|ile|için)"
 # whole word, optionally with an apostrophe suffix, and `strip_case` removes it.
 _SUFFIX = r"(?:['’][a-zçğıöşü]+)?"
 VOWELS = frozenset("aeıioöuü")
+# A Turkish time adverb may sit between subject and object: "Ayla dün Bursa'ya taşındı".
+_WHEN = rf"(?:\s+{TURKISH_WHEN})?"
+_SENTENCE_END = ".!?\n"
 
 
 def strip_case(word: str, case: str | None) -> str:
@@ -183,7 +190,7 @@ def default_rules() -> list[Rule]:
             place,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+yaşıyor\b",
+            rf"(?P<subject>{_NAME}){_WHEN}\s+(?P<object>{_NAME}{_SUFFIX})\s+yaşıyor\b",
             "lives_in",
             fact,
             person,
@@ -191,7 +198,7 @@ def default_rules() -> list[Rule]:
             "loc",
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+taşındı\b",
+            rf"(?P<subject>{_NAME}){_WHEN}\s+(?P<object>{_NAME}{_SUFFIX})\s+taşındı\b",
             "lives_in",
             fact,
             person,
@@ -206,7 +213,7 @@ def default_rules() -> list[Rule]:
             org,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_NAME}{_SUFFIX})\s+çalışıyor\b",
+            rf"(?P<subject>{_NAME}){_WHEN}\s+(?P<object>{_NAME}{_SUFFIX})\s+çalışıyor\b",
             "works_at",
             fact,
             person,
@@ -221,7 +228,7 @@ def default_rules() -> list[Rule]:
             thing,
         ),
         _fact_rule(
-            rf"(?P<subject>{_NAME})\s+(?P<object>{_WORD}{_SUFFIX})\s+seviyor\b",
+            rf"(?P<subject>{_NAME}){_WHEN}\s+(?P<object>{_WORD}{_SUFFIX})\s+seviyor\b",
             "likes",
             pref,
             person,
@@ -240,6 +247,28 @@ def default_rules() -> list[Rule]:
             build=procedure_builder(),
         ),
     ]
+
+
+def _sentence(text: str, match: re.Match[str]) -> str:
+    """The sentence or line around `match`, so "... Ankara yesterday" is seen."""
+    start = max((text.rfind(c, 0, match.start()) for c in _SENTENCE_END), default=-1) + 1
+    ends = [i for c in _SENTENCE_END if (i := text.find(c, match.end())) != -1]
+    return text[start : min(ends) if ends else len(text)]
+
+
+def _dated(
+    learning: Learning,
+    text: str,
+    match: re.Match[str],
+    occurred_at: datetime | None,
+    timezone: str,
+) -> Learning:
+    if occurred_at is None or learning.valid_from is not None:
+        return learning
+    day = resolve_valid_from(learning.statement, occurred_at, timezone) or resolve_valid_from(
+        _sentence(text, match), occurred_at, timezone
+    )
+    return learning if day is None else learning.model_copy(update={"valid_from": day})
 
 
 class FakeExtractor(Extractor):
@@ -261,8 +290,15 @@ class FakeExtractor(Extractor):
         known_entities: list[str],
         *,
         predicates: list[str] | None = None,
+        occurred_at: datetime | None = None,
+        timezone: str = DEFAULT_TIMEZONE,
     ) -> ExtractionResult:
         """Apply every rule to summary + episodes; drop off-list predicates.
+
+        With `occurred_at`, a learning with no `valid_from` whose sentence holds
+        a relative date (yesterday, dün, next Monday, ...) gets `valid_from` set
+        to the start of that day in `timezone`, resolved against `occurred_at`
+        and never the wall clock. Without `occurred_at` nothing is resolved.
 
         `predicates` None uses the built-in default list; learnings with a
         predicate outside the active list are dropped (procedure learnings
@@ -288,6 +324,7 @@ class FakeExtractor(Extractor):
                 if not kept:
                     continue
                 for learning in kept:
+                    learning = _dated(learning, text, match, occurred_at, timezone)
                     key = (learning.statement, learning.predicate)
                     if learning.statement and key not in seen:
                         seen.add(key)

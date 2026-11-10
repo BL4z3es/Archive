@@ -35,7 +35,11 @@ exactly as shown (snake_case English). If none fits, use null.
 do something, "preference" for what a person likes or prefers, "event" for \
 something that happened at a point in time.
 4. `valid_from`: the date the fact became true if the text states one, else \
-null. ISO format YYYY-MM-DD.
+null. ISO format YYYY-MM-DD. Resolve relative dates ("yesterday", "last week", \
+"3 days ago", "next Monday", "dün", "geçen ay", "yarın", "gelecek pazartesi") \
+against the "Occurred at" line of the user message, in the timezone given \
+there, never against today's date. If there is no such line, leave relative \
+dates out (null).
 5. `confidence`: your certainty in 0.0..1.0; high only when the text states \
 the fact explicitly.
 6. `subject` and `object`: entity names exactly as they appear in the text, \
