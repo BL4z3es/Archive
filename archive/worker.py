@@ -122,9 +122,11 @@ async def run_job(tenant: TenantArchive, conn: AsyncConnection, job: jobs.Job) -
             handle = load("archive.forget.jobs", "handle", "T-019")
             result = await handle(conn, job.payload, tenant=tenant)
     except Exception as exc:
-        await jobs.fail(conn, job.id, f"{type(exc).__name__}: {str(exc)[:500]}", retry=True)
+        if not await jobs.fail(conn, job.id, job.lease_token, exc, retry=True):
+            log.warning("job %s: lease lost, failure not recorded", job.id)
         return
-    await jobs.complete(conn, job.id, result)
+    if not await jobs.complete(conn, job.id, job.lease_token, result):
+        log.warning("job %s: lease lost, result discarded", job.id)
 
 
 class Worker:
@@ -158,7 +160,7 @@ class Worker:
                     await run_job(tenant, conn, job)
                 except asyncio.CancelledError:
                     with contextlib.suppress(Exception):
-                        await asyncio.shield(jobs.release(conn, job.id))
+                        await asyncio.shield(jobs.release(conn, job.id, job.lease_token))
                     raise
                 done += 1
         sink = self.sink or LogSink(self.archive.router.db_name_for(person_id))

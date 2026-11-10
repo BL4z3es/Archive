@@ -96,7 +96,7 @@ async def forget_now(brain, request=None, **kw) -> dict:
         job = await store_jobs.claim(conn, ["forget"], brain.settings.job_lease_seconds)
         assert job is not None
         result = await forget_jobs.handle(conn, job.payload, tenant=brain)
-        await store_jobs.complete(conn, job.id, result)
+        assert await store_jobs.complete(conn, job.id, job.lease_token, result)
     async with brain.pool.connection() as c:
         job = await store_jobs.get(c, ref.job_id)
     assert job is not None and job.status == "done", (job.status, job.error)
