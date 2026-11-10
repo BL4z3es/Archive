@@ -32,6 +32,14 @@ What differs from the library (HTTP limits, by design):
   catch these;
 - `job_status` answers `CommitStatus` for a commit job (API.md), `JobStatus`
   for any other kind;
+- a plain `http://` base URL is refused unless the host is loopback (127.0.0.0/8,
+  `::1`, `localhost`) or a Tailscale `.ts.net` name (H-28: the bearer token would
+  travel unencrypted); `https://` is always allowed, and so is any URL when a custom
+  `transport` is passed (the transport decides where traffic goes). Violations raise
+  `ValueError` at construction;
+- constructing a client sets the `httpx` and `httpcore` loggers to WARNING (H-32:
+  their INFO lines carry request URLs, hence person ids and entity names); no other
+  logging configuration is touched;
 - entity names and task ids containing `/`, or equal to `.` or `..`, cannot
   reach their routes (the server decodes `%2F` before matching; httpx removes
   dot segments), so those calls fail with a 404 or a validation error.
@@ -40,9 +48,11 @@ What differs from the library (HTTP limits, by design):
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import logging
 from datetime import datetime
 from typing import Any, TypeVar
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
@@ -247,6 +257,26 @@ class RemoteTenant:
         raise NotImplementedError("T-019")
 
 
+def _host_is_trusted_for_http(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".ts.net"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _check_base_url(base_url: str) -> None:
+    """H-28: refuse plain http to a host that is neither loopback nor on the tailnet."""
+    parts = urlsplit(base_url)
+    if parts.scheme.lower() == "http" and not _host_is_trusted_for_http(parts.hostname or ""):
+        raise ValueError(
+            f"refusing plain http to {parts.hostname or base_url!r}: the bearer token would "
+            "travel unencrypted. Use https, a loopback host, or a Tailscale .ts.net name."
+        )
+
+
 class ArchiveClient:
     """Owns one `httpx.AsyncClient`; use as an async context manager.
 
@@ -264,6 +294,11 @@ class ArchiveClient:
         retry_backoff: float = 0.2,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        if transport is None:
+            _check_base_url(base_url)
+        # H-32: httpx logs every request URL at INFO (person ids, entity names).
+        for name in ("httpx", "httpcore"):
+            logging.getLogger(name).setLevel(logging.WARNING)
         self.retry_backoff = retry_backoff
         self._http = httpx.AsyncClient(
             base_url=base_url,

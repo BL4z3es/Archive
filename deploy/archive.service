@@ -35,7 +35,7 @@ Environment=ARCHIVE_WORKERS=0
 # values from EnvironmentFile= override Environment= (systemd.exec), so only the command
 # line cannot be turned off by a mis-edited env file.
 
-ExecStart=/usr/bin/env ARCHIVE_ENV=production /srv/archive/env/bin/python -m uvicorn archive.api.app:create_app --factory --host 127.0.0.1 --port 8795 --no-proxy-headers
+ExecStart=/usr/bin/env ARCHIVE_ENV=production /srv/archive/env/bin/python -m uvicorn archive.api.app:create_app --factory --host 127.0.0.1 --port 8795 --no-proxy-headers --no-access-log
 
 Restart=on-failure
 RestartSec=5s

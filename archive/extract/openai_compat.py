@@ -15,8 +15,10 @@ messages never contain memory content or the API key.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ValidationError
@@ -57,6 +59,26 @@ def strip_json_fence(content: str) -> str:
     return body.strip()
 
 
+def check_base_url(base_url: str) -> None:
+    """H-15: plain http only to a loopback host (local LLM servers); https always."""
+    parts = urlsplit(base_url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme.lower() == "https":
+        return
+    if parts.scheme.lower() == "http":
+        try:
+            loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+        if loopback:
+            return
+        raise ValueError(
+            f"refusing plain http extractor base URL for host {host!r}: memory text and the "
+            "API key would travel unencrypted. Use https, or a loopback host."
+        )
+    raise ValueError("extractor base URL must start with https:// (or http:// on loopback)")
+
+
 class OpenAICompatExtractor(Extractor):
     """`Extractor` speaking the OpenAI-compatible `/chat/completions` interface.
 
@@ -71,6 +93,7 @@ class OpenAICompatExtractor(Extractor):
     def __init__(
         self, base_url: str, model: str, api_key: str | None = None, timeout: float = 30.0
     ) -> None:
+        check_base_url(base_url)
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
