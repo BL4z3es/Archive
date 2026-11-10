@@ -6,7 +6,7 @@ wave: 10
 agent: db-engineer
 executor: local
 depends_on: [T-021]
-status: todo
+status: done
 ---
 # T-026: Bounded Postgres connections across tenant pools (H-4, H-12)
 

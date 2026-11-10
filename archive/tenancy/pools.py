@@ -45,7 +45,7 @@ from archive.errors import ArchiveError, TenantUnavailable
 
 log = logging.getLogger("archive.tenancy.pools")
 
-DEFAULT_TENANT_POOL_CAP = 40  # connections across all tenant pools of one process
+DEFAULT_TENANT_POOL_CAP = 30  # connections across all tenant pools of one process
 DEFAULT_TENANT_POOL_MAX_SIZE = 4  # connections per tenant pool
 DEFAULT_TENANT_POOL_IDLE_SECONDS = 30.0  # idle connection / idle pool timeout
 DEFAULT_TENANT_POOL_WAIT_SECONDS = 30.0  # how long to wait for budget before PoolExhausted

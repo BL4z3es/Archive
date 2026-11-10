@@ -80,6 +80,13 @@ class Settings(BaseSettings):
     pool_min: int = 0
     pool_max: int = 4
     pool_cache: int = 64
+    # tenant connection pools (T-026, archive/tenancy/pools.py). The cap is per process:
+    # the API and the worker each get one, so 2 x cap + control pools stays well under
+    # the cluster's max_connections (100).
+    tenant_pool_cap: int = 30
+    tenant_pool_max_size: int = 4
+    tenant_pool_idle_seconds: float = 30.0
+    tenant_pool_wait_seconds: float = 30.0
     connect_timeout: int = 5
     require_db: bool = False
 
