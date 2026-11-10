@@ -131,3 +131,76 @@ async def test_isolation_between_tenants(archive):
     await a.add_to_working_set("same-id", note("A only"))
     with pytest.raises(WorkingSetNotFound):
         await b.get_working_set("same-id")
+
+
+async def _child_of(brain, tag):
+    parent, child = f"parent-{tag}", f"child-{tag}"
+    await brain.open_working_set(WorkingSetOpen(task_id=parent))
+    await brain.add_to_working_set(parent, note("parent constraint", pinned=True))
+    await brain.open_working_set(WorkingSetOpen(task_id=child, parent_task_id=parent))
+    await brain.add_to_working_set(child, note("child own"))
+    return parent, child
+
+
+async def test_open_parent_pins_shown_everywhere(brain):
+    parent, child = await _child_of(brain, "open")
+    ws = await brain.get_working_set(child)
+    assert sorted(i.text for i in ws.items) == ["child own", "parent constraint"]
+    ws = await brain.add_to_working_set(child, note("another"))
+    assert "parent constraint" in [i.text for i in ws.items]
+    assert ws.tokens_used == sum(i.tokens for i in ws.items if i.inherited_from is None)
+
+
+async def test_closed_parent_pins_hidden(brain):
+    parent, child = await _child_of(brain, "closed")
+    await brain.close_working_set(parent)
+    ws = await brain.get_working_set(child)
+    assert [i.text for i in ws.items] == ["child own"]
+    ws = await brain.add_to_working_set(child, note("more"))
+    assert all(i.inherited_from is None for i in ws.items)
+
+
+async def test_expired_parent_pins_hidden(brain):
+    parent, child = await _child_of(brain, "expired")
+    async with brain.pool.connection() as c:
+        await c.execute(
+            "UPDATE working_sets SET expires_at = now() - interval '1 s' WHERE task_id = %s",
+            (parent,),
+        )
+    ws = await brain.get_working_set(child)
+    assert [i.text for i in ws.items] == ["child own"]
+    assert ws.tokens_used == sum(i.tokens for i in ws.items)
+
+
+async def test_commit_resolves_relative_dates_against_occurred_at(test_settings):
+    """P-9 end to end: 'dün' in an outcome dated 2026-03-10 14:00 Istanbul is 2026-03-09."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from archive import Archive
+    from archive.commit import jobs as commit_jobs
+    from archive.contracts import VerifiedOutcome
+    from archive.embed import FakeEmbedder
+    from archive.extract.fake import FakeExtractor
+
+    a = await Archive.connect(test_settings, embedder=FakeEmbedder(32), extractor=FakeExtractor())
+    try:
+        brain = await a.for_person("p9-dates")
+        occurred = datetime(2026, 3, 10, 11, 0, tzinfo=UTC)  # 14:00 in Istanbul
+        await brain.commit(
+            VerifiedOutcome(
+                outcome_id="p9", verified_by="user", occurred_at=occurred,
+                summary="Ayla dün Ankara'ya taşındı.",
+            )
+        )  # fmt: skip
+        await commit_jobs.drain(brain)
+        async with brain.pool.connection() as c:
+            cur = await c.execute(
+                "SELECT valid_from FROM facts WHERE statement ILIKE %s", ("%ankara%",)
+            )
+            rows = await cur.fetchall()
+        assert rows, "the extractor produced no fact"
+        tz = ZoneInfo(test_settings.timezone)
+        assert {r[0].astimezone(tz).date().isoformat() for r in rows} == {"2026-03-09"}
+    finally:
+        await a.close()

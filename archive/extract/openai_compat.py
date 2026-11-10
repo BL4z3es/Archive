@@ -17,21 +17,73 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
+import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import ValidationError
 
-from archive.contracts import ExtractionResult, Extractor
+from archive.contracts import ExtractionResult, Extractor, Learning
 from archive.errors import ValidationFailed
 
+from .dates import start_of_day
 from .errors import ExtractionFailed
 from .prompt import render_prompt
 from .schemas import DEFAULT_PREDICATES, parse_result
 
 _FENCE_START = "```"
 MAX_ERRORS = 10
+MAX_FUTURE = timedelta(days=365)  # a valid_from further ahead of occurred_at is a model slip
+DEFAULT_TIMEZONE = "Europe/Istanbul"  # Settings.timezone default; the pipeline passes the real one
+log = logging.getLogger(__name__)
+
+
+_BARE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def localize_dates(payload: dict[str, Any], timezone: str) -> dict[str, Any]:
+    """Turn bare `YYYY-MM-DD` valid_from strings into that day's start in `timezone`.
+
+    `Learning` reads naive datetimes as UTC, which would put an Istanbul date
+    three hours early; a date the model wrote means a day in the task's zone.
+    """
+    learnings = payload.get("learnings")
+    if not isinstance(learnings, list):
+        return payload
+    fixed = []
+    for item in learnings:
+        raw = item.get("valid_from") if isinstance(item, dict) else None
+        if isinstance(raw, str) and _BARE_DATE.match(raw.strip()):
+            try:
+                day = datetime.strptime(raw.strip(), "%Y-%m-%d")
+            except ValueError:
+                fixed.append(item)  # impossible date: pydantic rejects it, one retry follows
+                continue
+            item = {**item, "valid_from": start_of_day(day.date(), timezone).isoformat()}
+        fixed.append(item)
+    return {**payload, "learnings": fixed}
+
+
+def check_valid_from(result: ExtractionResult, occurred_at: datetime) -> ExtractionResult:
+    """Drop (with a log line) any `valid_from` more than a year after `occurred_at`.
+
+    The pipeline then falls back to `occurred_at`. Logs carry the learning's
+    position, never its content.
+    """
+    ref = occurred_at if occurred_at.tzinfo else occurred_at.replace(tzinfo=UTC)
+    learnings: list[Learning] = []
+    for index, learning in enumerate(result.learnings):
+        if learning.valid_from is not None and learning.valid_from - ref > MAX_FUTURE:
+            log.warning(
+                "dropping valid_from of learning %d: more than a year after occurred_at", index
+            )
+            learning = learning.model_copy(update={"valid_from": None})
+        learnings.append(learning)
+    return result.model_copy(update={"learnings": learnings})
 
 
 def describe_error(error: Exception) -> str:
@@ -115,8 +167,22 @@ class OpenAICompatExtractor(Extractor):
             "response_format": {"type": "json_object"},
         }
 
-    def _user_content(self, summary: str, episodes: list[str]) -> str:
-        parts = [f"Outcome summary:\n{summary}"]
+    def _user_content(
+        self,
+        summary: str,
+        episodes: list[str],
+        occurred_at: datetime | None = None,
+        timezone: str = DEFAULT_TIMEZONE,
+    ) -> str:
+        parts = []
+        if occurred_at is not None:
+            ref = occurred_at if occurred_at.tzinfo else occurred_at.replace(tzinfo=UTC)
+            local = ref.astimezone(ZoneInfo(timezone))
+            parts.append(
+                f"Occurred at: {local.isoformat(timespec='minutes')} "
+                f"({local:%A}, timezone {timezone})\n"
+            )
+        parts.append(f"Outcome summary:\n{summary}")
         for index, episode in enumerate(episodes, start=1):
             parts.append(f"\nEpisode {index}:\n{episode}")
         return "\n".join(parts)
@@ -128,22 +194,36 @@ class OpenAICompatExtractor(Extractor):
         known_entities: list[str],
         *,
         predicates: list[str] | None = None,
+        occurred_at: datetime | None = None,
+        timezone: str = DEFAULT_TIMEZONE,
     ) -> ExtractionResult:
-        """Extract entities and learnings; `predicates` None uses the defaults."""
+        """Extract entities and learnings; `predicates` None uses the defaults.
+
+        `occurred_at` and `timezone` go into the prompt so the model resolves
+        relative dates against them; a returned `valid_from` more than a year
+        after `occurred_at` is dropped (see `check_valid_from`).
+        """
         active = predicates if predicates is not None else list(DEFAULT_PREDICATES)
         system = render_prompt(active, known_entities)
-        user = self._user_content(summary, episodes)
+        user = self._user_content(summary, episodes, occurred_at, timezone)
         payload = self._payload(system, user)
+
+        def parse(content: str) -> ExtractionResult:
+            decoded = self._decode(content)
+            if occurred_at is None:
+                return parse_result(decoded, self.model_id)
+            result = parse_result(localize_dates(decoded, timezone), self.model_id)
+            return check_valid_from(result, occurred_at)
 
         first = await self._post(payload)
         try:
-            return parse_result(self._decode(first), self.model_id)
+            return parse(first)
         except (ValueError, ValidationError) as exc:
             retry_payload = self._retry_payload(payload, exc)
 
         second = await self._post(retry_payload)
         try:
-            return parse_result(self._decode(second), self.model_id)
+            return parse(second)
         except (ValueError, ValidationError) as exc:
             raise ValidationFailed(
                 f"extraction output failed schema validation twice ({type(exc).__name__})"
