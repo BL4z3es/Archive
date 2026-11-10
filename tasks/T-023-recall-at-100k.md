@@ -6,7 +6,7 @@ wave: 10
 agent: retrieval-engineer
 executor: local
 depends_on: [T-021]
-status: todo
+status: done
 ---
 # T-023: Recall at 100k memories within budget (H-20)
 

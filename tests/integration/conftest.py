@@ -6,6 +6,7 @@ teardown in tests/conftest.py drops anything a test leaves behind.
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from collections.abc import AsyncIterator
 
@@ -23,10 +24,16 @@ async def create_database(settings: Settings, name: str) -> None:
 
 
 async def drop_database(settings: Settings, name: str) -> None:
+    """Drop `name`; on a shared dev cluster FORCE cannot end another role's backend
+    (an autovacuum worker), so retry briefly and leave it to the session teardown."""
+    drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
     async with await AsyncConnection.connect(settings.dsn("postgres"), autocommit=True) as conn:
-        await conn.execute(
-            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
-        )
+        for attempt in range(5):
+            try:
+                await conn.execute(drop)
+                return
+            except psycopg.errors.InsufficientPrivilege:
+                await asyncio.sleep(0.5 * (attempt + 1))
 
 
 @pytest.fixture
