@@ -77,7 +77,7 @@ async def test_no_expression_leaves_valid_from_unset():
 
 
 def llm(responder):
-    ex = OpenAICompatExtractor(base_url="http://llm.test/v1", model="m", timeout=5.0)
+    ex = OpenAICompatExtractor(base_url="https://llm.test/v1", model="m", timeout=5.0)
     ex._client = httpx.AsyncClient(transport=httpx.MockTransport(responder))
     return ex
 
