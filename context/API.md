@@ -29,7 +29,7 @@ brain = await archive.for_person("person_123")     # TenantArchive; provisions o
 | `consolidate` | `(ConsolidateRequest) -> JobRef` | Enqueues job |
 | `latest_consolidation` | `() -> ConsolidationReport \| None` | Read |
 | `forget` | `(ForgetRequest) -> JobRef` | Enqueues job; requires `confirmed=True` |
-| `entity` | `(name_or_id) -> EntityView \| None` | Read |
+| `entity` | `(name_or_id) -> EntityView \| None` | Read (library only takes a name or an id; over HTTP see the entity routes) |
 | `neighbors` | `(entity_id, depth=1, as_of=None) -> GraphView` | Read |
 | `export_subgraph` | `(entity_ids, depth) -> GraphBundle` | Read (M2) |
 
@@ -216,6 +216,7 @@ class EventSink(Protocol):              # outbox dispatcher target
 | `NotConfirmed` | 409 | `forget` without `confirmed=True` |
 | `WorkingSetNotFound` | 404 | Unknown/closed task |
 | `BudgetExceeded` | 413 | Pinned items alone exceed token budget |
+| `JobNotFound` | 404 | Unknown job id, or not a commit job for `commit_status` (code `job_not_found`; defined in `archive.errors` since T-027, still importable from `archive.commit.service`) |
 | `EmbedderMismatch` | 500 | Query/document vectors from different embedders |
 
 ## 2. HTTP (`/v1`, JSON, loopback only `127.0.0.1:8795`, service-token auth via `Authorization: Bearer` on every route except `/v1/health`)
@@ -236,7 +237,35 @@ class EventSink(Protocol):              # outbox dispatcher target
 | `POST` | `/v1/persons/{pid}/consolidate` | `ConsolidateRequest` → `202 JobRef` |
 | `GET` | `/v1/persons/{pid}/consolidation/latest` | → `ConsolidationReport` |
 | `POST` | `/v1/persons/{pid}/forget` | `ForgetRequest` → `202 JobRef` |
-| `GET` | `/v1/persons/{pid}/entities/{name_or_id}` | → `EntityView` |
+| `GET` | `/v1/persons/{pid}/entities?name=` | → `EntityView` for the entity with that name or alias (`404 not_found` if none; `name` is required) |
+| `GET` | `/v1/persons/{pid}/entities/{id}` | → `EntityView`; ids only: a value that is not a UUID answers `422 validation_failed` pointing to `?name=` |
 | `GET` | `/v1/persons/{pid}/entities/{id}/neighbors?depth=&as_of=` | → `GraphView` |
+| `GET` | `/v1/admin/policy` | → `{policy: [{key, value, default, is_default, kind, description}]}` |
+| `PUT` | `/v1/admin/policy/{key}` | `{value, reason}` → `{key, old, new, changed}`; recorded with `changed_by = "api"`; `422` for an unknown key, a wrong type or an empty reason |
 
 The service runs a worker loop for `jobs` in-process by default (`ARCHIVE_WORKERS=N`) and can run workers as a separate process (`python -m archive.worker`).
+
+### Runtime rules (policy, ADR-0011)
+
+Every limit and switch below is a policy key (`archive/policy/registry.py`), stored in the control database, read with a cache of `ARCHIVE_POLICY_CACHE_SECONDS` (default 30), changed while Archive runs and audited in `policy_history`. A change takes effect within the cache time, with no restart. The owner chose no hardcoded floors: a change can switch a safeguard off. An invalid change (unknown key, wrong type, no reason) is refused with `422`. Change a key with `python -m archive.ops policy set <key> <json> --reason "..."` or `PUT /v1/admin/policy/{key}`; `policy list` is also an RM action.
+
+Enforced at the HTTP layer (the library does not apply the size and id limits). Every violation answers `422 validation_failed` with a message that names the key and the limit and never echoes the input, before any database is created.
+
+| Key | Default | Rule |
+|---|---|---|
+| `limits.episode_content_chars` | 65536 | `EpisodeIn.content` length |
+| `limits.outcome_summary_chars` | 65536 | `VerifiedOutcome.summary` length |
+| `limits.recall_text_chars` | 2048 | `RecallQuery.text` length |
+| `limits.recall_words` | 64 | `RecallQuery.text` whitespace-separated words |
+| `limits.token_budget_max` | 200000 | `token_budget` of recall, working-set open and rehydrate |
+| `limits.ttl_seconds_max` | 2592000 | `WorkingSetOpen.ttl_seconds` |
+| `limits.scrub_window_chars` | 65536 | the scrubber's window (`MAX_SCRUB_CHARS` is the fallback while the store has not loaded a row) |
+| `ids.forbidden_task_id_chars` | `["/"]` | a `task_id` (or `parent_task_id`) containing any of these is refused, in bodies and in `/working-sets/{task_id}` paths |
+| `ids.forbidden_task_ids` | `[".", ".."]` | these task ids are refused |
+| `forget.min_chars` | 3 | shortest folded `text_match` |
+| `forget.whole_words` | `true` | `text_match` matches whole words; `false` matches substrings |
+| `forget.stopwords` | about 40 Turkish and English common words | a `text_match` made only of these (after folding) is refused |
+| `forget.max_memories_per_text_match` | 200 | a `text_match` hitting more memories than this is refused, naming the count; checked when the forget is accepted (`422`) and again when the job runs (job `failed`, nothing deleted) |
+| `tenancy.reads_provision` | `false` | whether a read may create a person's database (below) |
+
+**Unknown person on a read.** With `tenancy.reads_provision` off, these answer `404 tenant_not_found` for a person without a database and create nothing: `GET` jobs, working sets, consolidation, entities and neighbors, `POST /recall`, `POST /rehydrate`, and `POST .../working-sets/{task_id}/items` and `DELETE .../working-sets/{task_id}` (they need an existing set). Writes still provision on first use: episodes, outcomes, signals, `POST /working-sets`, consolidate, forget. The library's `for_person` is unchanged and still provisions.

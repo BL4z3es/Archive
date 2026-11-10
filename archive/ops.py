@@ -4,6 +4,10 @@
     python -m archive.ops invariants                read-only I1..I9 check on every active tenant
     python -m archive.ops eval-seed                 seed eval on the DEV cluster (fictional data)
     python -m archive.ops drop-tenant <person_id> --yes   DROP that person's database (irreversible)
+    python -m archive.ops policy list                     every policy key, its value and default
+    python -m archive.ops policy get <key>                one key (value as JSON)
+    python -m archive.ops policy set <key> <json> --reason "..."   change a key (audited)
+    python -m archive.ops policy history [key]            who changed what, when and why
 
 Output names databases (`<prefix>_p_<hash>`), never person ids or memory content.
 """
@@ -11,9 +15,13 @@ Output names databases (`<prefix>_p_<hash>`), never person ids or memory content
 from __future__ import annotations
 
 import asyncio
+import getpass
+import json
 import os
 import sys
 import time
+
+from archive.config import Settings, get_settings
 
 DEV_CLUSTER = {  # not secrets: the dev cluster holds fictional data only (RULES R18)
     "ARCHIVE_PG_HOST": "127.0.0.1",
@@ -85,6 +93,50 @@ async def drop_tenant(person_id: str) -> int:
         await archive.close()
 
 
+async def policy_command(args: list[str], settings: Settings | None = None) -> int:
+    """`policy list | get <key> | set <key> <json> --reason ... | history [key]` (ADR-0011)."""
+    from archive import policy
+    from archive.errors import ValidationFailed
+
+    settings = settings or get_settings()
+    try:
+        if args == ["list"]:
+            for e in await policy.list_all(settings=settings):
+                mark = "default" if e.is_default else "set"
+                print(f"{e.key} = {json.dumps(e.value, ensure_ascii=False)}  [{mark}]")
+            return 0
+        if len(args) == 2 and args[0] == "get":
+            entries = {e.key: e for e in await policy.list_all(settings=settings)}
+            if args[1] not in entries:
+                raise ValidationFailed(f"unknown policy key {args[1]!r}")
+            print(json.dumps(entries[args[1]].value, ensure_ascii=False))
+            return 0
+        if args[:1] == ["set"] and len(args) == 5 and args[3] == "--reason":
+            try:
+                value = json.loads(args[2])
+            except ValueError:
+                raise ValidationFailed("the value must be JSON (quote strings: '\"x\"')") from None
+            who = f"cli:{getpass.getuser()}"
+            old, new, changed = await policy.set_value(
+                args[1], value, changed_by=who, reason=args[4], settings=settings
+            )
+            print(f"{args[1]}: {json.dumps(old)} -> {json.dumps(new)}" if changed else "unchanged")
+            return 0
+        if args[:1] == ["history"] and len(args) <= 2:
+            rows = await policy.history(args[1] if len(args) == 2 else None, settings=settings)
+            for h in rows:
+                print(
+                    f"{h.changed_at:%Y-%m-%d %H:%M:%S} {h.key} {json.dumps(h.old_value)} -> "
+                    f"{json.dumps(h.new_value)} by {h.changed_by}: {h.reason}"
+                )
+            return 0
+    except ValidationFailed as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
 def eval_seed() -> int:
     # explicit test env: this runs as the archive user on the production box (H-2 guard)
     os.environ.update(DEV_CLUSTER | {"ARCHIVE_DB_PREFIX": eval_prefix(), "ARCHIVE_ENV": "test"})
@@ -102,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(invariants())
     if args == ["eval-seed"]:
         return eval_seed()
+    if args[:1] == ["policy"]:
+        return asyncio.run(policy_command(args[1:]))
     if args[:1] == ["drop-tenant"] and len(args) == 3 and args[2] == "--yes":
         return asyncio.run(drop_tenant(args[1]))
     print(__doc__, file=sys.stderr)

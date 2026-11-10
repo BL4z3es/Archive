@@ -12,6 +12,7 @@
 | [0008](ADR-0008-interface.md) | Library first, thin HTTP service; OpenAI-compatible extractor adapter | Accepted |
 | [0009](ADR-0009-deployment.md) | Native Postgres clusters, easy-deploy, Remote Manager, claude-tasks workers; no containers | Accepted |
 | [0010](ADR-0010-encryption-at-rest.md) | Encryption at rest: volume-level for the production cluster and encrypted backups; no field-level encryption of searchable text | Proposed |
+| [0011](ADR-0011-runtime-policy.md) | Runtime policy store: limits and switches changeable while Archive runs, audited | Accepted |
 
 ## Template
 

@@ -59,7 +59,10 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-# A later task moves these into a runtime policy store (T-027); until then they are constants.
+from archive import policy
+
+# The window is the policy key `limits.scrub_window_chars` once the store has loaded a row for
+# it (ADR-0011); this constant is the fallback when it has not (pure unit tests, no database).
 MAX_SCRUB_CHARS = 65_536  # longest text one scrub pass sees; longer text is scrubbed in windows
 SCRUB_OVERLAP_CHARS = 16_384  # windows overlap by this much (more than any secret but a huge key)
 
@@ -505,7 +508,7 @@ def _merge(spans: list[Span]) -> list[Span]:
 def scrub(text: str) -> tuple[str, int]:
     """Return (text with secrets replaced by [REDACTED:<kind>], number of redactions)."""
     n = len(text)
-    window = max(1, MAX_SCRUB_CHARS)
+    window = max(1, policy.peek("limits.scrub_window_chars", MAX_SCRUB_CHARS))
     if n <= window:
         spans = _spans(text)
     else:

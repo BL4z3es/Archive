@@ -14,16 +14,14 @@ from uuid import UUID
 
 from archive.commit.pipeline import scrub_outcome
 from archive.contracts import CommitAccepted, CommitResult, CommitStatus, JobStatus, VerifiedOutcome
-from archive.errors import ArchiveError
+from archive.errors import JobNotFound
 from archive.store import jobs
 
 if TYPE_CHECKING:
     from archive.core import TenantArchive
 
 
-class JobNotFound(ArchiveError):
-    http_status = 404
-    code = "job_not_found"
+__all__ = ["JobNotFound", "commit", "job_status", "status"]  # JobNotFound: moved to archive.errors
 
 
 async def commit(tenant: TenantArchive, outcome: VerifiedOutcome) -> CommitAccepted:

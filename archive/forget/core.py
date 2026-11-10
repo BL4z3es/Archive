@@ -10,13 +10,17 @@ contract):
 | `entity_ids` | the entities and merged duplicates, their facts, sole-ref memories |
 | `text_match` | folded whole words (below): memories, facts, entity names, episodes |
 
-`text_match` is folded (R15) and must be at least `MIN_TEXT_MATCH` characters;
-it matches whole words of the folded text (`ankara` matches "Ankara'ya" and
-"ANKARA", not "Ankaralı"; `can` does not match "cancel"), so a short or common
-string cannot wipe a tenant. Beyond the rows it selects, every other copy of
-the text is removed in the same transaction: working-set inline items are
-deleted, working-set goals and state, entity summaries and attributes, and
-feedback-signal payloads that contain it are blanked, and job payloads that
+`text_match` is folded (R15). The rules below are runtime policy keys (ADR-0011), read
+when a forget is accepted and again when it runs: at least `forget.min_chars` folded
+characters, not made only of `forget.stopwords`, and at most
+`forget.max_memories_per_text_match` memories hit by the text itself. With
+`forget.whole_words` (the default) it matches whole words of the folded text
+(`ankara` matches "Ankara'ya" and "ANKARA", not "Ankaralı"; `can` does not match
+"cancel"), so a short or common string cannot wipe a tenant. Beyond the rows it
+selects, every other copy of the text is removed in the same transaction:
+working-set inline items are deleted, working-set goals and state, entity
+summaries and attributes, and feedback-signal payloads that contain it are
+blanked, and job payloads that
 hold it are redacted (below).
 
 Job payloads (`jobs.payload`) are the last copy of an outcome's text: a commit
@@ -87,6 +91,8 @@ from uuid import UUID
 
 from psycopg import AsyncConnection, sql
 
+from archive import policy
+from archive.config import Settings
 from archive.contracts import ForgetRequest
 from archive.errors import ValidationFailed
 from archive.graph.casefold import fold
@@ -96,16 +102,68 @@ from archive.store.locks import COMMIT_LOCK
 REDACTED_CONTENT = "[FORGOTTEN]"
 REDACTED_FOLDED = "[forgotten]"
 REDACTED_PAYLOAD = {"redacted": True}
-MIN_TEXT_MATCH = 3  # folded characters
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The forget policy keys, read once per forget."""
+
+    min_chars: int
+    whole_words: bool
+    stopwords: frozenset[str]  # folded
+    max_memories: int
+
+
+async def load_rules(settings: Settings | None = None) -> Rules:
+    get = policy.get
+    return Rules(
+        min_chars=await get("forget.min_chars", settings=settings),
+        whole_words=await get("forget.whole_words", settings=settings),
+        stopwords=frozenset(fold(w) for w in await get("forget.stopwords", settings=settings)),
+        max_memories=await get("forget.max_memories_per_text_match", settings=settings),
+    )
 
 
 def needle_of(text_match: str | None) -> str:
     return fold(text_match).strip() if text_match else ""
 
 
-def word_pattern(needle: str) -> re.Pattern[str]:
-    """Whole-word match of `needle` in folded text (Unicode word characters)."""
+def check_needle(text_match: str | None, rules: Rules) -> None:
+    """Refuse a text_match that is too short or only common words (422, no content echoed)."""
+    if text_match is None:
+        return
+    needle = needle_of(text_match)
+    if len(needle) < rules.min_chars:
+        raise ValidationFailed(
+            f"text_match must be at least {rules.min_chars} characters (forget.min_chars)"
+        )
+    words = re.findall(r"\w+", needle)
+    if words and all(w in rules.stopwords for w in words):
+        raise ValidationFailed("text_match is only common words (forget.stopwords)")
+
+
+def word_pattern(needle: str, whole_words: bool = True) -> re.Pattern[str]:
+    """Match of `needle` in folded text: whole words (Unicode word characters) by default."""
+    if not whole_words:
+        return re.compile(re.escape(needle))
     return re.compile(r"(?<!\w)" + re.escape(needle) + r"(?!\w)")
+
+
+async def text_matched_memories(
+    conn: AsyncConnection, needle: str, pattern: re.Pattern[str]
+) -> set[UUID]:
+    cur = await conn.execute(
+        "SELECT id, text_folded FROM memories WHERE strpos(text_folded, %s) > 0", (needle,)
+    )
+    return {r[0] for r in await cur.fetchall() if pattern.search(r[1])}
+
+
+def check_memory_cap(count: int, rules: Rules) -> None:
+    if count > rules.max_memories:
+        raise ValidationFailed(
+            f"text_match matches {count} memories; the limit is {rules.max_memories} "
+            "(forget.max_memories_per_text_match): narrow it or forget by id"
+        )
 
 
 @dataclass
@@ -165,10 +223,10 @@ async def _matching(conn: AsyncConnection, query: str, pattern: re.Pattern[str])
     return out
 
 
-async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
+async def _select(conn: AsyncConnection, request: ForgetRequest, rules: Rules) -> Selection:
     sel = Selection(memory_ids=set(request.memory_ids), entity_ids=set(request.entity_ids))
     needle = needle_of(request.text_match)
-    pattern = word_pattern(needle) if needle else None
+    pattern = word_pattern(needle, rules.whole_words) if needle else None
     if pattern is not None:
         cur = await conn.execute(
             "SELECT id, name_folded, aliases_folded FROM entities WHERE kind <> 'self'"
@@ -204,10 +262,9 @@ async def _select(conn: AsyncConnection, request: ForgetRequest) -> Selection:
             )
         )
     if pattern is not None:
-        cur = await conn.execute(
-            "SELECT id, text_folded FROM memories WHERE strpos(text_folded, %s) > 0", (needle,)
-        )
-        sel.memory_ids |= {r[0] for r in await cur.fetchall() if pattern.search(r[1])}
+        hit = await text_matched_memories(conn, needle, pattern)
+        check_memory_cap(len(hit), rules)
+        sel.memory_ids |= hit
         sel.fact_ids |= await _matching(conn, "SELECT id, statement FROM facts", pattern)
         sel.ws_items = await _matching(
             conn,
@@ -407,11 +464,11 @@ async def _delete(conn: AsyncConnection, sel: Selection) -> dict[str, int]:
 
 
 async def _redact_jobs(
-    conn: AsyncConnection, request: ForgetRequest, sel: Selection, digest: str
+    conn: AsyncConnection, request: ForgetRequest, sel: Selection, digest: str, rules: Rules
 ) -> int:
     """Remove the forgotten text from job payloads (module docstring)."""
     needle = needle_of(request.text_match)
-    pattern = word_pattern(needle) if needle else None
+    pattern = word_pattern(needle, rules.whole_words) if needle else None
     gone = {str(i) for i in sel.memory_ids | sel.fact_ids}
     redacted = 0
     cur = await conn.execute(
@@ -451,14 +508,13 @@ async def _redact_jobs(
 
 async def run(conn: AsyncConnection, request: ForgetRequest) -> dict[str, Any]:
     """One transaction: select, delete, emit `memory.forgotten`. Returns counts + hash."""
-    needle = needle_of(request.text_match)
-    if request.text_match is not None and len(needle) < MIN_TEXT_MATCH:
-        raise ValidationFailed(f"text_match must be at least {MIN_TEXT_MATCH} characters")
+    rules = await load_rules()
+    check_needle(request.text_match, rules)
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMMIT_LOCK,))
-        sel = await _select(conn, request)
+        sel = await _select(conn, request, rules)
         counts = await _delete(conn, sel)
         digest = selector_hash(request)
-        counts["jobs_redacted"] = await _redact_jobs(conn, request, sel, digest)
+        counts["jobs_redacted"] = await _redact_jobs(conn, request, sel, digest, rules)
         await outbox.emit(conn, "memory.forgotten", {"counts": counts, "selector_hash": digest})
     return {"selector_hash": digest, "counts": counts}

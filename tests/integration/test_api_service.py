@@ -78,6 +78,8 @@ async def test_validation_error_does_not_echo_input(app_client):
 
 
 async def test_rehydrate_and_forget_routes_are_live(app_client):
+    await app_client.post("/v1/persons/p/signals", headers=AUTH,
+                          json={"kind": "re_ask", "occurred_at": NOW.isoformat()})  # fmt: skip
     r = await app_client.post("/v1/persons/p/rehydrate", headers=AUTH,
                               json={"task_id": "t", "token_budget": 100})  # fmt: skip
     assert r.status_code == 404 and r.json()["error"] == "working_set_not_found"  # T-014 built
@@ -95,8 +97,12 @@ async def test_rehydrate_and_forget_routes_are_live(app_client):
 
 
 async def test_entity_and_unknown_job_404(app_client):
+    await app_client.post("/v1/persons/p/signals", headers=AUTH,
+                          json={"kind": "re_ask", "occurred_at": NOW.isoformat()})  # fmt: skip
+    r = await app_client.get("/v1/persons/p/entities", params={"name": "nobody"}, headers=AUTH)
+    assert r.status_code == 404 and r.json()["error"] == "not_found"
     r = await app_client.get("/v1/persons/p/entities/nobody", headers=AUTH)
-    assert r.status_code == 404
+    assert r.status_code == 422 and "?name=" in r.json()["message"]  # ids only (ADR-0011)
     r = await app_client.get(
         "/v1/persons/p/jobs/00000000-0000-0000-0000-000000000000", headers=AUTH
     )

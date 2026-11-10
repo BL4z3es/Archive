@@ -22,7 +22,28 @@ CREATE TABLE schema_migrations (                  -- control-db migrations
   name       text NOT NULL,
   applied_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- migrations/control/0002_policy.sql (ADR-0011, T-027)
+CREATE TABLE policy (                             -- runtime limits and switches
+  key        text PRIMARY KEY,                    -- a key of archive/policy/registry.py
+  value      jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text NOT NULL
+);
+
+CREATE TABLE policy_history (                     -- every change, append-only
+  id         bigserial PRIMARY KEY,
+  key        text NOT NULL,
+  old_value  jsonb NOT NULL,                      -- effective value before (the default if no row)
+  new_value  jsonb NOT NULL,
+  changed_by text NOT NULL,                       -- 'api' or 'cli:<os user>'
+  changed_at timestamptz NOT NULL DEFAULT now(),
+  reason     text NOT NULL
+);
+CREATE INDEX policy_history_key ON policy_history (key, id DESC);
 ```
+
+A key with no `policy` row means the registry default. Both tables are control-only: a person's database never holds policy, and policy never holds memory content. The control database has no outbox, so `policy_history` is the record of a change.
 
 ## Tenant database: `<prefix>_p_<hash>`
 
