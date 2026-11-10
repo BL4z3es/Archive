@@ -23,6 +23,7 @@ import contextlib
 import hmac
 import logging
 import subprocess
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
@@ -364,6 +365,25 @@ def create_app(
             except Unauthorized as exc:
                 return _error(exc.http_status, exc.code, exc.message)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next: Any) -> Any:
+        """One line per request: method, route template, status, time (T-029 follow-up).
+
+        The template (`/v1/persons/{person_id}/recall`), never the path, so person
+        ids, entity names and task ids stay out of the log.
+        """
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            route = request.scope.get("route")
+            template = getattr(route, "path", None) or "<unmatched>"
+            log.info("%s %s %d %.1fms", request.method, template, status,
+                     (time.perf_counter() - started) * 1000)  # fmt: skip
 
     @app.get("/v1/health")
     async def health(request: Request) -> JSONResponse:

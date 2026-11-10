@@ -245,3 +245,14 @@ async def test_schedule_follows_config_change(archive):
         await schedule_due(c, changed)
         cur = await c.execute("SELECT local_time::text FROM schedules")
         assert (await cur.fetchone())[0] == "05:45:00"
+
+
+async def test_request_log_has_the_route_template_never_the_path(app_client, caplog):
+    """T-029 follow-up: method, template and status; person and task ids stay out."""
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="archive.api"):
+        await app_client.get("/v1/persons/ayse-secret/working-sets/task-secret", headers=AUTH)
+    lines = [r.getMessage() for r in caplog.records if r.name == "archive.api"]
+    assert any("GET /v1/persons/{pid}/working-sets/{task_id}" in line for line in lines), lines
+    assert not any("ayse-secret" in line or "task-secret" in line for line in lines)

@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     tenant_pool_max_size: int = 4
     tenant_pool_idle_seconds: float = 30.0
     tenant_pool_wait_seconds: float = 30.0
+    # T-027: how long a process trusts its cached policy rows before re-reading the control db
+    policy_cache_seconds: float = 30.0
     connect_timeout: int = 5
     require_db: bool = False
 
