@@ -5,10 +5,10 @@
   control database, keyed by the database name, serialises everyone who
   provisions the same person; the steps are idempotent, so a crash halfway
   (status left at `provisioning`) is finished by the next caller.
-- Pools are per tenant, autocommit, lazily created, LRU-evicted at
-  `settings.pool_cache`. An evicted pool is closed (a connection already checked
-  out keeps working; new checkouts raise PoolClosed): hold a TenantArchive for
-  one request or one job, then ask `for_person` again.
+- Pools are per tenant, autocommit, lazily created and bounded by one global
+  connection cap (archive/tenancy/pools.py, H-4). `pool()` returns a `TenantPool`
+  proxy that resolves the live pool on every `.connection()`, re-opening it after
+  idle close or LRU eviction, so a held TenantArchive never sees PoolClosed (H-12).
 - A `deleted` tenant stays unavailable: the same person_id is not silently
   re-provisioned after the person was deleted (manager decision, BOARD).
 """
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from psycopg_pool import AsyncConnectionPool
 from archive.config import Settings
 from archive.errors import ArchiveError, TenantNotFound, TenantUnavailable
 from archive.store import migrate
+from archive.tenancy.pools import PoolManager, TenantPool
 
 ADVISORY_NAMESPACE = 0x5445  # "TE": provisioning locks
 
@@ -54,14 +54,6 @@ class TenantUpgradeError(ArchiveError):
 TENANT_COLS = "person_id, db_name, status, schema_version, active_embedder"
 
 
-async def _configure(conn: AsyncConnection) -> None:
-    try:
-        from pgvector.psycopg import register_vector_async
-    except ImportError:  # pragma: no cover - pgvector is a runtime dependency
-        return
-    await register_vector_async(conn)
-
-
 def _lock_key(db_name: str) -> int:
     return int.from_bytes(hashlib.sha256(db_name.encode()).digest()[:4], "big", signed=True)
 
@@ -70,8 +62,7 @@ class TenantRouter:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._control: AsyncConnectionPool | None = None
-        self._pools: OrderedDict[str, AsyncConnectionPool] = OrderedDict()
-        self._pools_lock = asyncio.Lock()
+        self._manager = PoolManager(settings, lambda: self._control)
         self._local_locks: dict[str, asyncio.Lock] = {}
 
     # ------------------------------------------------------------ names ---
@@ -105,11 +96,7 @@ class TenantRouter:
         self._control = pool
 
     async def close(self) -> None:
-        async with self._pools_lock:
-            pools = list(self._pools.values())
-            self._pools.clear()
-        for pool in pools:
-            await pool.close()
+        await self._manager.close()
         if self._control is not None:
             await self._control.close()
             self._control = None
@@ -209,39 +196,25 @@ class TenantRouter:
 
     # ------------------------------------------------------------ pools ---
 
-    async def pool(self, person_id: str) -> AsyncConnectionPool:
-        """The person's connection pool; provisions on first use (or raises TenantNotFound)."""
+    async def pool(self, person_id: str) -> TenantPool:
+        """The person's pool proxy; provisions on first use (or raises TenantNotFound).
+
+        Also opens the pool now (within the global cap), so a bad tenant or an
+        exhausted budget surfaces here rather than at first use.
+        """
         db_name = self.db_name_for(person_id)
-        async with self._pools_lock:
-            pool = self._pools.get(db_name)
-            if pool is not None:
-                self._pools.move_to_end(db_name)
-                return pool
         tenant = await self.provision(person_id)
-        async with self._pools_lock:
-            pool = self._pools.get(db_name)
-            if pool is None:
-                pool = AsyncConnectionPool(
-                    self.settings.dsn(tenant.db_name),
-                    min_size=self.settings.pool_min,
-                    max_size=self.settings.pool_max,
-                    kwargs={"autocommit": True},
-                    configure=_configure,
-                    open=False,
-                )
-                await pool.open()
-                self._pools[db_name] = pool
-            self._pools.move_to_end(db_name)
-            evicted = []
-            while len(self._pools) > max(self.settings.pool_cache, 1):
-                _, old = self._pools.popitem(last=False)
-                evicted.append(old)
-        for old in evicted:
-            await old.close(timeout=5)
-        return pool
+        handle = self._manager.handle(db_name, self.settings.dsn(tenant.db_name))
+        await self._manager.acquire(handle._entry, pin=False)
+        return handle
+
+    async def release(self, person_id: str) -> bool:
+        """Close the person's pool now if nothing is using it (worker sweeps)."""
+        return await self._manager.release_idle(self.db_name_for(person_id))
 
     def cached_pools(self) -> list[str]:
-        return list(self._pools)
+        """Database names of the open pools, least recently used first."""
+        return self._manager.cached()
 
     # ------------------------------------------------------- operations ---
 
@@ -253,10 +226,7 @@ class TenantRouter:
                 "UPDATE tenants SET status = 'deleting', updated_at = now() WHERE person_id = %s",
                 (person_id,),
             )
-        async with self._pools_lock:
-            pool = self._pools.pop(db_name, None)
-        if pool is not None:
-            await pool.close(timeout=5)
+        await self._manager.drop(db_name)
         async with await AsyncConnection.connect(
             self.settings.dsn("postgres"), autocommit=True
         ) as conn:
