@@ -8,6 +8,10 @@
 - Errors: `{"error": <code>, "message": ...}` with the status from
   archive.errors; a method whose task has not landed answers 501 naming it.
   Error bodies never echo request input (it may be memory content).
+- Limits and switches are runtime policy (archive.policy, ADR-0011): oversized input and
+  forbidden task ids answer 422 `validation_failed`; with `tenancy.reads_provision` off, a
+  read for a person without a database answers 404 `tenant_not_found` and creates nothing.
+  `GET /v1/admin/policy` and `PUT /v1/admin/policy/{key}` read and change the policy.
 - With `ARCHIVE_WORKERS > 0` the app also runs that many job workers
   in-process (archive.worker); they stop gracefully on shutdown.
 """
@@ -28,8 +32,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
+from archive import policy
 from archive.config import Settings, get_settings
 from archive.contracts import (
     CommitAccepted,
@@ -50,7 +55,8 @@ from archive.contracts import (
     WorkingSetOpen,
 )
 from archive.core import Archive, TenantArchive
-from archive.errors import ArchiveError
+from archive.errors import ArchiveError, TenantNotFound, ValidationFailed
+from archive.policy import enforce
 
 log = logging.getLogger("archive.api")
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,24 +128,57 @@ def brain(request: Request, pid: str) -> Callable[[], Awaitable[TenantArchive]]:
     return resolve
 
 
+def reader(request: Request, pid: str) -> Callable[[], Awaitable[TenantArchive]]:
+    """Like `brain`, for reads: with `tenancy.reads_provision` off, a person without a
+    database is 404 `tenant_not_found` and nothing is created."""
+
+    async def resolve() -> TenantArchive:
+        app = request.app
+        if not await policy.get("tenancy.reads_provision", settings=app.state.settings):
+            tenant = await app.state.archive.router.tenant(pid)
+            if tenant is None or tenant.status == "provisioning":
+                raise TenantNotFound("no memory exists for this person")
+        return await app.state.archive.for_person(pid)
+
+    return resolve
+
+
 Brain = Annotated[Callable[[], Awaitable[TenantArchive]], Depends(brain)]
+ReadBrain = Annotated[Callable[[], Awaitable[TenantArchive]], Depends(reader)]
+
+
+class PolicyChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: Any
+    reason: str
+
+
+def _settings(request: Request) -> Settings:
+    return request.app.state.settings  # type: ignore[no-any-return]
 
 
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/v1/persons/{pid}", dependencies=[Depends(require_token)])
 
     @r.post("/episodes", status_code=201, response_model=EpisodeRef)
-    async def log_episode(body: EpisodeIn, tenant: Brain) -> Any:
+    async def log_episode(body: EpisodeIn, tenant: Brain, request: Request) -> Any:
+        cfg = _settings(request)
+        await enforce.check_chars("limits.episode_content_chars", body.content, "content", cfg)
+        await enforce.check_task_id(body.task_id, cfg)
         t = await tenant()
         return await t.log_episode(body)
 
     @r.post("/outcomes", status_code=202, response_model=CommitAccepted)
-    async def commit(body: VerifiedOutcome, tenant: Brain) -> Any:
+    async def commit(body: VerifiedOutcome, tenant: Brain, request: Request) -> Any:
+        cfg = _settings(request)
+        await enforce.check_chars("limits.outcome_summary_chars", body.summary, "summary", cfg)
+        await enforce.check_task_id(body.task_id, cfg)
         t = await tenant()
         return await t.commit(body)
 
     @r.get("/jobs/{job_id}")
-    async def job(job_id: UUID, tenant: Brain) -> Any:
+    async def job(job_id: UUID, tenant: ReadBrain) -> Any:
         t = await tenant()
         status = await t.job_status(job_id)
         if status.kind == "commit":
@@ -147,38 +186,61 @@ def build_router() -> APIRouter:
         return status.model_dump(mode="json")
 
     @r.post("/recall", response_model=RecallResult)
-    async def recall(body: RecallQuery, tenant: Brain) -> Any:
+    async def recall(body: RecallQuery, tenant: ReadBrain, request: Request) -> Any:
+        cfg = _settings(request)
+        await enforce.check_chars("limits.recall_text_chars", body.text, "text", cfg)
+        await enforce.check_words("limits.recall_words", body.text, "text", cfg)
+        await enforce.check_at_most(
+            "limits.token_budget_max", body.token_budget, "token_budget", cfg
+        )
+        await enforce.check_task_id(body.task_id, cfg)
         t = await tenant()
         return await t.recall(body)
 
     @r.post("/working-sets", status_code=201, response_model=WorkingSet)
-    async def open_ws(body: WorkingSetOpen, tenant: Brain) -> Any:
+    async def open_ws(body: WorkingSetOpen, tenant: Brain, request: Request) -> Any:
+        cfg = _settings(request)
+        await enforce.check_task_id(body.task_id, cfg)
+        await enforce.check_task_id(body.parent_task_id, cfg)
+        await enforce.check_at_most(
+            "limits.token_budget_max", body.token_budget, "token_budget", cfg
+        )
+        await enforce.check_at_most("limits.ttl_seconds_max", body.ttl_seconds, "ttl_seconds", cfg)
         t = await tenant()
         return await t.open_working_set(body)
 
     @r.get("/working-sets/{task_id}", response_model=WorkingSet)
-    async def get_ws(task_id: str, tenant: Brain) -> Any:
+    async def get_ws(task_id: str, tenant: ReadBrain, request: Request) -> Any:
+        await enforce.check_task_id(task_id, _settings(request))
         t = await tenant()
         return await t.get_working_set(task_id)
 
     @r.post("/working-sets/{task_id}/items", response_model=WorkingSet)
-    async def add_ws(task_id: str, body: WorkingSetAdd, tenant: Brain) -> Any:
-        t = await tenant()
+    async def add_ws(task_id: str, body: WorkingSetAdd, tenant: ReadBrain, request: Request) -> Any:
+        await enforce.check_task_id(task_id, _settings(request))
+        t = await tenant()  # an existing working set is needed: never creates a database
         return await t.add_to_working_set(task_id, body)
 
     @r.delete("/working-sets/{task_id}", status_code=204)
-    async def close_ws(task_id: str, tenant: Brain) -> Response:
+    async def close_ws(task_id: str, tenant: ReadBrain, request: Request) -> Response:
+        await enforce.check_task_id(task_id, _settings(request))
         t = await tenant()
         await t.close_working_set(task_id)
         return Response(status_code=204)
 
     @r.post("/rehydrate", response_model=ContextPack)
-    async def rehydrate(body: RehydrateRequest, tenant: Brain) -> Any:
+    async def rehydrate(body: RehydrateRequest, tenant: ReadBrain, request: Request) -> Any:
+        cfg = _settings(request)
+        await enforce.check_task_id(body.task_id, cfg)
+        await enforce.check_at_most(
+            "limits.token_budget_max", body.token_budget, "token_budget", cfg
+        )
         t = await tenant()
         return await t.rehydrate(body)
 
     @r.post("/signals", status_code=201, response_model=SignalRef)
-    async def signal(body: FeedbackSignalIn, tenant: Brain) -> Any:
+    async def signal(body: FeedbackSignalIn, tenant: Brain, request: Request) -> Any:
+        await enforce.check_task_id(body.task_id, _settings(request))
         t = await tenant()
         return await t.signal(body)
 
@@ -188,7 +250,7 @@ def build_router() -> APIRouter:
         return await t.consolidate(body)
 
     @r.get("/consolidation/latest")
-    async def latest(tenant: Brain) -> Any:
+    async def latest(tenant: ReadBrain) -> Any:
         t = await tenant()
         report = await t.latest_consolidation()
         if report is None:
@@ -200,17 +262,32 @@ def build_router() -> APIRouter:
         t = await tenant()
         return await t.forget(body)
 
-    @r.get("/entities/{name_or_id}")
-    async def entity(name_or_id: str, tenant: Brain) -> Any:
+    @r.get("/entities")
+    async def entity_by_name(name: str, tenant: ReadBrain) -> Any:
         t = await tenant()
-        view = await t.entity(name_or_id)
+        view = await t.entity(name)
+        if view is None:
+            return _error(404, "not_found", "no such entity")
+        return view.model_dump(mode="json")
+
+    @r.get("/entities/{entity_id}")
+    async def entity(entity_id: str, tenant: ReadBrain) -> Any:
+        try:
+            eid = UUID(entity_id)
+        except ValueError:
+            raise ValidationFailed(
+                "this route takes an entity id; look an entity up by name with "
+                "GET /v1/persons/{pid}/entities?name=..."
+            ) from None
+        t = await tenant()
+        view = await t.entity(eid)
         if view is None:
             return _error(404, "not_found", "no such entity")
         return view.model_dump(mode="json")
 
     @r.get("/entities/{entity_id}/neighbors")
     async def neighbors(
-        entity_id: UUID, tenant: Brain, depth: int = 1, as_of: datetime | None = None,
+        entity_id: UUID, tenant: ReadBrain, depth: int = 1, as_of: datetime | None = None,
     ) -> Any:  # fmt: skip
         if not 0 <= depth <= 2:
             return _error(422, "validation_failed", "depth must be 0, 1 or 2")
@@ -218,6 +295,24 @@ def build_router() -> APIRouter:
         return (await t.neighbors(entity_id, depth, as_of)).model_dump(mode="json")
 
     return r
+
+
+def build_admin_router() -> APIRouter:
+    a = APIRouter(prefix="/v1/admin", dependencies=[Depends(require_token)])
+
+    @a.get("/policy")
+    async def policy_list(request: Request) -> Any:
+        entries = await policy.list_all(settings=_settings(request))
+        return {"policy": [vars(e) for e in entries]}
+
+    @a.put("/policy/{key}")
+    async def policy_set(key: str, body: PolicyChange, request: Request) -> Any:
+        old, new, changed = await policy.set_value(
+            key, body.value, changed_by="api", reason=body.reason, settings=_settings(request)
+        )
+        return {"key": key, "old": old, "new": new, "changed": changed}
+
+    return a
 
 
 def create_app(
@@ -235,6 +330,7 @@ def create_app(
         from archive.worker import Worker
 
         owned = archive is None
+        policy.bind(settings)  # the scrubber and the forget job read the same control database
         app.state.archive = archive or await Archive.connect(settings)
         app.state.commit = deployed_commit()
         runners = [Worker(app.state.archive) for _ in range(n_workers)]
@@ -262,7 +358,7 @@ def create_app(
     @app.middleware("http")
     async def auth_first(request: Request, call_next: Any) -> Any:
         """Authenticate /v1/persons/* before the body is parsed (401 beats 422)."""
-        if request.url.path.startswith("/v1/persons/"):
+        if request.url.path.startswith(("/v1/persons/", "/v1/admin/")):
             try:
                 require_token(request, request.headers.get("authorization"))
             except Unauthorized as exc:
@@ -284,4 +380,5 @@ def create_app(
         return JSONResponse(body, status_code=200 if db == "ok" else 503)
 
     app.include_router(build_router())
+    app.include_router(build_admin_router())
     return app

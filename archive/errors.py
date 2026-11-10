@@ -59,6 +59,13 @@ class BudgetExceeded(ArchiveError):
     code = "budget_exceeded"
 
 
+class JobNotFound(ArchiveError):
+    """Unknown job id, or not a commit job where a commit job is required."""
+
+    http_status = 404
+    code = "job_not_found"
+
+
 class EmbedderMismatch(ArchiveError):
     """Query and document vectors come from different embedders."""
 
@@ -76,6 +83,7 @@ ERRORS_BY_CODE: dict[str, type[ArchiveError]] = {
         NotConfirmed,
         WorkingSetNotFound,
         BudgetExceeded,
+        JobNotFound,
         EmbedderMismatch,
     )
 }
@@ -85,6 +93,7 @@ __all__ = [
     "ArchiveError",
     "BudgetExceeded",
     "EmbedderMismatch",
+    "JobNotFound",
     "NotConfirmed",
     "TenantNotFound",
     "TenantUnavailable",
