@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -92,7 +93,14 @@ def clear_cache() -> None:
 
 
 def _ttl(settings: Settings) -> float:
-    return float(getattr(settings, "policy_cache_seconds", DEFAULT_CACHE_SECONDS))
+    """`Settings.policy_cache_seconds` when config.py has it, else ARCHIVE_POLICY_CACHE_SECONDS."""
+    configured = getattr(settings, "policy_cache_seconds", None)
+    if configured is None:
+        try:
+            configured = float(os.environ["ARCHIVE_POLICY_CACHE_SECONDS"])
+        except (KeyError, ValueError):
+            configured = DEFAULT_CACHE_SECONDS
+    return float(configured)
 
 
 async def _connect(settings: Settings) -> AsyncConnection:

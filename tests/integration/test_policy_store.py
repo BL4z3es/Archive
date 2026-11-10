@@ -167,3 +167,13 @@ async def test_ops_policy_cli(archive, test_settings, capsys):
     assert await policy_command(["set", "limits.recall_words", "3"], test_settings) == 2
     capsys.readouterr()
     assert await policy.get("limits.recall_words", settings=test_settings) == 12
+
+
+async def test_ttl_falls_back_to_the_environment_then_30(test_settings, monkeypatch):
+    monkeypatch.delenv("ARCHIVE_POLICY_CACHE_SECONDS", raising=False)
+    assert store._ttl(test_settings) == 30
+    monkeypatch.setenv("ARCHIVE_POLICY_CACHE_SECONDS", "5")
+    assert store._ttl(test_settings) == 5
+    monkeypatch.setenv("ARCHIVE_POLICY_CACHE_SECONDS", "junk")
+    assert store._ttl(test_settings) == 30
+    assert store._ttl(test_settings.model_copy(update={"policy_cache_seconds": 2})) == 2
