@@ -37,8 +37,8 @@ Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does
 | 10 | [T-026](T-026-bounded-pools.md) | Bounded Postgres connections across tenant pools (H-4, H-12) | M3 | db-engineer | local | T-021 | done |
 | 11 | [T-027](T-027-runtime-policy.md) | Runtime policy store and the approved contract rules | M3 | api-engineer | local | T-023, T-024, T-025, T-026 | todo |
 | 12 | [T-028](T-028-forget-complete.md) | Forget: senders, caller ids, running commits, keyed hash (H-21, H-29, H-30, H-31) | M3 | db-engineer | local | T-027 | todo |
-| 11 | [T-029](T-029-privacy-transport.md) | Logs and transport privacy (H-7, H-10, H-15, H-28, H-32) | M3 | api-engineer | local | T-023, T-024, T-025, T-026 | todo |
-| 11 | [T-030](T-030-jobs-consolidation.md) | Job lease token and consolidation off the commit lock (P-7, P-8) | M3 | pipeline-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 11 | [T-029](T-029-privacy-transport.md) | Logs and transport privacy (H-7, H-15, H-28, H-32) | M3 | api-engineer | local | T-023, T-024, T-025, T-026 | todo |
+| 11 | [T-030](T-030-jobs-consolidation.md) | Job lease token, clean job errors, consolidation off the commit lock (P-7, H-10, P-8) | M3 | pipeline-engineer | local | T-023, T-024, T-025, T-026 | todo |
 | 11 | [T-031](T-031-wsets-dates.md) | Working-set parent pins and relative dates (P-6, P-9) | M3 | retrieval-engineer | local | T-023, T-024, T-025, T-026 | todo |
 | 12 | [T-032](T-032-asof-successor.md) | As-of through the successor's recorded_at (ADR-0003 amendment) | M3 | db-engineer | local | T-027 | todo |
 | 12 | [T-033](T-033-same-name-links.md) | Link entities with identical names, keep their records separate | M3 | pipeline-engineer | local | T-027 | todo |

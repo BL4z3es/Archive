@@ -1,6 +1,6 @@
 ---
 id: T-030
-title: Job lease token and consolidation off the commit lock (P-7, P-8)
+title: Job lease token, clean job errors, consolidation off the commit lock (P-7, H-10, P-8)
 milestone: M3
 wave: 11
 agent: pipeline-engineer
@@ -8,7 +8,7 @@ executor: local
 depends_on: [T-023, T-024, T-025, T-026]
 status: todo
 ---
-# T-030: Job lease token and consolidation off the commit lock (P-7, P-8)
+# T-030: Job lease token, clean job errors, consolidation off the commit lock (P-7, H-10, P-8)
 
 ## Read first
 - CLAUDE.md
@@ -28,6 +28,7 @@ status: todo
 
 ## Requirements
 - A worker whose lease expired cannot complete or fail a re-claimed job (token mismatch is a no-op).
+- Job error text (H-10) stores the exception class and a message with row content removed (no psycopg DETAIL, no values); `GET /jobs/{id}` returns only that.
 - Consolidation embeds summary texts outside COMMIT_LOCK and writes them inside it; commits are not blocked for the embedding time.
 
 ## Acceptance criteria
