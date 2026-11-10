@@ -6,7 +6,7 @@ wave: 10
 agent: ops-engineer
 executor: local
 depends_on: [T-021]
-status: todo
+status: done
 ---
 # T-024: Settings fail closed outside dev and test (H-2)
 
@@ -16,6 +16,8 @@ status: todo
 - docs/HARDENING.md H-2
 - context/decisions/ADR-0009-deployment.md
 - docs/RUNBOOK.md
+- archive/ops.py (eval_seed, manager amendment)
+- tests/unit/test_deploy_files.py (ExecStart lines, manager amendment)
 
 ## Owns (may create or edit only these)
 - archive/config.py
