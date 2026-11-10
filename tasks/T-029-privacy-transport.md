@@ -6,7 +6,7 @@ wave: 11
 agent: api-engineer
 executor: local
 depends_on: [T-023, T-024, T-025, T-026]
-status: todo
+status: done
 ---
 # T-029: Logs and transport privacy (H-7, H-15, H-28, H-32)
 
