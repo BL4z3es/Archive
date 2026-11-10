@@ -6,7 +6,7 @@ wave: 10
 agent: pipeline-engineer
 executor: local
 depends_on: [T-021]
-status: todo
+status: done
 ---
 # T-025: Scrubber: linear time, off the event loop, coverage round 2 (H-1, H-3)
 

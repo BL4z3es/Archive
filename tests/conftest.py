@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import secrets
 import time
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -97,10 +98,18 @@ def drop_databases(settings: Settings, prefix: str) -> list[str]:
             (prefix,),
         ).fetchall()
         for (name,) in rows:
-            conn.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
-            )
-            dropped.append(name)
+            drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+            for attempt in range(5):
+                try:
+                    conn.execute(drop)
+                    dropped.append(name)
+                    break
+                except psycopg.errors.InsufficientPrivilege:
+                    # FORCE cannot end a backend of another role (an autovacuum worker on a
+                    # shared dev cluster); it goes away within moments, so wait and retry
+                    time.sleep(0.5 * (attempt + 1))
+            else:
+                warnings.warn(f"could not drop {name}; scripts/drop_test_dbs.py will", stacklevel=2)
     return dropped
 
 
