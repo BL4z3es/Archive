@@ -162,9 +162,11 @@ async def fulltext_retriever(
         picks = [" | ".join(rare) if rare else " & ".join(terms)]
         if picks[0] != tsq:
             picks.append(tsq)  # too few candidates: widen to every term, still capped
+        # The trigram side reads long posting lists (about 300 ms for common trigrams), so it
+        # joins only when the tsquery side alone cannot fill `n`.
         ids: list[UUID] = []
-        for pick in picks:
-            ids = await _ranked_candidates(conn, where, wparams, pick, tsq, folded, cap, n)
+        for pick, fuzzy in [*((p, False) for p in picks), (tsq, True)]:
+            ids = await _ranked_candidates(conn, where, wparams, pick, tsq, folded, cap, n, fuzzy)
             if len(ids) >= n:
                 break
         return ids
@@ -172,18 +174,22 @@ async def fulltext_retriever(
 
 async def _ranked_candidates(
     conn: AsyncConnection, where: sql.Composable, wparams: list[Any], pick: str, tsq: str,
-    folded: str, cap: int, n: int,
+    folded: str, cap: int, n: int, fuzzy: bool,
 ) -> list[UUID]:  # fmt: skip
-    """Rank the (capped) rows matching tsquery `pick` or the trigram match, scored by `tsq`."""
+    """Rank the (capped) rows matching tsquery `pick`, plus the trigram matches when `fuzzy`,
+    scored by `tsq`."""
+    trigram = sql.SQL(
+        " UNION (SELECT m.id FROM memories m WHERE {w} AND %s <%% m.text_folded LIMIT %s)"
+    ).format(w=where)
     query = sql.SQL(
         "WITH tq AS (SELECT to_tsquery('simple', %s) AS q, to_tsquery('simple', %s) AS p), c AS ("
-        "(SELECT m.id FROM memories m, tq WHERE {w} AND m.tsv @@ tq.p LIMIT %s) UNION "
-        "(SELECT m.id FROM memories m WHERE {w} AND %s <%% m.text_folded LIMIT %s)) "
+        "(SELECT m.id FROM memories m, tq WHERE {w} AND m.tsv @@ tq.p LIMIT %s){t}) "
         "SELECT m.id FROM memories m JOIN c USING (id), tq "
         "ORDER BY ts_rank_cd(m.tsv, tq.q) + 0.5 * word_similarity(%s, m.text_folded) DESC, "
         "m.text_folded, m.valid_from, m.id LIMIT %s"
-    ).format(w=where)
-    cur = await conn.execute(query, [tsq, pick, *wparams, cap, *wparams, folded, cap, folded, n])
+    ).format(w=where, t=trigram if fuzzy else sql.SQL(""))
+    args = [tsq, pick, *wparams, cap, *([*wparams, folded, cap] if fuzzy else []), folded, n]
+    cur = await conn.execute(query, args)
     return [r[0] for r in await cur.fetchall()]
 
 
