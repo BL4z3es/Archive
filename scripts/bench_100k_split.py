@@ -66,7 +66,7 @@ async def main():
 
     n = P.n_per_retriever
     await tm("vector", lambda q: rs.vector_retriever(t, RecallQuery(text=q), n, P))
-    await tm("fulltext", lambda q: rs.fulltext_retriever(t, RecallQuery(text=q), n, fold(q)))
+    await tm("fulltext", lambda q: rs.fulltext_retriever(t, RecallQuery(text=q), n, fold(q), P))
     await tm("graph", lambda q: rs.graph_retriever(t, RecallQuery(text=q), n, fold(q), P))
     await tm(
         "graph_entities",
@@ -74,6 +74,17 @@ async def main():
             t, RecallQuery(text=q, entities=[q.split()[0]]), n, fold(q), P
         ),
     )
+
+    # rehydrate runs one recall per kind: the kind filter is applied after the index scans
+    for kind in ("semantic", "procedural"):
+
+        def kq(q, kind=kind):
+            return RecallQuery(text=q, kinds=[kind])
+
+        await tm(f"vector[{kind}]", lambda q: rs.vector_retriever(t, kq(q), n, P))
+        await tm(f"fulltext[{kind}]", lambda q: rs.fulltext_retriever(t, kq(q), n, fold(q), P))
+        await tm(f"graph[{kind}]", lambda q: rs.graph_retriever(t, kq(q), n, fold(q), P))
+        await tm(f"recall_total[{kind}]", lambda q: t.recall(kq(q)))
 
     async def link(q):
         async with t.pool.connection() as c:

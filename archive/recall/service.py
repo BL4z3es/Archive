@@ -45,6 +45,7 @@ STOPWORDS = frozenset(
     "bir ve ile mi mı mu mü ne neyi neler nerede nereye ne zaman kim kimi kimin hangi nasıl "
     "neden niçin bu şu o da de ki için gibi daha en çok var yok ise ama".split()
 )
+HNSW_MAX_EF = 1000  # pgvector's ceiling for hnsw.ef_search
 _background: set[asyncio.Task[Any]] = set()
 
 
@@ -102,7 +103,8 @@ async def vector_retriever(
     """Nearest `n` memories. The inner query orders by distance only so pgvector uses the HNSW
     index (extra ORDER BY columns defeat it); the outer query sorts ties by content, which
     keeps replays deterministic. The WHERE filter runs after the index scan, so the inner query
-    over-fetches; if the filter still leaves fewer than `n`, the exact scan answers instead."""
+    over-fetches and widens (4x, 16x, 64x n, to pgvector's ef_search ceiling); if the filter
+    still leaves fewer than `n`, the exact scan answers instead."""
     if tenant.embedder is None:
         return []
     async with tenant.pool.connection() as conn:
@@ -112,8 +114,6 @@ async def vector_retriever(
         registry.require_match(record, tenant.embedder)
         qvec = list(map(float, await tenant.embedder.embed_query(q.text)))
         where, wparams = memory_filter(q)
-        inner = max(n, n * params.vector_overfetch)
-        ef = min(max(int(params.hnsw_ef_search), inner), 1000)  # pgvector's ceiling
         table = sql.Identifier(record.table_name)
         approx = sql.SQL(
             "SELECT id FROM (SELECT m.id, e.vec <=> %s::vector AS d, m.text_folded, m.valid_from "
@@ -121,11 +121,20 @@ async def vector_retriever(
             "ORDER BY e.vec <=> %s::vector LIMIT %s) s ORDER BY d, text_folded, valid_from LIMIT %s"
         ).format(table, where)
         async with conn.transaction():
-            await conn.execute(f"SET LOCAL hnsw.ef_search = {ef}")
-            cur = await conn.execute(approx, [qvec, *wparams, qvec, min(inner, ef), n])
-            ids = [r[0] for r in await cur.fetchall()]
-            if len(ids) >= n:
-                return ids
+            # A selective filter (kinds=["procedural"] is about 10% of a tenant) needs a wider
+            # scan: escalate the inner limit (and ef_search with it) before the exact scan.
+            inner = max(n, n * params.vector_overfetch)
+            while True:
+                limit = min(inner, HNSW_MAX_EF)
+                ef = min(max(int(params.hnsw_ef_search), limit), HNSW_MAX_EF)
+                await conn.execute(f"SET LOCAL hnsw.ef_search = {ef}")
+                cur = await conn.execute(approx, [qvec, *wparams, qvec, limit, n])
+                ids = [r[0] for r in await cur.fetchall()]
+                if len(ids) >= n:
+                    return ids
+                if limit >= HNSW_MAX_EF:
+                    break
+                inner *= 4
             exact = sql.SQL(
                 "SELECT m.id FROM {} e JOIN memories m ON m.id = e.memory_id WHERE {} "
                 "ORDER BY e.vec <=> %s::vector, m.text_folded, m.valid_from LIMIT %s"
