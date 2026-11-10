@@ -1,0 +1,58 @@
+{
+  "n_target": 100000,
+  "counts": {
+    "memories": 100700,
+    "facts": 15140,
+    "entities": 3019,
+    "db_size": "463 MB"
+  },
+  "load_s": null,
+  "reused": true,
+  "embedder": "fake-hash@1:384",
+  "prefix": "archive_t_b023_x",
+  "latency_ms": {
+    "log_episode": {
+      "n": 100,
+      "p50": 1.2,
+      "p95": 2.3,
+      "max": 4.7
+    },
+    "commit_accept": {
+      "n": 100,
+      "p50": 0.9,
+      "p95": 1.5,
+      "max": 3.2
+    },
+    "recall": {
+      "n": 100,
+      "p50": 88.1,
+      "p95": 121.6,
+      "max": 160.9
+    },
+    "recall_entity": {
+      "n": 100,
+      "p50": 92.9,
+      "p95": 119.9,
+      "max": 134.6
+    },
+    "ws_add": {
+      "n": 100,
+      "p50": 3.2,
+      "p95": 5.6,
+      "max": 29.0
+    },
+    "ws_get": {
+      "n": 100,
+      "p50": 1.7,
+      "p95": 2.1,
+      "max": 4.3
+    },
+    "rehydrate": {
+      "n": 33,
+      "p50": 142.6,
+      "p95": 171.3,
+      "max": 174.2
+    }
+  },
+  "measured_at": "2026-11-10T11:09:40.258655+00:00"
+}
