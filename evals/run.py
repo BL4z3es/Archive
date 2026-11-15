@@ -193,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     csv_path, md_path = out / f"{stem}.csv", out / f"{stem}.md"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         if rows:
-            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            fields = list(dict.fromkeys(k for r in rows for k in r))
+            w = csv.DictWriter(f, fieldnames=fields)
             w.writeheader()
             w.writerows(rows)
     config = {

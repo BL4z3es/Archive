@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 
-from evals.metrics import TAGS
 from evals.stats import bootstrap_ci, paired_bootstrap
 
 MAIN = ("recall", "precision", "f1", "full_support", "leak")
@@ -76,7 +75,10 @@ def render(rows: list[dict], config: dict) -> str:
             out.append(f"| {c} | " + " | ".join(cells) + f" | {tok:.0f} | {ms:.1f} |")
         out.append("")
 
-        tag_cols = [t for t in TAGS if any(r.get(f"recall@{t}") is not None for r in rows)]
+        tag_cols = sorted(
+            {k[len("recall@"):] for r in rows for k, v in r.items()
+             if k.startswith("recall@") and v is not None}
+        )  # fmt: skip
         if tag_cols:
             out += [f"### Recall by gold tag, window {w}", "",
                     "| condition | " + " | ".join(tag_cols) + " |",

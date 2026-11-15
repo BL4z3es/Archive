@@ -33,7 +33,8 @@ def score_load(
     if prev_gold is not None:
         stale = prev_gold - gold
         row["leak"] = len(got & stale) / len(got) if got else 0.0
-    for tag in TAGS:
+    names = set(TAGS) | {t for g in gold for t in tags.get(g, frozenset())}
+    for tag in sorted(names):
         tagged = {g for g in gold if tag in tags.get(g, frozenset())}
         row[f"recall@{tag}"] = len(tagged & got) / len(tagged) if tagged else None
     return row
