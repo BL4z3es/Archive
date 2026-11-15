@@ -279,6 +279,9 @@ class LimboConfig:
     # top `backfill_k` hybrid-search hits (RRF of kNN per query + full text).
     # 0 = v1 behaviour. Backfill never displaces a v1 entry.
     backfill_k: int = 0
+    # v2 (ADR-0011): when > 0, kNN seeds per query = max(seed_k, budget // seed_tokens),
+    # so the candidate pool grows with the window. 0 = v1 behaviour.
+    seed_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)

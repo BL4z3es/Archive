@@ -273,3 +273,10 @@ def test_v2_backfill_fills_leftover_budget(store):
     v2.preload(stm_for("rover"), 10_000)
     assert v1.node_ids == ()
     assert "A" in v2.node_ids and v2.used_tokens > 0
+
+
+def test_v2_seed_tokens_scale_with_budget(store):
+    lim = Limbo(store, EMB, config=replace(CFG, seed_k=1, seed_tokens=100))
+    assert lim._seed_k(50) == 1 and lim._seed_k(1_000) == 10 and lim._seed_k(None) == 1
+    v1 = Limbo(store, EMB, config=replace(CFG, seed_k=1))
+    assert v1._seed_k(1_000_000) == 1

@@ -181,7 +181,13 @@ class Limbo:
             + (1.0 if nid in sc.ref else 0.0)
         )
 
-    def _score(self, stm: ShortTermMemory) -> _Scores:
+    def _seed_k(self, budget: int | None) -> int:
+        c = self.config
+        if c.seed_tokens > 0 and budget is not None:
+            return max(c.seed_k, int(budget) // c.seed_tokens)
+        return c.seed_k
+
+    def _score(self, stm: ShortTermMemory, budget: int | None = None) -> _Scores:
         c = self.config
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
@@ -195,7 +201,7 @@ class Limbo:
             sc.ref.add(nid)
             sc.bump(nid, 1.0, "ref", 0)
         for (name, _, w), q in zip(queries, qv, strict=True):
-            for hit in self.store.knn(q, c.seed_k, kinds=LOADABLE):
+            for hit in self.store.knn(q, self._seed_k(budget), kinds=LOADABLE):
                 sc.bump(hit.id, w * max(0.0, hit.score), f"knn:{name}", 0)
         if c.use_text:
             focus = stm.focused()
@@ -240,12 +246,13 @@ class Limbo:
             self._sim(sc, qv, qw, cache, sorted(sc.act))
         return sc
 
-    def candidates(self, stm: ShortTermMemory) -> list[LimboEntry]:
+    def candidates(self, stm: ShortTermMemory, budget: int | None = None) -> list[LimboEntry]:
         """All scored candidates, best first, before min_score and packing.
-        `tokens` is 0 here: blocks are rendered only when packed."""
+        `tokens` is 0 here: blocks are rendered only when packed. `budget` only
+        matters when `seed_tokens` > 0 (v2)."""
         if stm.task is None:
             raise NoActiveTask("candidates needs a task")
-        sc = self._score(stm)
+        sc = self._score(stm, budget)
         out = [
             LimboEntry(n, self._total(sc, n), 0, tuple(sc.reasons.get(n, ())), sc.hops.get(n, 0))
             for n in sc.act
@@ -274,7 +281,7 @@ class Limbo:
     def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
         t0 = time.perf_counter()
         budget = max(0, int(budget))
-        cands = self.candidates(stm)
+        cands = self.candidates(stm, budget)
         kept = {e.node_id: e for e in cands if e.score >= self.config.min_score}
         pins = [p for p in self._pins if self.store.get_node(p) is not None]
         # pins may be any kind (the model asked for it explicitly)
