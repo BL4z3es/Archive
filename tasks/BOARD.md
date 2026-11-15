@@ -7,7 +7,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-101](T-101-foundation.md) | Foundation: contracts, reference store, budget, rendering, docs, tooling | manager | - | done |
 | [T-102](T-102-sqlite-ltm-model2vec.md) | SQLite long-term store and model2vec embedder | worker -> manager (taken over: worker session never started) | T-101 | done |
 | [T-103](T-103-stm-limbo-context.md) | STM, Limbo preloader, context assembler, LTM tools | worker -> manager (taken over: two worker infra failures) | T-101 | done |
-| [T-104](T-104-taskworld-baselines-runner.md) | TaskWorld benchmark, baselines, metrics, runner, reports | worker | T-101 | in_progress |
+| [T-104](T-104-taskworld-baselines-runner.md) | TaskWorld benchmark, baselines, metrics, runner, reports | worker -> manager (taken over: two worker sessions never produced work) | T-101 | done |
 | [T-105](T-105-public-benchmarks.md) | LongMemEval and LoCoMo adapters | worker | T-101 | in_progress |
 | [T-106](T-106-facade-limbo-conditions.md) | Facade, Limbo eval conditions + ablations, demo, optional LLM client | manager | T-102, T-103, T-104 | todo |
 | [T-107](T-107-results.md) | Tune on dev, run held-out test, results report | manager | T-105, T-106 | todo |
