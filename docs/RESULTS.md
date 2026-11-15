@@ -91,6 +91,8 @@ Findings:
 ```bash
 python3 -m venv env && env/bin/pip install -e ".[dev,embed]"
 env/bin/python scripts/fetch_public.py longmemeval locomo     # ~280 MB into evals/data/
+env/bin/python -c "from archive.embed import get_embedder; get_embedder('model2vec')"  # cache the model once
+export HF_HUB_OFFLINE=1   # then load it from the cache: every --jobs worker loads it, and the Hub throttles anonymous clients
 env/bin/python -m evals.run --suite longmemeval --split test --embedder model2vec --jobs 4
 env/bin/python -m evals.run --suite locomo --split test --embedder model2vec --jobs 4
 env/bin/python -m evals.run --suite test --embedder model2vec --jobs 4

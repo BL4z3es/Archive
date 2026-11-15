@@ -73,3 +73,4 @@ Known gaps: ...
 - Unal's dev machine is Windows on ARM64. Dependencies with native code need a win-arm64 wheel (numpy has one; record the check for anything new).
 - Memory content is multilingual (Turkish + English). All lexical matching runs on `archive.casefold.fold` output (R10).
 - Public benchmark data goes to `evals/data/` (git-ignored). Never commit it.
+- Run model2vec evals with `HF_HUB_OFFLINE=1` once the model is cached: each `--jobs` worker loads it, and repeated anonymous Hub requests get throttled until runs stall.
