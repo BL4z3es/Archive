@@ -26,7 +26,14 @@ def _ms(t0: float) -> float:
 
 
 class _Base:
+    """`pool` = how many ranked candidates a baseline may pack (default POOL).
+    Raise it so a baseline can fill large budgets (uncapped comparison)."""
+
     name = "base"
+    pool = POOL
+
+    def __init__(self, pool: int = POOL) -> None:
+        self.pool = pool
 
     def setup(
         self, world: World, store: LongTermStore, embedder: Embedder, counter: TokenCounter
@@ -55,7 +62,7 @@ class BM25(_Base):
     name = "bm25"
 
     def rank(self, bt, step):
-        return [h.id for h in self.store.text_search(query_text(bt, step), POOL)]
+        return [h.id for h in self.store.text_search(query_text(bt, step), self.pool)]
 
 
 @register("vector_rag")
@@ -64,7 +71,7 @@ class VectorRAG(_Base):
 
     def rank(self, bt, step):
         q = self.embedder.embed([query_text(bt, step)])[0]
-        return [h.id for h in self.store.knn(q, POOL)]
+        return [h.id for h in self.store.knn(q, self.pool)]
 
 
 @register("hybrid_rrf")
@@ -74,8 +81,8 @@ class HybridRRF(_Base):
     def rank(self, bt, step):
         text = query_text(bt, step)
         q = self.embedder.embed([text])[0]
-        fused = rrf(self.store.knn(q, POOL), self.store.text_search(text, POOL))
-        return [h.id for h in fused[:POOL]]
+        fused = rrf(self.store.knn(q, self.pool), self.store.text_search(text, self.pool))
+        return [h.id for h in fused[: self.pool]]
 
 
 @register("graph_bfs")
@@ -84,7 +91,8 @@ class GraphBFS(_Base):
 
     name = "graph_bfs"
 
-    def __init__(self, seeds: int = 10, depth: int = 3) -> None:
+    def __init__(self, seeds: int = 10, depth: int = 3, pool: int = POOL) -> None:
+        super().__init__(pool)
         self.n_seeds, self.depth = seeds, depth
 
     def rank(self, bt, step):
@@ -101,9 +109,9 @@ class GraphBFS(_Base):
                         order[x] = (hop, rank_u, x)
                         nxt.append(x)
             frontier = sorted(nxt)
-            if len(order) >= POOL:
+            if len(order) >= self.pool:
                 break
-        return sorted(order, key=lambda i: order[i])[:POOL]
+        return sorted(order, key=lambda i: order[i])[: self.pool]
 
 
 @register("ppr")
@@ -112,7 +120,10 @@ class PPR(_Base):
 
     name = "ppr"
 
-    def __init__(self, alpha: float = 0.5, iters: int = 20, seeds: int = 10) -> None:
+    def __init__(
+        self, alpha: float = 0.5, iters: int = 20, seeds: int = 10, pool: int = POOL
+    ) -> None:
+        super().__init__(pool)
         self.alpha, self.iters, self.n_seeds = alpha, iters, seeds
 
     def setup(self, world, store, embedder, counter):
@@ -145,7 +156,7 @@ class PPR(_Base):
                 nxt[s] += self.alpha * r
             p = nxt
         ranked = sorted(p.items(), key=lambda kv: (-kv[1], kv[0]))
-        return [i for i, s in ranked[:POOL] if s > 0]
+        return [i for i, s in ranked[: self.pool] if s > 0]
 
 
 @register("recency")
