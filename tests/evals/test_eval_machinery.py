@@ -139,7 +139,7 @@ def test_bootstrap():
 def test_registry_and_sets():
     for name in ("bm25", "vector_rag", "hybrid_rrf", "graph_bfs", "ppr", "recency",
                  "no_memory", "oracle", "limbo", "limbo_no_graph", "limbo_no_expand",
-                 "limbo_no_text", "limbo_no_clear", "limbo_no_refocus"):  # fmt: skip
+                 "limbo_no_text", "limbo_no_clear", "limbo_no_refocus", "limbo_v2"):  # fmt: skip
         assert name in REGISTRY
     with pytest.raises(KeyError):
         make("nope")

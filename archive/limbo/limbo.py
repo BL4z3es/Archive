@@ -253,6 +253,23 @@ class Limbo:
         out.sort(key=lambda e: (-e.score, e.node_id))
         return out
 
+    def _backfill(self, stm: ShortTermMemory, exclude: set[str]) -> list[str]:
+        """v2: hybrid-search ranking used only to fill budget left after the
+        scored candidates (ADR-0011). Lets the loaded amount grow with the window."""
+        k = self.config.backfill_k
+        queries = self._queries(stm)
+        qv = self.embedder.embed([q[1] for q in queries])
+        lists = [self.store.knn(q, k, kinds=LOADABLE) for q in qv]
+        focus = stm.focused()
+        text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
+        lists.append(self.store.text_search(text, k, kinds=LOADABLE))
+        scores: dict[str, float] = {}
+        for ranking in lists:
+            for rank, hit in enumerate(ranking, 1):
+                scores[hit.id] = scores.get(hit.id, 0.0) + 1.0 / (60 + rank)
+        ranked = sorted(scores, key=lambda i: (-scores[i], i))
+        return [i for i in ranked if i not in exclude][:k]
+
     # ------------------------------------------------------------- packing
     def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
         t0 = time.perf_counter()
@@ -263,6 +280,8 @@ class Limbo:
         # pins may be any kind (the model asked for it explicitly)
         order = pins + [n for n in kept if n not in pins]
         prefer = set(kept) | set(pins)
+        backfill = self._backfill(stm, set(order)) if self.config.backfill_k > 0 else []
+        order += backfill
 
         before = self.node_ids
         entries: list[LimboEntry] = []
@@ -278,6 +297,8 @@ class Limbo:
                 continue
             base = kept.get(nid)
             reasons = (("pin",) if nid in pins else ()) + (base.reasons if base else ())
+            if base is None and nid not in pins:
+                reasons = ("backfill",)
             entries.append(
                 LimboEntry(nid, base.score if base else 0.0, tokens, reasons,
                            base.hops if base else 0)

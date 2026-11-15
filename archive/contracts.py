@@ -275,6 +275,10 @@ class LimboConfig:
     use_graph: bool = True  # ablation switches
     use_expand: bool = True
     use_text: bool = True
+    # v2 (ADR-0011): after every scored candidate, fill leftover budget with the
+    # top `backfill_k` hybrid-search hits (RRF of kNN per query + full text).
+    # 0 = v1 behaviour. Backfill never displaces a v1 entry.
+    backfill_k: int = 0
 
 
 @dataclass(frozen=True, slots=True)

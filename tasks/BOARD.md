@@ -19,6 +19,8 @@ Single source of truth for task status. Only the manager edits this file. Status
 |---|---|---|---|
 | 2026-11-15 | ADR-0010: research PoC reframe, SQLite + numpy, model2vec, public-benchmark evidence | Accepted | manager, on Unal's instruction |
 | 2026-11-15 | Limbo budget derived from the model's context window (`archive/context/budget.py`) | Accepted | Unal |
+| 2026-11-15 | Frozen v1 config (`evals/configs/frozen.json`, `dc03913`) before any test run | Accepted | manager |
+| 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
 
 ## Proposed
 

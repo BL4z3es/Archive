@@ -12,6 +12,7 @@
 | [0008](ADR-0008-interface.md) | Library first, thin HTTP service | Parked by ADR-0010 (library only) |
 | [0009](ADR-0009-deployment.md) | Native Postgres clusters, easy-deploy, Remote Manager | Parked by ADR-0010 |
 | [0010](ADR-0010-research-poc.md) | Research PoC: three-tier memory (STM, Limbo, LTM), SQLite, public-benchmark evidence | Accepted |
+| [0011](ADR-0011-budget-backfill.md) | Limbo v2: budget backfill so the loaded amount grows with the window (post-hoc) | Accepted |
 
 ## Template
 

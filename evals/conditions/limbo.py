@@ -136,3 +136,10 @@ def _no_clear(**kw):
 @register("limbo_no_refocus")
 def _no_refocus(**kw):
     return LimboCondition("limbo_no_refocus", refocus=False, **kw)
+
+
+@register("limbo_v2")
+def _v2(**kw):
+    """Post-hoc v2 (ADR-0011): v1 plus budget backfill. Designed after the v1
+    test results at 32k+ windows; see docs/RESULTS.md section 6."""
+    return LimboCondition("limbo_v2", **{"backfill_k": 200, **kw})

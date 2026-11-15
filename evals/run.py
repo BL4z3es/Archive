@@ -159,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--store", choices=["memory", "sqlite"], default="memory")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--tag", default="", help="suffix for the report file name")
+    p.add_argument("--system", default="limbo", help="condition the paired tables compare")
     a = p.parse_args(argv)
 
     conditions = a.conditions.split(",") if a.conditions else sorted(REGISTRY)
@@ -200,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     config = {
         "suite": a.suite, "split": a.split, "seeds": seeds, "limit": a.limit,
         "windows": windows, "embedder": a.embedder, "store": a.store,
-        "conditions": conditions, "set": overrides, "git": sha,
+        "conditions": conditions, "set": overrides, "git": sha, "system": a.system,
         "elapsed_s": round(elapsed, 1), "rows": len(rows), "python": sys.version.split()[0],
         "cpu_count": os.cpu_count(),
     }  # fmt: skip

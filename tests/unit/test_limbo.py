@@ -250,3 +250,26 @@ def test_report_fields(store):
     rep = lim.preload(stm_for("rover"), 10_000)
     assert rep.task_id == "t-rover" and rep.loaded == lim.node_ids
     assert rep.candidates >= len(rep.loaded) and rep.elapsed_ms >= 0 and rep.evicted == ()
+
+
+@pytest.mark.parametrize("budget", [20, 60, 150, 100_000])
+def test_v2_backfill_is_a_superset_of_v1(store, budget):
+    v1 = Limbo(store, EMB, config=CFG)
+    v2 = Limbo(store, EMB, config=replace(CFG, backfill_k=50))
+    m = stm_for("rover", ["make the poster"])
+    v1.preload(m, budget)
+    v2.preload(m, budget)
+    assert v2.node_ids[: len(v1.node_ids)] == v1.node_ids  # v1 entries unchanged, same order
+    assert v2.used_tokens <= budget
+    extra = v2.entries[len(v1.entries) :]
+    assert all(e.reasons == ("backfill",) for e in extra)
+
+
+def test_v2_backfill_fills_leftover_budget(store):
+    tight = replace(CFG, min_score=10.0)  # v1 keeps nothing above this score
+    v1 = Limbo(store, EMB, config=tight)
+    v2 = Limbo(store, EMB, config=replace(tight, backfill_k=50))
+    v1.preload(stm_for("rover"), 10_000)
+    v2.preload(stm_for("rover"), 10_000)
+    assert v1.node_ids == ()
+    assert "A" in v2.node_ids and v2.used_tokens > 0

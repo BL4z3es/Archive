@@ -57,7 +57,8 @@ def render(rows: list[dict], config: dict) -> str:
     for r in rows:
         by[(r["window"], r["condition"])].append(r)
     windows = sorted({r["window"] for r in rows})
-    conds = sorted({r["condition"] for r in rows}, key=lambda c: (c != SYSTEM, c))
+    system = config.get("system", SYSTEM)
+    conds = sorted({r["condition"] for r in rows}, key=lambda c: (c != system, c))
     worlds = len({r["world"] for r in rows})
     tasks = len({(r["world"], r["task"]) for r in rows})
     out += [f"Worlds: {worlds}. Tasks: {tasks}. Load rows: {len(rows)}. "
@@ -90,14 +91,14 @@ def render(rows: list[dict], config: dict) -> str:
                 out.append(f"| {c} | " + " | ".join(cells) + " |")
             out.append("")
 
-        if SYSTEM in conds:
-            out += [f"### Paired: {SYSTEM} minus each condition, window {w}", "",
+        if system in conds:
+            out += [f"### Paired: {system} minus each condition, window {w}", "",
                     "| vs | Δ recall [CI] | p(Δ<=0) | Δ full_support [CI] | p(Δ<=0) |",
                     "|---|---|---|---|---|"]  # fmt: skip
-            sys_rec = _unit_means(by[(w, SYSTEM)], "recall")
-            sys_full = _unit_means(by[(w, SYSTEM)], "full_support")
+            sys_rec = _unit_means(by[(w, system)], "recall")
+            sys_full = _unit_means(by[(w, system)], "full_support")
             for c in conds:
-                if c in (SYSTEM, "oracle"):
+                if c in (system, "oracle"):
                     continue
                 oth_rec = _unit_means(by[(w, c)], "recall")
                 oth_full = _unit_means(by[(w, c)], "full_support")
