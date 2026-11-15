@@ -317,26 +317,25 @@ class SQLiteLTM:
                 "UPDATE edges SET valid_to = ? WHERE id = ? AND valid_to IS NULL", (now, edge_id)
             )
 
+    def _edges_dir(self, column: str, node_id: str) -> list[tuple]:
+        # one indexed lookup per direction; "src = ? OR dst = ?" defeats the partial indexes
+        return self._db.execute(
+            f"SELECT {_EDGE_COLS} FROM edges WHERE {column} = ? AND valid_to IS NULL",
+            (node_id,),
+        ).fetchall()
+
     def edges_of(self, node_id: str, direction: str = "both") -> list[Edge]:
         if direction not in DIRECTIONS:
             raise ValueError(f"direction must be one of {DIRECTIONS}")
-        where = {
-            "out": "src = ?",
-            "in": "dst = ?",
-            "both": "(src = ? OR dst = ?)",
-        }[direction]
-        params = (node_id, node_id) if direction == "both" else (node_id,)
-        rows = self._db.execute(
-            f"SELECT {_EDGE_COLS} FROM edges WHERE valid_to IS NULL AND {where} ORDER BY id",
-            params,
-        ).fetchall()
-        return [self._edge(r) for r in rows]
+        rows: dict[str, tuple] = {}
+        if direction in ("out", "both"):
+            rows.update((r[0], r) for r in self._edges_dir("src", node_id))
+        if direction in ("in", "both"):
+            rows.update((r[0], r) for r in self._edges_dir("dst", node_id))
+        return [self._edge(rows[i]) for i in sorted(rows)]
 
     def degree(self, node_id: str) -> int:
-        return self._db.execute(
-            "SELECT count(*) FROM edges WHERE valid_to IS NULL AND (src = ? OR dst = ?)",
-            (node_id, node_id),
-        ).fetchone()[0]
+        return len(self.edges_of(node_id, "both"))
 
     # ------------------------------------------------------ vectors, search
     def get_vector(self, node_id: str) -> Vector | None:

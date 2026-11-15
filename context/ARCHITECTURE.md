@@ -39,6 +39,8 @@ flowchart TB
 
 Inputs: `ShortTermMemory` (task, steps, focused step), `budget` (tokens), `LimboConfig` C, store, embedder, token counter.
 
+Archived `task` nodes are history: preload never seeds, traverses or loads them (they link to everything a past task used, so they would carry the old task back in). They stay reachable through the tools and can be pinned explicitly.
+
 ### 2.1 Queries
 
 | Query | Text | Weight `w` |

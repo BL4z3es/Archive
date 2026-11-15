@@ -1,0 +1,306 @@
+"""Limbo: task-scoped swap memory, preloaded from the long-term graph.
+
+Implements context/ARCHITECTURE.md §2 exactly:
+  2.1 queries from STM (task, focused step, open steps)
+  2.2 candidate score = w_sim*sim + w_graph*act + w_text*txt + ref
+  2.3 seeds (refs, kNN, full text), spreading activation over edges with
+      1/sqrt(degree) damping (a fan-effect analogue), embedding expansion
+  2.4 first-fit greedy packing into the token budget, pins first
+  2.5 preload clears; refocus keeps pins; access is logged
+Deterministic: every set is iterated sorted, ties broken by node id.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from archive.context.render import node_relations, render_node
+from archive.contracts import (
+    AccessReason,
+    Embedder,
+    LimboConfig,
+    LimboEntry,
+    LongTermStore,
+    NodeKind,
+    PreloadReport,
+    StepStatus,
+    TokenCounter,
+)
+from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
+from archive.stm import ShortTermMemory
+from archive.tokens import DEFAULT_COUNTER
+
+OPEN = (StepStatus.TODO, StepStatus.DOING, StepStatus.BLOCKED)
+MAX_STEP_QUERIES = 5
+STEP_WEIGHT = 0.5
+# Archived TASK nodes are history: reachable through tools, never preloaded,
+# seeded or traversed (they link to everything a past task used).
+LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
+
+
+@dataclass
+class _Scores:
+    sim: dict[str, float] = field(default_factory=dict)
+    txt: dict[str, float] = field(default_factory=dict)
+    ref: set[str] = field(default_factory=set)
+    act: dict[str, float] = field(default_factory=dict)
+    hops: dict[str, int] = field(default_factory=dict)
+    reasons: dict[str, list[str]] = field(default_factory=dict)
+
+    def bump(self, node_id: str, a: float, reason: str, hops: int) -> bool:
+        if a <= self.act.get(node_id, 0.0):
+            return False
+        self.act[node_id] = a
+        self.reasons.setdefault(node_id, []).append(reason)
+        self.hops.setdefault(node_id, hops)
+        return True
+
+
+class Limbo:
+    def __init__(
+        self,
+        store: LongTermStore,
+        embedder: Embedder,
+        counter: TokenCounter = DEFAULT_COUNTER,
+        config: LimboConfig | None = None,
+    ) -> None:
+        if store.embedder_id != embedder.embedder_id:
+            raise EmbedderMismatch(f"store {store.embedder_id} vs embedder {embedder.embedder_id}")
+        self.store = store
+        self.embedder = embedder
+        self.counter = counter
+        self.config = config or LimboConfig()
+        self.clear()
+
+    # ---------------------------------------------------------- properties
+    @property
+    def entries(self) -> tuple[LimboEntry, ...]:
+        return tuple(self._entries)
+
+    @property
+    def node_ids(self) -> tuple[str, ...]:
+        return tuple(e.node_id for e in self._entries)
+
+    @property
+    def used_tokens(self) -> int:
+        return sum(e.tokens for e in self._entries)
+
+    @property
+    def task_id(self) -> str | None:
+        return self._task_id
+
+    @property
+    def pinned(self) -> tuple[str, ...]:
+        return tuple(self._pins)
+
+    def render(self) -> str:
+        return "\n".join(self._blocks[e.node_id] for e in self._entries)
+
+    # ----------------------------------------------------------- lifecycle
+    def clear(self) -> None:
+        self._entries: list[LimboEntry] = []
+        self._blocks: dict[str, str] = {}
+        self._pins: list[str] = []
+        self._task_id: str | None = None
+        self._last_stm: ShortTermMemory | None = None
+        self._last_budget = 0
+
+    def preload(self, stm: ShortTermMemory, budget_tokens: int) -> PreloadReport:
+        if stm.task is None:
+            raise NoActiveTask("preload needs a task")
+        self.clear()
+        self._task_id = stm.task.id
+        return self._pack(stm, budget_tokens, refocus=False)
+
+    def refocus(self, stm: ShortTermMemory, budget_tokens: int) -> PreloadReport:
+        if stm.task is None:
+            raise NoActiveTask("refocus needs a task")
+        if stm.task.id != self._task_id:  # a task change always clears (R5)
+            return self.preload(stm, budget_tokens)
+        return self._pack(stm, budget_tokens, refocus=True)
+
+    def pin(self, node_id: str) -> PreloadReport:
+        if self.store.get_node(node_id) is None:
+            raise NotFound(node_id)
+        if self._last_stm is None:
+            raise NoActiveTask("pin needs a preloaded task")
+        if node_id not in self._pins:
+            self._pins.append(node_id)
+        return self._pack(self._last_stm, self._last_budget, refocus=True)
+
+    def unpin(self, node_id: str) -> None:
+        if node_id in self._pins:
+            self._pins.remove(node_id)
+
+    # ------------------------------------------------------------- scoring
+    def _queries(self, stm: ShortTermMemory) -> list[tuple[str, str, float]]:
+        task = stm.task
+        out = [("task", f"{task.title}\n{task.instruction}".strip(), 1.0)]
+        focus = stm.focused()
+        if focus is not None:
+            out.append(("focus", focus.text, self.config.focus_boost))
+        others = [s for s in stm.open_steps() if focus is None or s.id != focus.id]
+        out.extend(("step", s.text, STEP_WEIGHT) for s in others[:MAX_STEP_QUERIES])
+        return out
+
+    def _refs(self, stm: ShortTermMemory) -> list[str]:
+        ids = list(stm.task.refs)
+        for s in stm.open_steps():
+            ids.extend(s.refs)
+        return sorted({i for i in ids if self._loadable(i)})
+
+    def _loadable(self, node_id: str) -> bool:
+        if node_id not in self._kinds:
+            node = self.store.get_node(node_id)
+            self._kinds[node_id] = node is not None and node.kind != NodeKind.TASK
+        return self._kinds[node_id]
+
+    def _vector(self, cache: dict[str, np.ndarray | None], node_id: str) -> np.ndarray | None:
+        if node_id not in cache:
+            cache[node_id] = self.store.get_vector(node_id)
+        return cache[node_id]
+
+    def _sim(self, sc: _Scores, qv: np.ndarray, qw: np.ndarray, cache: dict, ids) -> None:
+        for nid in ids:
+            if nid in sc.sim:
+                continue
+            v = self._vector(cache, nid)
+            sc.sim[nid] = 0.0 if v is None else float(np.max(qw * np.maximum(0.0, qv @ v)))
+
+    def _total(self, sc: _Scores, nid: str) -> float:
+        c = self.config
+        return (
+            c.w_sim * sc.sim.get(nid, 0.0)
+            + c.w_graph * sc.act.get(nid, 0.0)
+            + c.w_text * sc.txt.get(nid, 0.0)
+            + (1.0 if nid in sc.ref else 0.0)
+        )
+
+    def _score(self, stm: ShortTermMemory) -> _Scores:
+        c = self.config
+        sc = _Scores()
+        self._kinds: dict[str, bool] = {}
+        queries = self._queries(stm)
+        qv = self.embedder.embed([q[1] for q in queries])
+        qw = np.array([q[2] for q in queries], dtype=np.float32)
+        cache: dict[str, np.ndarray | None] = {}
+
+        # 2.3.1 seeds
+        for nid in self._refs(stm):
+            sc.ref.add(nid)
+            sc.bump(nid, 1.0, "ref", 0)
+        for (name, _, w), q in zip(queries, qv, strict=True):
+            for hit in self.store.knn(q, c.seed_k, kinds=LOADABLE):
+                sc.bump(hit.id, w * max(0.0, hit.score), f"knn:{name}", 0)
+        if c.use_text:
+            focus = stm.focused()
+            text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
+            hits = self.store.text_search(text, c.text_seed_k, kinds=LOADABLE)
+            if hits and hits[0].score > 0:
+                top = hits[0].score
+                for hit in hits:
+                    sc.txt[hit.id] = hit.score / top
+                    sc.bump(hit.id, sc.txt[hit.id], "text", 0)
+
+        # 2.3.2 spreading activation over edges
+        if c.use_graph:
+            frontier = sorted(sc.act)
+            for h in range(1, c.max_hops + 1):
+                changed: set[str] = set()
+                for u in frontier:
+                    damp = c.hop_decay / math.sqrt(max(1, self.store.degree(u)))
+                    for e in self.store.edges_of(u, "both"):
+                        x = e.dst if e.src == u else e.src
+                        if not self._loadable(x):
+                            continue
+                        if sc.bump(x, sc.act[u] * e.weight * damp, f"edge:{e.relation}:{u}", h):
+                            changed.add(x)
+                frontier = sorted(changed)
+                if not frontier:
+                    break
+
+        # 2.3.3 embedding expansion around the current best nodes
+        self._sim(sc, qv, qw, cache, sorted(sc.act))
+        if c.use_expand:
+            ranked = sorted(sc.act, key=lambda n: (-self._total(sc, n), n))
+            for u in ranked[: c.expand_top]:
+                vu = self._vector(cache, u)
+                if vu is None:
+                    continue
+                base = max(sc.act.get(u, 0.0), sc.sim.get(u, 0.0))
+                for hit in self.store.knn(vu, c.expand_k, kinds=LOADABLE, exclude=[u]):
+                    if hit.score > 0:
+                        hops = sc.hops.get(u, 0) + 1
+                        sc.bump(hit.id, base * hit.score * c.expand_decay, f"near:{u}", hops)
+            self._sim(sc, qv, qw, cache, sorted(sc.act))
+        return sc
+
+    def candidates(self, stm: ShortTermMemory) -> list[LimboEntry]:
+        """All scored candidates, best first, before min_score and packing.
+        `tokens` is 0 here: blocks are rendered only when packed."""
+        if stm.task is None:
+            raise NoActiveTask("candidates needs a task")
+        sc = self._score(stm)
+        out = [
+            LimboEntry(n, self._total(sc, n), 0, tuple(sc.reasons.get(n, ())), sc.hops.get(n, 0))
+            for n in sc.act
+        ]
+        out.sort(key=lambda e: (-e.score, e.node_id))
+        return out
+
+    # ------------------------------------------------------------- packing
+    def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
+        t0 = time.perf_counter()
+        budget = max(0, int(budget))
+        cands = self.candidates(stm)
+        kept = {e.node_id: e for e in cands if e.score >= self.config.min_score}
+        pins = [p for p in self._pins if self.store.get_node(p) is not None]
+        # pins may be any kind (the model asked for it explicitly)
+        order = pins + [n for n in kept if n not in pins]
+        prefer = set(kept) | set(pins)
+
+        before = self.node_ids
+        entries: list[LimboEntry] = []
+        blocks: dict[str, str] = {}
+        used = 0
+        for nid in order:
+            node = self.store.get_node(nid)
+            if node is None:
+                continue
+            block = render_node(node, node_relations(self.store, nid, 4, prefer))
+            tokens = self.counter.count(block + "\n")
+            if used + tokens > budget:
+                continue
+            base = kept.get(nid)
+            reasons = (("pin",) if nid in pins else ()) + (base.reasons if base else ())
+            entries.append(
+                LimboEntry(nid, base.score if base else 0.0, tokens, reasons,
+                           base.hops if base else 0)
+            )  # fmt: skip
+            blocks[nid] = block
+            used += tokens
+
+        self._entries, self._blocks = entries, blocks
+        self._last_stm, self._last_budget = stm, budget
+        loaded = self.node_ids
+        new = [n for n in loaded if n not in before] if refocus else list(loaded)
+        if new:
+            self.store.log_access(new, AccessReason.PRELOAD, stm.task.id)
+        return PreloadReport(
+            task_id=stm.task.id,
+            budget_tokens=budget,
+            used_tokens=used,
+            loaded=loaded,
+            candidates=len(cands),
+            evicted=tuple(n for n in before if n not in loaded) if refocus else (),
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+        )
+
+
+def entry_ids(entries: Sequence[LimboEntry]) -> list[str]:
+    return [e.node_id for e in entries]
