@@ -1,5 +1,5 @@
 # ADR-0005: Only verified outcomes become memories; episodes are evidence
-Status: Accepted
+Status: Parked by ADR-0010 (research PoC phase)
 Date: 2026-11-06
 
 ## Context

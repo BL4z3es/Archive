@@ -1,5 +1,5 @@
 # ADR-0008: Library first, thin HTTP service; OpenAI-compatible extractor adapter
-Status: Accepted
+Status: Parked by ADR-0010 (research PoC phase)
 Date: 2026-11-06
 
 ## Context

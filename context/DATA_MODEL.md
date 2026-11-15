@@ -1,277 +1,92 @@
-# DATA MODEL (contract)
+# DATA MODEL (contract, research PoC phase)
 
-This is the target schema. T-004 turns it into migrations; differences must be raised, not silently made (R1). Types are PostgreSQL 16. `vector` is pgvector.
+The logical model is `archive/contracts.py`. This file fixes the **SQLite layout** of `SQLiteLTM` (T-102). One file = one memory. Differences must be raised, not silently made (R1).
 
-## Control database: `<prefix>_control`
+## Conventions
 
-`<prefix>` is `ARCHIVE_DB_PREFIX` (ADR-0002): `archive` in production. All databases are UTF8 / C.UTF-8 (R15).
-
-```sql
-CREATE TABLE tenants (
-  person_id       text PRIMARY KEY,               -- opaque id from Axiom-AGI
-  db_name         text NOT NULL UNIQUE,           -- <prefix>_p_<hash>
-  status          text NOT NULL CHECK (status IN ('provisioning','active','suspended','deleting','deleted')),
-  schema_version  int  NOT NULL DEFAULT 0,
-  active_embedder text,                           -- embedder_id
-  created_at      timestamptz NOT NULL DEFAULT now(),
-  updated_at      timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE schema_migrations (                  -- control-db migrations
-  version    int PRIMARY KEY,
-  name       text NOT NULL,
-  applied_at timestamptz NOT NULL DEFAULT now()
-);
-```
-
-## Tenant database: `<prefix>_p_<hash>`
-
-Extensions: `vector`, `pg_trgm`, `pgcrypto`, inherited from the cluster's `template1` (installed there by `deploy/postgres-setup.sh`, because `vector` is not a trusted extension).
-
-Every searchable text column has a `*_folded` twin written by the application with `archive.graph.casefold.fold`; `tsvector`s and trigram indexes use only the folded column (R15).
-
-### Evidence
-
-```sql
-CREATE TABLE episodes (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  occurred_at  timestamptz NOT NULL,
-  recorded_at  timestamptz NOT NULL DEFAULT now(),
-  source       text NOT NULL,          -- voice|dashboard|whatsapp|email|calendar|news|scheduler|agent|tool|user
-  actor        text NOT NULL,          -- user|axiom|agent:<id>|external:<name>
-  task_id      text,
-  content      text NOT NULL,          -- scrubbed
-  content_folded text NOT NULL,        -- fold(content)
-  metadata     jsonb NOT NULL DEFAULT '{}',
-  tsv          tsvector GENERATED ALWAYS AS (to_tsvector('simple', content_folded)) STORED
-);
-CREATE INDEX ON episodes (occurred_at DESC);
-CREATE INDEX ON episodes (task_id, occurred_at DESC);
-CREATE INDEX ON episodes USING gin (tsv);
-```
-
-### Provenance
-
-```sql
-CREATE TABLE provenance (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  source_kind      text NOT NULL CHECK (source_kind IN ('verified_outcome','user_statement','consolidation','import')),
-  verified_by      text NOT NULL CHECK (verified_by IN ('tests_confirmations','adhoc_agent','harness_boss','user','nightly')),
-  outcome_id       text,               -- idempotency key of the VerifiedOutcome
-  task_id          text,
-  agent_id         text,
-  episode_ids      uuid[] NOT NULL DEFAULT '{}',
-  extractor_model  text,               -- model id used for extraction, null if structured input
-  created_at       timestamptz NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX ON provenance (outcome_id) WHERE outcome_id IS NOT NULL;
-```
-
-### Knowledge graph
-
-```sql
-CREATE TABLE entities (
-  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind            text NOT NULL,       -- person|org|place|project|thing|concept|event|self
-  canonical_name  text NOT NULL,
-  name_folded     text NOT NULL,       -- Turkish-aware casefold of canonical_name
-  aliases         text[] NOT NULL DEFAULT '{}',
-  aliases_folded  text[] NOT NULL DEFAULT '{}',
-  summary         text NOT NULL DEFAULT '',
-  attributes      jsonb NOT NULL DEFAULT '{}',
-  importance      real NOT NULL DEFAULT 0.5 CHECK (importance BETWEEN 0 AND 1),
-  merged_into     uuid REFERENCES entities(id),   -- set by consolidation merge
-  created_at      timestamptz NOT NULL DEFAULT now(),
-  updated_at      timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX ON entities USING gin (aliases_folded);
-CREATE INDEX ON entities USING gin (name_folded gin_trgm_ops);
--- exactly one entity of kind 'self' = the person this brain belongs to
-
-CREATE TABLE predicates (
-  name         text PRIMARY KEY,       -- snake_case, e.g. lives_in, works_on, prefers
-  functional   boolean NOT NULL DEFAULT false,
-  description  text NOT NULL DEFAULT ''
-);
-
-CREATE TABLE facts (
-  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  subject_id     uuid NOT NULL REFERENCES entities(id),
-  predicate      text NOT NULL REFERENCES predicates(name),
-  object_id      uuid REFERENCES entities(id),
-  object_value   jsonb,
-  statement      text NOT NULL,        -- natural-language form, scrubbed
-  confidence     real NOT NULL DEFAULT 0.8 CHECK (confidence BETWEEN 0 AND 1),
-  valid_from     timestamptz NOT NULL,
-  valid_to       timestamptz,          -- null = still true
-  recorded_at    timestamptz NOT NULL DEFAULT now(),
-  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('active','superseded','retracted')),
-  superseded_by  uuid REFERENCES facts(id),
-  conflict_group uuid,                 -- facts that contradict each other share a group
-  provenance_id  uuid NOT NULL REFERENCES provenance(id),
-  CHECK ((object_id IS NOT NULL) <> (object_value IS NOT NULL))
-);
-CREATE INDEX ON facts (subject_id, predicate) WHERE status = 'active';
-CREATE INDEX ON facts (object_id) WHERE object_id IS NOT NULL;
-CREATE INDEX ON facts (valid_from, valid_to);
-```
-
-### Memories
-
-```sql
-CREATE TABLE memories (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind             text NOT NULL CHECK (kind IN ('episodic','semantic','procedural','summary')),
-  text             text NOT NULL,      -- scrubbed
-  text_folded      text NOT NULL,      -- fold(text)
-  fact_id          uuid REFERENCES facts(id),       -- set for semantic memories
-  entity_ids       uuid[] NOT NULL DEFAULT '{}',
-  episode_ids      uuid[] NOT NULL DEFAULT '{}',
-  importance       real NOT NULL DEFAULT 0.5 CHECK (importance BETWEEN 0 AND 1),
-  confidence       real NOT NULL DEFAULT 0.8 CHECK (confidence BETWEEN 0 AND 1),
-  feedback_mult    real NOT NULL DEFAULT 1.0,
-  access_count     int  NOT NULL DEFAULT 0,
-  last_accessed_at timestamptz,
-  valid_from       timestamptz NOT NULL,
-  valid_to         timestamptz,
-  recorded_at      timestamptz NOT NULL DEFAULT now(),
-  status           text NOT NULL DEFAULT 'active' CHECK (status IN ('active','superseded','retracted')),
-  superseded_by    uuid REFERENCES memories(id),
-  provenance_id    uuid NOT NULL REFERENCES provenance(id),
-  tsv              tsvector GENERATED ALWAYS AS (to_tsvector('simple', text_folded)) STORED
-);
-CREATE INDEX ON memories USING gin (tsv);
-CREATE INDEX ON memories USING gin (text_folded gin_trgm_ops);
-CREATE INDEX ON memories USING gin (entity_ids);
-CREATE INDEX ON memories (kind, status, valid_from DESC);
-```
-
-### Embeddings (one table per registered embedder)
-
-```sql
-CREATE TABLE embedders (
-  id          text PRIMARY KEY,        -- e.g. multilingual-e5-small@<revision>:384
-  model_name  text NOT NULL,
-  revision    text NOT NULL,
-  dim         int  NOT NULL,
-  normalized  boolean NOT NULL,
-  table_name  text NOT NULL UNIQUE,    -- emb_<slug>
-  active      boolean NOT NULL DEFAULT false,
-  created_at  timestamptz NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX ON embedders (active) WHERE active;
-
--- created dynamically when an embedder is registered, dim fixed per table:
--- CREATE TABLE emb_<slug> (
---   memory_id uuid PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
---   vec       vector(<dim>) NOT NULL
--- );
--- CREATE INDEX ON emb_<slug> USING hnsw (vec vector_cosine_ops);
--- Entity summaries get the same treatment: emb_<slug>_entities (entity_id, vec).
-```
-
-### Short-term memory
-
-```sql
-CREATE TABLE working_sets (
-  task_id        text PRIMARY KEY,
-  parent_task_id text REFERENCES working_sets(task_id),
-  goal           text NOT NULL DEFAULT '',
-  state          jsonb NOT NULL DEFAULT '{}',
-  token_budget   int  NOT NULL,
-  opened_at      timestamptz NOT NULL DEFAULT now(),
-  expires_at     timestamptz NOT NULL,
-  closed_at      timestamptz
-);
-
-CREATE TABLE working_set_items (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  task_id     text NOT NULL REFERENCES working_sets(task_id) ON DELETE CASCADE,
-  memory_id   uuid REFERENCES memories(id),
-  inline_text text,                    -- scratch note, not a memory
-  pinned      boolean NOT NULL DEFAULT false,
-  score       real NOT NULL DEFAULT 0,
-  tokens      int  NOT NULL,
-  added_at    timestamptz NOT NULL DEFAULT now(),
-  CHECK ((memory_id IS NOT NULL) <> (inline_text IS NOT NULL))
-);
-CREATE UNIQUE INDEX ON working_set_items (task_id, memory_id) WHERE memory_id IS NOT NULL;
-```
-
-### Signals, consolidation, jobs, outbox
-
-```sql
-CREATE TABLE feedback_signals (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind         text NOT NULL CHECK (kind IN ('correction','override','re_ask','ignored_scheduled_task','explicit_positive','explicit_negative')),
-  occurred_at  timestamptz NOT NULL,
-  task_id      text,
-  memory_ids   uuid[] NOT NULL DEFAULT '{}',
-  payload      jsonb NOT NULL DEFAULT '{}',
-  processed_at timestamptz
-);
-CREATE INDEX ON feedback_signals (processed_at) WHERE processed_at IS NULL;
-
-CREATE TABLE consolidation_runs (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  started_at  timestamptz NOT NULL DEFAULT now(),
-  finished_at timestamptz,
-  window_from timestamptz NOT NULL,
-  window_to   timestamptz NOT NULL,
-  stats       jsonb NOT NULL DEFAULT '{}',
-  report      text NOT NULL DEFAULT ''
-);
-
-CREATE TABLE jobs (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind         text NOT NULL CHECK (kind IN ('commit','consolidate','reembed','forget')),
-  dedupe_key   text,                   -- e.g. outcome_id
-  payload      jsonb NOT NULL,
-  status       text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','done','failed')),
-  attempts     int  NOT NULL DEFAULT 0,
-  lease_until  timestamptz,
-  result       jsonb,
-  error        text,
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  updated_at   timestamptz NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX ON jobs (kind, dedupe_key) WHERE dedupe_key IS NOT NULL;
-CREATE INDEX ON jobs (status, created_at) WHERE status IN ('queued','running');
-
-CREATE TABLE outbox_events (
-  id           bigserial PRIMARY KEY,
-  type         text NOT NULL,
-  payload      jsonb NOT NULL,         -- ids only, never content
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  delivered_at timestamptz
-);
-CREATE INDEX ON outbox_events (id) WHERE delivered_at IS NULL;
-
-CREATE TABLE schedules (                        -- read by archive-worker (ADR-0009)
-  kind        text PRIMARY KEY CHECK (kind IN ('consolidate')),
-  local_time  time NOT NULL,             -- from ARCHIVE_CONSOLIDATE_AT
-  timezone    text NOT NULL,             -- IANA, e.g. Europe/Istanbul
-  last_run_at timestamptz,
-  next_run_at timestamptz NOT NULL
-);
-
-CREATE TABLE schema_migrations (
-  version    int PRIMARY KEY,
-  name       text NOT NULL,
-  applied_at timestamptz NOT NULL DEFAULT now()
-);
-```
-
-## Invariants (tested)
-
-| # | Invariant |
+| Item | Rule |
 |---|---|
-| I1 | Every `facts` and `memories` row has a `provenance_id` |
-| I2 | For a functional predicate, at most one `active` fact per subject with `valid_to IS NULL` |
-| I3 | `superseded_by` set ⇔ `status = 'superseded'` ⇔ `valid_to IS NOT NULL` |
-| I4 | Every `semantic` memory has a `fact_id`; its status mirrors the fact's status |
-| I5 | Every `active` memory has a row in the active embedder's table (after commit job completes) |
-| I6 | Exactly one entity with `kind = 'self'` per tenant |
-| I7 | No content column contains a string matching the secret scrubber's detectors |
-| I8 | `outbox_events.payload` contains no `text`/`content`/`statement` keys |
-| I9 | Every `*_folded` column equals `fold()` of its source column |
+| Time | `INTEGER` microseconds since the Unix epoch, UTC. Converted to/from aware `datetime` (UTC) at the boundary. Never ISO strings (they do not sort reliably when microseconds are zero). |
+| JSON | `attrs`, `mentions` as `TEXT` JSON (`ensure_ascii=False`, `sort_keys=True`) |
+| Vectors | `BLOB` of little-endian float32, `dim` column; one current vector per node |
+| Folded text | Full-text columns hold `archive.casefold.fold` output (R10). Queries are folded the same way. |
+| Pragmas | `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL` |
+| Schema version | `meta.schema_version = '1'`; opening a file with a higher version raises `ConfigError` |
+
+## Tables
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- schema_version, embedder_id (set on first open; mismatch on reopen -> EmbedderMismatch), dim (set by first vector)
+
+CREATE TABLE nodes (
+  id          TEXT NOT NULL,
+  version     INTEGER NOT NULL,
+  kind        TEXT NOT NULL,
+  label       TEXT NOT NULL,
+  text        TEXT NOT NULL DEFAULT '',
+  lang        TEXT NOT NULL DEFAULT 'und',
+  attrs       TEXT NOT NULL DEFAULT '{}',
+  valid_from  INTEGER NOT NULL,
+  valid_to    INTEGER,                      -- NULL = current version
+  PRIMARY KEY (id, version)
+);
+CREATE UNIQUE INDEX nodes_current ON nodes(id) WHERE valid_to IS NULL;
+CREATE INDEX nodes_kind ON nodes(kind) WHERE valid_to IS NULL;
+
+CREATE TABLE vectors (
+  node_id TEXT PRIMARY KEY,
+  dim     INTEGER NOT NULL,
+  vec     BLOB NOT NULL
+);
+
+CREATE TABLE edges (
+  id          TEXT PRIMARY KEY,
+  src         TEXT NOT NULL,
+  dst         TEXT NOT NULL,
+  relation    TEXT NOT NULL,
+  weight      REAL NOT NULL CHECK (weight > 0 AND weight <= 1),
+  attrs       TEXT NOT NULL DEFAULT '{}',
+  valid_from  INTEGER NOT NULL,
+  valid_to    INTEGER
+);
+CREATE INDEX edges_src ON edges(src) WHERE valid_to IS NULL;
+CREATE INDEX edges_dst ON edges(dst) WHERE valid_to IS NULL;
+
+CREATE TABLE episodes (
+  id          TEXT PRIMARY KEY,
+  role        TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  task_id     TEXT,
+  occurred_at INTEGER NOT NULL,
+  mentions    TEXT NOT NULL DEFAULT '[]',
+  attrs       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX episodes_time ON episodes(occurred_at, id);
+CREATE INDEX episodes_task ON episodes(task_id, occurred_at);
+
+CREATE TABLE access_log (
+  seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id  TEXT NOT NULL,
+  at       INTEGER NOT NULL,
+  reason   TEXT NOT NULL,
+  task_id  TEXT
+);
+CREATE INDEX access_node ON access_log(node_id, seq);
+
+-- Full text, maintained by the application (delete + insert on update):
+CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 0');
+--   body = fold(label + " " + label + " " + text) of the current version (label counted twice)
+CREATE VIRTUAL TABLE episodes_fts USING fts5(id UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 0');
+--   body = fold(content)
+```
+
+## Behaviour notes
+
+| Operation | SQLite behaviour |
+|---|---|
+| `knn` | Brute force with numpy over a cached matrix of current vectors (rebuilt lazily after any vector write); scores are dot products of L2-normalised vectors; ties by id |
+| `text_search`, `episode_search` | FTS5 `MATCH` of the folded query tokens joined with `OR`, each token double-quoted; score = `-bm25(...)` (positive, higher is better); ties by id |
+| `update_node` | One transaction: close current row (`valid_to = now`), insert version+1 (`valid_from = now`), replace FTS row, replace vector if given |
+| `episodes(limit=n)` | The most recent `n`, returned in ascending time order |
+| Kinds | Stored as the `NodeKind` value string; returned as `NodeKind` |
