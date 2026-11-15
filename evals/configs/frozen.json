@@ -1,0 +1,16 @@
+{
+  "limbo_config": {"expand_decay": 0.1},
+  "frozen_at": "2026-11-15",
+  "selected_by": "max of sum(recall, full_support) at windows 4096 and 8192, summed over the three dev benchmarks (TaskWorld dev seeds 0-4, LongMemEval dev = first 20% of questions, LoCoMo dev = conversations 1-2), model2vec embedder",
+  "candidates": {
+    "default (LimboConfig())": {"taskworld": 3.515, "longmemeval": 2.162, "locomo": 2.717, "total": 8.394},
+    "expand_decay=0.1": {"taskworld": 3.693, "longmemeval": 2.248, "locomo": 2.889, "total": 8.830},
+    "hop_decay=0.8, expand_decay=0.25": {"taskworld": 3.747, "longmemeval": 2.172, "locomo": 2.824, "total": 8.743},
+    "use_expand=false": {"taskworld": 3.728, "longmemeval": 2.165, "locomo": 2.901, "total": 8.794}
+  },
+  "taskworld_only_candidates (recall@4096, full_support@4096)": {
+    "expand_decay=0.25": [0.903, 0.738], "hop_decay=0.8": [0.883, 0.755],
+    "expand_top=3, expand_decay=0.25": [0.910, 0.763], "min_score=0.1, expand_decay=0.25": [0.901, 0.740]
+  },
+  "note": "Test splits were never run before this file was written. Every limbo* condition loads this config; ablations change one switch on top of it."
+}

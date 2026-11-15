@@ -14,8 +14,10 @@ Ablations:
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import replace
+from pathlib import Path
 
 from archive.contracts import Embedder, LimboConfig, LongTermStore, Step, Task, TokenCounter
 from archive.limbo import Limbo
@@ -24,6 +26,15 @@ from evals.bench.world import BenchTask, World
 from evals.conditions import register
 from evals.conditions.base import LoadResult
 from evals.conditions.packing import pack
+
+FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
+
+
+def frozen_config() -> dict:
+    """The LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
+    if FROZEN_PATH.exists():
+        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8"))["limbo_config"])
+    return {}
 
 
 class LimboCondition:
@@ -38,7 +49,7 @@ class LimboCondition:
         self.name = name
         self.clear = clear
         self.refocus = refocus
-        self.config = LimboConfig(**config)
+        self.config = LimboConfig(**{**frozen_config(), **config})
 
     def setup(
         self, world: World, store: LongTermStore, embedder: Embedder, counter: TokenCounter
