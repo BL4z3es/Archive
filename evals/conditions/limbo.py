@@ -30,10 +30,10 @@ from evals.conditions.packing import pack
 FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
 
 
-def frozen_config() -> dict:
-    """The LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
+def frozen_config(key: str = "limbo_config") -> dict:
+    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
     if FROZEN_PATH.exists():
-        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8"))["limbo_config"])
+        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
     return {}
 
 
@@ -142,4 +142,4 @@ def _no_refocus(**kw):
 def _v2(**kw):
     """Post-hoc v2 (ADR-0011): v1 plus budget backfill. Designed after the v1
     test results at 32k+ windows; see docs/RESULTS.md section 6."""
-    return LimboCondition("limbo_v2", **{"backfill_k": 200, **kw})
+    return LimboCondition("limbo_v2", **{**frozen_config("limbo_v2_config"), **kw})
