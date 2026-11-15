@@ -85,3 +85,15 @@ Findings:
 - Token counts are estimated (3.5 characters per token), the same way for every condition.
 - One embedder. A stronger embedder would raise `vector_rag` and `hybrid_rrf` as well as Limbo.
 - LoCoMo license is UNVERIFIED (see `evals/data/SOURCES.md`).
+
+## 7. Reproduce every number
+
+```bash
+python3 -m venv env && env/bin/pip install -e ".[dev,embed]"
+env/bin/python scripts/fetch_public.py longmemeval locomo     # ~280 MB into evals/data/
+env/bin/python -m evals.run --suite longmemeval --split test --embedder model2vec --jobs 4
+env/bin/python -m evals.run --suite locomo --split test --embedder model2vec --jobs 4
+env/bin/python -m evals.run --suite test --embedder model2vec --jobs 4
+```
+
+Runtimes on a 4-core VM: LongMemEval test 4.7 min, LoCoMo test 4.2 min, TaskWorld test 17 min. Seeds, splits and the frozen config are fixed, so the same commit gives the same numbers (latency columns aside). The CSV next to each report holds every load row for re-analysis.
