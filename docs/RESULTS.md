@@ -6,7 +6,7 @@ Every number below is copied from a generated report in `evals/reports/` (R9). C
 
 | Regime | What the evidence supports |
 |---|---|
-| **Tight budget (4k to 8k window)** | Limbo puts more of the needed evidence in the context than every baseline on LoCoMo (4k: +0.039 recall over hybrid search, CI [+0.020, +0.060]; 8k: +0.032) and on LongMemEval at 8k (+0.042); at LongMemEval 4k the edge over hybrid search is not significant (+0.022 [-0.006, +0.048]). On our TaskWorld benchmark the margin is large (+0.09 to +0.30), but that benchmark is ours. |
+| **Tight budget (4k to 8k window)** | Limbo puts more of the needed evidence in the context than every baseline on LoCoMo (4k: +0.039 recall over hybrid search, CI [+0.020, +0.060]; 8k: +0.032) and on LongMemEval at 8k (+0.042); at LongMemEval 4k the edge over hybrid search is not significant (+0.022 [-0.006, +0.048]). On our TaskWorld benchmark the margin is large at 4k to 8k (+0.09 to +0.30 over each baseline; fresh unseen seeds confirm it), but that benchmark is ours. |
 | **Task switching** | Clearing Limbo on task change is the single largest effect: without it, LoCoMo recall at 4k falls from 0.609 to 0.115. |
 | **Large budget (32k+ window)** | v1 lost (-0.10 vs hybrid search on LongMemEval). The post-hoc v2 (ADR-0011) closes the gap to **parity**, not a win: against baselines allowed to fill their budget, v2 ties hybrid search (LongMemEval 32k: -0.005 [-0.020, +0.011]; LoCoMo 32k: +0.002 [-0.011, +0.015]; 128k: all strong methods about 1.000). |
 | **Not shown** | Answer accuracy with an LLM; behaviour with LLM-extracted graphs; anything beyond one embedder. |
@@ -58,7 +58,9 @@ At 4k Limbo is significantly better than `vector_rag` (+0.026 [+0.003, +0.048]),
 |---|---|---|---|---|
 | 4k | 0.918 [0.908, 0.928] | graph_bfs 0.823 [0.818, 0.828] | +0.094 [+0.087, +0.103] | +0.189 [+0.170, +0.210] |
 | 8k | 0.998 [0.996, 0.999] | graph_bfs 0.826 [0.821, 0.832] | +0.171 [+0.166, +0.176] | +0.403 [+0.393, +0.412] |
-| 32k | 1.000 [1.000, 1.000] | recency 0.894 / ppr 0.887 | +0.106 vs recency, +0.113 vs ppr | +0.311 vs recency |
+| 32k | 1.000 [1.000, 1.000] | recency 0.894 / ppr 0.887 (pool 200) | +0.106 vs recency, +0.113 vs ppr | +0.311 vs recency |
+
+At 32k+ these baselines are capped at 200 candidates; with the cap lifted (`2026-11-15-c08dba8-test-model2vec-uncapped.md`) ppr reaches 0.967 at 32k and 1.000 at 128k, graph_bfs 0.998 at 128k. The large-window TaskWorld gaps above are mostly the cap (section 6.3).
 
 ## 3. What each part of Limbo contributes (ablations, test)
 
@@ -125,6 +127,16 @@ On this clean split v2 costs a little at 8k and changes nothing elsewhere; both 
 | LoCoMo 128k | 0.850 | 1.000 | 0.865 | 1.000 | -0.000 |
 
 **A flaw in my own first comparison, corrected here:** the ranked baselines were capped at 200 candidates, so at 32k+ they could not fill their budget (LoCoMo 32k: 15.8k of about 20k tokens). Against that cap v2 looked better at large windows; with the cap lifted (`pool=5000`, reports `*-uncapped.md`) the advantage disappears. The default cap stays 200 for every other table; at 4k and 8k the cap is never reached, so those comparisons are unaffected.
+
+### 6.3 TaskWorld with uncapped baselines
+
+| Split, window | Limbo v2 | best uncapped baseline | Paired Δ recall |
+|---|---|---|---|
+| test seeds 100 to 109, 32k | 1.000 | ppr 0.967 [0.958, 0.975] | (system column: see report) |
+| fresh seeds 200 to 209, 32k | 1.000 | ppr 0.971 [0.963, 0.978] | +0.029 [+0.022, +0.037] |
+| fresh seeds 200 to 209, 128k | 1.000 | ppr 1.000 | +0.000 |
+
+Reports: `2026-11-15-c08dba8-test-model2vec-uncapped.md`, `2026-11-15-ddd3ed9-test-model2vec-fresh-uncapped.md`.
 
 ## 7. Reproduce every number
 

@@ -10,7 +10,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-104](T-104-taskworld-baselines-runner.md) | TaskWorld benchmark, baselines, metrics, runner, reports | worker -> manager (taken over: two worker sessions never produced work) | T-101 | done |
 | [T-105](T-105-public-benchmarks.md) | LongMemEval and LoCoMo adapters | worker -> manager (taken over: worker stalled 2.5 h without committing) | T-101 | done |
 | [T-106](T-106-facade-limbo-conditions.md) | Facade, Limbo eval conditions + ablations, demo, optional LLM client | manager | T-102, T-103, T-104 | done |
-| [T-107](T-107-results.md) | Tune on dev, run held-out test, results report | manager | T-105, T-106 | in_progress |
+| [T-107](T-107-results.md) | Tune on dev, run held-out test, results report | manager | T-105, T-106 | done |
 | [T-108](T-108-prior-art.md) | Prior-art note | manager | - | done |
 
 ## Approvals log
@@ -27,3 +27,6 @@ Single source of truth for task status. Only the manager edits this file. Status
 | Proposed by | Description | Decision |
 |---|---|---|
 | manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Needs an endpoint from Unal |
+| manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
+| manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
+| manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
