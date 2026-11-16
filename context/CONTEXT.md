@@ -1,93 +1,67 @@
-# CONTEXT: what Archive is
+# CONTEXT: what Archive is (research PoC phase, ADR-0010)
 
-## Where Archive sits in Axiom-AGI
+## Purpose
 
-Axiom-AGI is a persistent, always-on personal AGI: one brain per person, cloud-resident, reachable by voice, dashboard, and autonomous triggers. Its core is a non-blocking, model-agnostic **Reasoning Loop Orchestrator** that routes everything and never does long work itself.
+Archive is a proof-of-concept memory system for LLM agents, built for a research paper and a TÜBİTAK 2204-A project. It is **not** Axiom-AGI's production backbone in this phase.
 
-Archive implements the **Memory Architecture** of that system (Axiom-AGI context doc §4), plus the memory side of the **Context Re-hydration Layer** (§9), the storage of **Implicit Feedback Signals** (§12), and the **stamped copies** tenancy model (one private database per person).
+**The question it answers:** at a fixed context-window budget, does loading a task-scoped "Limbo" (preloaded from a long-term graph by embedding neighbourhood and graph relations, cleared on task change) put more of the needed knowledge in front of the model, with less stale material, than the usual alternatives (chat-history window, vector RAG, keyword/graph retrieval)?
+
+**The end goal:** benchmark scores that show the system is worth using, measured fairly and reproducibly.
+
+## The three tiers
 
 ```mermaid
 flowchart LR
-  subgraph Axiom-AGI repo
-    ORCH[Reasoning Loop Orchestrator]
-    ROUTER[Model Router]
-    SPAWN[Default Spawner / ad-hoc agents]
-    HARN[Harness boss layer]
-    TC[Tests & Confirmations]
-    NIGHT[Nightly Batch Review / Strategy Manager]
-    AUDIT[(Audit Log)]
+  subgraph CW["Model context window (size = ModelProfile.context_window)"]
+    STM["Short-term memory\ntask, plan, ordered steps,\nreasoning chain, notes"]
+    LIMBO["Limbo\nskills, terms, memories\nfor this task"]
   end
-  subgraph Archive repo
-    API[Archive API]
-    STM[Short-term: working sets + Recall]
-    LTM[Long-term: graph + vectors + episodes]
-    CP[Memory Commit Pipeline]
-    RH[Re-hydration packer]
-    SIG[Feedback signals]
-    CON[Nightly consolidation]
-    OUT[(Outbox)]
+  subgraph LTM["Long-term memory (SQLite)"]
+    G["Graph: nodes + word edges\n(one embedding per node)"]
+    EP["Episodes: every chat message"]
+    VER["Node versions"]
+    ACC["Access log: every read"]
   end
-  ORCH -- recall / working sets --> API
-  ROUTER -- rehydrate on handoff --> API
-  SPAWN -- verified outcomes --> API
-  HARN -- verified outcomes --> API
-  TC -- verified outcomes --> API
-  ORCH -- episodes, signals --> API
-  NIGHT -- trigger consolidate, read report --> API
-  API --> STM & CP & RH & SIG & CON
-  CP --> LTM
-  STM --> LTM
-  OUT -- events --> AUDIT
+  STM -- "task text, focused step" --> PRE["Preloader\nkNN seeds + spreading activation\n+ embedding expansion"]
+  G --> PRE
+  PRE -- "packed to budget" --> LIMBO
+  CW -. "ltm_search / ltm_node / ltm_history tools" .-> LTM
+  PRE -- "log PRELOAD" --> ACC
 ```
 
-## Consumers and what they need
+| Tier | Holds | Lifetime | In context window |
+|---|---|---|---|
+| STM | Current task: instruction, plan, ordered to-dos with status, focused step, reasoning chain, notes | One task | Always, in full |
+| Limbo | Long-term nodes (skills = how-to, concepts/terms, entities, facts, memories) relevant to the current task and focused step | Cleared on task change; repacked on focus change | Always, up to its budget |
+| LTM | Everything: graph, embeddings, chats, versions, access history | Forever | Only via tool calls |
 
-| Consumer | Calls | Needs |
-|---|---|---|
-| Orchestrator | `log_episode`, `recall`, working sets, `signal` | Fast recall (< 300 ms p95), never blocks |
-| Model Router | `rehydrate` | Deterministic, token-budgeted text/JSON pack, architecture-agnostic |
-| Ad-hoc agents, Harness boss, Tests & Confirmations | `commit` | Idempotent commit, returns what changed |
-| Nightly Batch Review / Strategy Manager | `consolidate`, report | One pass per night, stats + trends |
-| Dashboard (later) | read-only graph/memory views | Paginated, as-of queries |
-| User (via Authorization Gate) | `forget` | Hard delete with cascade, confirmed |
-| Team brains (future) | `export_subgraph` / `import_bundle` | Explicit bundle, no shared DB |
+### Lifecycle
+
+| Event | What happens |
+|---|---|
+| `start_task` (task change) | STM replaced; Limbo cleared; budget recomputed from the model window and STM size; Limbo preloaded; loaded nodes logged as read |
+| `focus(step)` | Limbo repacked with the focused step as a boosted query; pinned nodes kept; evictions reported |
+| STM grows (reasoning, notes) | Budget recomputed; Limbo repacked if it no longer fits |
+| Model calls `ltm_search` etc. | LTM searched (hybrid vector + text); results logged as read; model may `limbo_pin` a result |
+| Any message | Stored as an episode (never deleted) |
+
+### How the window size steers Limbo
+
+`archive/context/budget.py`: `limbo = window - output_reserve - system - tools - STM - dialogue_share x available`. A 4k model gets only the highest-scoring nodes; a 128k model gets a wide neighbourhood. The evals sweep window sizes to show how each method uses extra room.
 
 ## Scope
 
 ### In scope
-- Episode log: append-only raw evidence (messages, triggers, tool results).
-- Long-term memory: entities, bitemporal facts (knowledge graph), memories (episodic, semantic, procedural, summary) with vectors and full-text.
-- Memory Commit Pipeline: validate → scrub → extract → resolve → reconcile → write.
-- Recall: hybrid retrieval (vector + full-text + graph), fusion, ranking, as-of time travel.
-- Short-term memory: per-task working sets, token-budgeted, with Recall into them.
-- Re-hydration: build a ContextPack for a model handoff.
-- Feedback signals storage and nightly consolidation.
-- Tenancy: per-person database provisioning, migrations, routing.
-- Forget and subgraph export.
-- Outbox events for the audit log.
+- STM, Limbo (preloader, packer, refocus, pins), LTM (SQLite store, versions, access log, episodes), embedders, context assembly, LTM tools.
+- `MemorySystem` facade (`archive/core.py`) and a CLI demo.
+- Evals: TaskWorld (synthetic, controlled, bilingual TR/EN), LongMemEval and LoCoMo adapters (retrieval level), baselines, ablations, window sweep, bootstrap CIs, generated reports.
+- Optional: OpenAI-compatible LLM client for an end-to-end QA eval when an endpoint is configured.
 
-### Non-goals (do not build here)
-- The audit log itself, the orchestrator, the model router, the Harness, Prompt Forge, voice, dashboard rendering.
-- Deciding what to do with feedback (that is the Strategy Manager). Archive stores signals and reports trends.
-- Per-task evaluator-model scoring (explicitly rejected in Axiom-AGI §12).
-- Secrets vault. Archive refuses to store secrets; it does not manage them.
-- Authorization decisions. Archive trusts its caller (service token) and records provenance.
+### Non-goals in this phase
+- Multi-tenant hosting, HTTP service, deploy wiring, audit log, secret vault.
+- LLM-based graph extraction as a required step (graphs come from the benchmark or from explicit `remember`/`relate` calls; heuristic graph building for public chat benchmarks).
+- Writing the paper or the 2204-A report. Archive produces code, data and factual eval reports; the author writes the research text.
 
-## Design constraints inherited from Axiom-AGI
+## Prior art the work must position against
 
-| Constraint | Consequence in Archive |
-|---|---|
-| Model-agnostic reasoning | Own embedder; text is the source of truth; re-hydration is plain text/JSON |
-| No KV-cache transfer | ContextPack is a fresh prompt, rebuilt per handoff |
-| Orchestrator never blocks | Async commit/consolidation; latency budgets on read paths |
-| One persistent brain per person | No session concept; tasks are the unit of short-term context |
-| Stamped copies | Database per person on one server |
-| Implicit feedback, nightly batch | Signals logged for free; one consolidation pass per night |
-| Failure is possible | Only verified outcomes commit; everything superseded, nothing overwritten |
-| Multi-tenant from day one, survive redeploys | Stateless service; all state in Postgres; outbox for delivery |
-| Unal's infrastructure, no containers | Native Postgres clusters on the VPS, easy-deploy, Remote Manager, claude-tasks workers (ADR-0009) |
-| Encryption at rest for memory | Disk-level in M1, field-level decision in T-021 |
-
-## First real use
-
-The demo: Unal's own brain on throwaway accounts, full multitasking driven by triggers, memory judged in daily use. Archive's job for that demo: never forget a verified fact, never return a stale one as current, recall across parallel tasks without leaking one task's working context into another, and prove all of this with numbers from `evals/`, not vibes.
+`context/research/prior-art.md` (T-108). At minimum: MemGPT/Letta (tiered main/archival memory), Generative Agents (recency/importance/relevance retrieval), HippoRAG (knowledge graph + personalised PageRank), Zep/Graphiti (temporal knowledge graph), Mem0, A-MEM, ACT-R spreading activation, CoALA (taxonomy), LongMemEval and LoCoMo (benchmarks).

@@ -1,213 +1,138 @@
-# API (contract)
+# API (contract, research PoC phase)
 
-Two surfaces, one semantics. The **library** (`archive`) is the source of truth; the **HTTP service** (`archive.api`) is a thin mapping of it. T-002 encodes the models and protocols below in `archive/contracts.py` and `archive/errors.py`; after that, R1 applies.
+Library only (HTTP parked, ADR-0010). Types are in `archive/contracts.py`. Behaviour of Limbo is specified in `ARCHITECTURE.md` §2.
 
-## 1. Library
+## 1. Long-term store
+
+`LongTermStore` protocol in `contracts.py`; executable spec `tests/contract/test_ltm_contract.py`.
+
+| Class | Constructor |
+|---|---|
+| `archive.ltm.InMemoryLTM` | `InMemoryLTM(embedder_id: str, clock: Clock = utcnow)` |
+| `archive.ltm.sqlite_store.SQLiteLTM` | `SQLiteLTM(path: str \| os.PathLike, embedder_id: str, clock: Clock = utcnow)`; `":memory:"` allowed |
+
+## 2. Embedders
+
+| Name | Class | `embedder_id` |
+|---|---|---|
+| `hashing` | `archive.embed.HashingEmbedder(dim=256)` | `hashing@v1:256` |
+| `model2vec` | `archive.embed.model2vec.Model2VecEmbedder(model="minishlab/potion-multilingual-128M")` | `model2vec@<model>:<dim>` |
+
+`get_embedder(name, **kwargs)`. `embed(texts)` returns float32 `(n, dim)`, rows L2-normalised, `embed([])` returns shape `(0, dim)`.
+
+## 3. Short-term memory: `archive.stm.ShortTermMemory`
 
 ```python
-from archive import Archive
-
-archive = await Archive.connect(settings)          # control-db pool, router, embedder registry
-brain = await archive.for_person("person_123")     # TenantArchive; provisions on first use
+class ShortTermMemory:
+    def __init__(self, clock: Clock = utcnow) -> None
+    task: Task | None                        # property
+    steps: list[Step]                        # property, plan order, copies
+    reasoning: list[str]                     # property, copies
+    notes: list[str]                         # property, copies
+    def start(self, task: Task, steps: Sequence[Step] = ()) -> Task | None
+        # replace everything (steps, focus, reasoning, notes); set task.created_at if None;
+        # return the previous task. Duplicate step ids -> DuplicateId.
+    def add_step(self, text: str, refs: Sequence[str] = (), step_id: str | None = None,
+                 position: int | None = None) -> Step      # NoActiveTask if no task; id default "s<n>"
+    def set_status(self, step_id: str, status: StepStatus) -> Step          # NotFound
+    def move_step(self, step_id: str, position: int) -> None                # NotFound
+    def focus(self, step_id: str | None) -> Step | None
+        # set focus (None clears); a TODO step becomes DOING; NotFound
+    def focused(self) -> Step | None
+    def open_steps(self) -> list[Step]       # status != DONE, plan order
+    def add_reasoning(self, text: str) -> None
+    def add_note(self, text: str) -> None
+    def render(self, max_reasoning: int = 20) -> str   # deterministic, see below
+    def snapshot(self) -> dict               # JSON-serialisable
 ```
 
-### `TenantArchive`
+`render()` format (empty sections omitted, `NoActiveTask` if no task):
 
-| Method | Signature | Sync/async semantics |
-|---|---|---|
-| `log_episode` | `(EpisodeIn) -> EpisodeRef` | Immediate write |
-| `commit` | `(VerifiedOutcome) -> CommitAccepted` | Enqueues job; idempotent on `outcome_id` |
-| `commit_status` | `(job_id) -> CommitStatus` | Read |
-| `recall` | `(RecallQuery) -> RecallResult` | Immediate read; if `task_id` set, also adds to that working set |
-| `open_working_set` | `(WorkingSetOpen) -> WorkingSet` | Immediate |
-| `add_to_working_set` | `(task_id, WorkingSetAdd) -> WorkingSet` | Immediate, evicts to budget |
-| `get_working_set` | `(task_id) -> WorkingSet` | Read |
-| `close_working_set` | `(task_id) -> None` | Immediate |
-| `rehydrate` | `(RehydrateRequest) -> ContextPack` | Immediate read |
-| `signal` | `(FeedbackSignalIn) -> SignalRef` | Immediate write |
-| `consolidate` | `(ConsolidateRequest) -> JobRef` | Enqueues job |
-| `latest_consolidation` | `() -> ConsolidationReport \| None` | Read |
-| `forget` | `(ForgetRequest) -> JobRef` | Enqueues job; requires `confirmed=True` |
-| `entity` | `(name_or_id) -> EntityView \| None` | Read |
-| `neighbors` | `(entity_id, depth=1, as_of=None) -> GraphView` | Read |
-| `export_subgraph` | `(entity_ids, depth) -> GraphBundle` | Read (M2) |
+```
+Task: <title> (id=<task id>)
+Instruction: <instruction>
+Plan:
+  1. [done] <text> (id=s1)
+  2. [doing] <text> (id=s2) <- focus
+Reasoning (last 20 of 31):
+  - <text>
+Notes:
+  - <text>
+```
 
-### Models (pydantic v2; field names are the contract)
+## 4. Limbo: `archive.limbo.Limbo`
 
 ```python
-class EpisodeIn(BaseModel):
-    occurred_at: datetime
-    source: Literal["voice","dashboard","whatsapp","email","calendar","news","scheduler","agent","tool","user"]
-    actor: str                          # "user" | "axiom" | "agent:<id>" | "external:<name>"
-    content: str
-    task_id: str | None = None
-    metadata: dict[str, Any] = {}
-
-class Learning(BaseModel):
-    statement: str                      # natural language
-    kind: Literal["fact","procedure","preference","event"] = "fact"
-    subject: str | None = None          # entity name, if known
-    predicate: str | None = None
-    object: str | None = None           # entity name or literal
-    valid_from: datetime | None = None
-    confidence: float = 0.8
-
-class VerifiedOutcome(BaseModel):
-    outcome_id: str                     # idempotency key, unique per outcome
-    verified_by: Literal["tests_confirmations","adhoc_agent","harness_boss","user"]
-    task_id: str | None = None
-    agent_id: str | None = None
-    occurred_at: datetime
-    summary: str                        # what happened, becomes an episodic memory
-    learnings: list[Learning] = []      # if empty, Extractor derives them from summary + episodes
-    episode_ids: list[UUID] = []
-    importance_hint: float | None = None
-
-class CommitAccepted(BaseModel):
-    job_id: UUID
-    duplicate: bool                     # true if outcome_id was already committed
-
-class CommitResult(BaseModel):
-    outcome_id: str
-    created_memory_ids: list[UUID]
-    created_fact_ids: list[UUID]
-    superseded_fact_ids: list[UUID]
-    deduplicated: int
-    conflicts: list[UUID]               # conflict_group ids
-    redactions: int
-
-class CommitStatus(BaseModel):
-    job_id: UUID
-    status: Literal["queued","running","done","failed"]
-    result: CommitResult | None = None
-    error: str | None = None
-
-class RecallQuery(BaseModel):
-    text: str
-    k: int = 10
-    kinds: list[Literal["episodic","semantic","procedural","summary"]] | None = None
-    entities: list[str] = []            # names or ids to bias toward
-    as_of: datetime | None = None
-    token_budget: int | None = None
-    task_id: str | None = None          # if set, results are added to this working set
-    include_superseded: bool = False
-
-class RecalledMemory(BaseModel):
-    id: UUID
-    kind: str
-    text: str
-    score: float
-    valid_from: datetime
-    valid_to: datetime | None
-    entity_ids: list[UUID]
-    why: dict[str, float]               # per-retriever ranks + multipliers, for debugging/evals
-
-class RecallResult(BaseModel):
-    memories: list[RecalledMemory]
-    tokens: int
-    latency_ms: float
-
-class WorkingSetOpen(BaseModel):
-    task_id: str
-    goal: str = ""
-    token_budget: int = 4000
-    ttl_seconds: int = 86400
-    parent_task_id: str | None = None
-
-class WorkingSetAdd(BaseModel):
-    memory_id: UUID | None = None
-    inline_text: str | None = None      # exactly one of memory_id / inline_text
-    pinned: bool = False
-    score: float = 0.0
-
-class WorkingSet(BaseModel):
-    task_id: str
-    goal: str
-    state: dict[str, Any]
-    token_budget: int
-    tokens_used: int
-    items: list["WorkingSetItem"]
-
-class RehydrateRequest(BaseModel):
-    task_id: str
-    token_budget: int
-    format: Literal["text","json"] = "text"
-    recall_query: str | None = None     # defaults to the working set goal
-
-class ContextPack(BaseModel):
-    task_id: str
-    format: str
-    content: str                        # deterministic
-    sections: dict[str, int]            # section -> tokens
-    tokens: int
-    source_ids: list[UUID]
-
-class FeedbackSignalIn(BaseModel):
-    kind: Literal["correction","override","re_ask","ignored_scheduled_task","explicit_positive","explicit_negative"]
-    occurred_at: datetime
-    task_id: str | None = None
-    memory_ids: list[UUID] = []
-    payload: dict[str, Any] = {}
-
-class ForgetRequest(BaseModel):
-    memory_ids: list[UUID] = []
-    entity_ids: list[UUID] = []         # forgets the entity, its facts, and memories that only reference it
-    text_match: str | None = None
-    confirmed: bool                     # must be True; Authorization Gate confirmed with the user
+class Limbo:
+    def __init__(self, store: LongTermStore, embedder: Embedder,
+                 counter: TokenCounter = DEFAULT_COUNTER, config: LimboConfig = LimboConfig()) -> None
+    entries: tuple[LimboEntry, ...]          # property, render order
+    node_ids: tuple[str, ...]                # property
+    used_tokens: int                         # property
+    task_id: str | None                      # property
+    pinned: tuple[str, ...]                  # property
+    def clear(self) -> None
+    def preload(self, stm: ShortTermMemory, budget_tokens: int) -> PreloadReport
+    def refocus(self, stm: ShortTermMemory, budget_tokens: int) -> PreloadReport
+    def pin(self, node_id: str) -> PreloadReport    # repacks with the last stm and budget
+    def unpin(self, node_id: str) -> None
+    def candidates(self, stm: ShortTermMemory) -> list[LimboEntry]   # scored, unpacked, for evals/debug
+    def render(self) -> str
 ```
 
-### Protocols (pluggable)
+Embedder/store mismatch (`store.embedder_id != embedder.embedder_id`) raises `EmbedderMismatch` in `__init__`.
+
+## 5. Context: `archive.context`
 
 ```python
-class Embedder(Protocol):
-    embedder_id: str
-    dim: int
-    async def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
-    async def embed_query(self, text: str) -> list[float]: ...
+# budget.py (T-101)
+compute_budget(profile: ModelProfile, stm_tokens: int) -> ContextBudget
+profile_for_window(context_window: int) -> ModelProfile
+PROFILES: dict[str, ModelProfile]          # tiny-4k, small-8k, mid-32k, large-128k
 
-class Extractor(Protocol):
-    model_id: str
-    async def extract(self, summary: str, episodes: list[str], known_entities: list[str]) -> ExtractionResult: ...
+# render.py (T-101)
+render_node(node: Node, relations: Sequence[Relation] = ()) -> str
+node_relations(store, node_id, max_relations=4, prefer=()) -> list[Relation]
 
-class TokenCounter(Protocol):
-    def count(self, text: str) -> int: ...
+# assembler.py (T-103)
+STM_HEADER: str; LIMBO_HEADER: str; LIMBO_NOTE: str
+frame_tokens(stm_text: str, counter: TokenCounter) -> int     # stm_tokens for compute_budget
+assemble(stm_text: str, limbo_text: str, limbo_ids: Sequence[str],
+         budget: ContextBudget, counter: TokenCounter) -> ContextPack
 
-class EventSink(Protocol):              # outbox dispatcher target
-    async def deliver(self, events: list[OutboxEvent]) -> None: ...
+# tools.py (T-103)
+TOOL_SPECS: list[dict]                     # OpenAI function-calling format
+class LTMTools:
+    def __init__(self, store, embedder, counter=DEFAULT_COUNTER, limbo: Limbo | None = None,
+                 task_id: Callable[[], str | None] = lambda: None) -> None
+    specs: list[dict]                      # property; omits limbo_pin when limbo is None
+    def call(self, name: str, arguments: dict | str) -> str   # never raises on bad input
+    def search(self, query: str, k: int = 5, kinds: Sequence[NodeKind] | None = None) -> list[ScoredId]
 ```
 
-### Errors (`archive.errors`)
+## 6. Facade: `archive.core.MemorySystem` (T-106)
 
-| Exception | HTTP | When |
-|---|---|---|
-| `ArchiveError` | 500 | Base |
-| `TenantNotFound` | 404 | Person not provisioned and auto-provision disabled |
-| `TenantUnavailable` | 503 | Tenant status not `active` |
-| `ValidationFailed` | 422 | Contract violation |
-| `NotConfirmed` | 409 | `forget` without `confirmed=True` |
-| `WorkingSetNotFound` | 404 | Unknown/closed task |
-| `BudgetExceeded` | 413 | Pinned items alone exceed token budget |
-| `EmbedderMismatch` | 500 | Query/document vectors from different embedders |
-
-## 2. HTTP (`/v1`, JSON, loopback only `127.0.0.1:8795`, service-token auth via `Authorization: Bearer` on every route except `/v1/health`)
-
-| Method | Path | Body → Response |
-|---|---|---|
-| `GET` | `/v1/health` | → `{status, db, embedder_id, commit}`. **No auth** (easy-deploy and Remote Manager probe it on loopback); returns no memory content and no person ids |
-| `POST` | `/v1/persons/{pid}/episodes` | `EpisodeIn` → `201 EpisodeRef` |
-| `POST` | `/v1/persons/{pid}/outcomes` | `VerifiedOutcome` → `202 CommitAccepted` |
-| `GET` | `/v1/persons/{pid}/jobs/{job_id}` | → `CommitStatus` / job status |
-| `POST` | `/v1/persons/{pid}/recall` | `RecallQuery` → `RecallResult` |
-| `POST` | `/v1/persons/{pid}/working-sets` | `WorkingSetOpen` → `201 WorkingSet` |
-| `GET` | `/v1/persons/{pid}/working-sets/{task_id}` | → `WorkingSet` |
-| `POST` | `/v1/persons/{pid}/working-sets/{task_id}/items` | `WorkingSetAdd` → `WorkingSet` |
-| `DELETE` | `/v1/persons/{pid}/working-sets/{task_id}` | → `204` |
-| `POST` | `/v1/persons/{pid}/rehydrate` | `RehydrateRequest` → `ContextPack` |
-| `POST` | `/v1/persons/{pid}/signals` | `FeedbackSignalIn` → `201 SignalRef` |
-| `POST` | `/v1/persons/{pid}/consolidate` | `ConsolidateRequest` → `202 JobRef` |
-| `GET` | `/v1/persons/{pid}/consolidation/latest` | → `ConsolidationReport` |
-| `POST` | `/v1/persons/{pid}/forget` | `ForgetRequest` → `202 JobRef` |
-| `GET` | `/v1/persons/{pid}/entities/{name_or_id}` | → `EntityView` |
-| `GET` | `/v1/persons/{pid}/entities/{id}/neighbors?depth=&as_of=` | → `GraphView` |
-
-The service runs a worker loop for `jobs` in-process by default (`ARCHIVE_WORKERS=N`) and can run workers as a separate process (`python -m archive.worker`).
+```python
+class MemorySystem:
+    @classmethod
+    def open(cls, path: str | None = None, embedder: str | Embedder = "hashing",
+             profile: str | ModelProfile = "small-8k", *, limbo_config: LimboConfig = LimboConfig(),
+             counter: TokenCounter = DEFAULT_COUNTER, clock: Clock = utcnow,
+             archive_tasks: bool = True) -> "MemorySystem"     # path None -> InMemoryLTM
+    store; stm; limbo; tools; embedder; profile              # attributes
+    # long-term writes (embed automatically)
+    def remember(self, label, text="", kind=NodeKind.CONCEPT, *, node_id=None, lang="und", attrs=None) -> Node
+    def relate(self, src, relation, dst, weight=1.0, *, edge_id=None) -> Edge
+    def revise(self, node_id, *, label=None, text=None, attrs=None) -> Node
+    def log(self, role, content, *, mentions=(), task_id=<current>) -> Episode
+    # task lifecycle
+    def start_task(self, title, instruction="", *, steps=(), refs=(), task_id=None) -> PreloadReport
+    def add_step(self, text, *, refs=(), position=None) -> Step
+    def focus(self, step_id) -> PreloadReport
+    def complete(self, step_id) -> PreloadReport
+    def think(self, text) -> None            # reasoning chain
+    def note(self, text) -> None
+    def set_profile(self, profile) -> PreloadReport          # model switch: rebudget + repack
+    def context(self) -> ContextPack         # rebudgets; repacks Limbo if it no longer fits
+    def close(self) -> None
+```

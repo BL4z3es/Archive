@@ -1,110 +1,32 @@
-# BOARD
+# BOARD (research PoC phase, ADR-0010)
 
-Single source of truth for task status. Only the manager edits this file. Statuses: `todo`, `ready` (deps merged), `in_progress`, `review`, `changes_requested`, `done`, `taken_over`, `blocked`.
+Single source of truth for task status. Only the manager edits this file. Statuses: `todo`, `in_progress`, `review`, `changes_requested`, `done`, `taken_over`, `blocked`. The v1 production plan (T-000 to T-022) is parked in `tasks/_v1/`.
 
-Executor: `human` = Unal runs it (root on the VPS); `manager` = the manager does it itself; `worker` = Claude Tasks remote session (claude-tasks on the VPS); `local` = local sub-agent via the Agent tool.
-
-## Tasks
-
-| Wave | Task | Title | Milestone | Agent | Executor | Depends on | Status |
-|---|---|---|---|---|---|---|---|
-| 0 | [T-000](T-000-provision-postgres.md) | Provision native Postgres clusters on the VPS (Unal runs it) | M0 | unal | human | - | todo |
-| 0 | [T-001](T-001-bootstrap-tooling.md) | Bootstrap tooling: easy-deploy init, installer.py, requirements, pytest/ruff, CI without containers | M1 | manager | manager | T-000 | todo |
-| 0 | [T-002](T-002-contracts-module.md) | Encode contracts: contracts.py, errors.py, core.py facade | M1 | architect | manager | T-001 | todo |
-| 1 | [T-003](T-003-prior-art-research.md) | Research prior art in agent memory systems and benchmarks | M1 | researcher | local | - | todo |
-| 1 | [T-004](T-004-schema-migrations.md) | Schema, migration runner, job queue | M1 | db-engineer | worker | T-002 | todo |
-| 1 | [T-006](T-006-eval-harness.md) | Eval harness, seed dataset, report writer | M1 | eval-engineer | worker | T-002 | todo |
-| 1 | [T-010](T-010-extractor-adapter.md) | Extractor adapter (OpenAI-compatible) and FakeExtractor | M1 | pipeline-engineer | worker | T-002 | todo |
-| 2 | [T-005](T-005-tenancy-router.md) | TenantRouter, provisioning, per-tenant pools, Archive.for_person | M1 | db-engineer | worker | T-004 | todo |
-| 2 | [T-007](T-007-embedder-registry.md) | Embedder protocol impls, registry, FakeEmbedder, re-embed job | M1 | retrieval-engineer | worker | T-004 | todo |
-| 3 | [T-009](T-009-episode-log.md) | Append-only episode log | M1 | pipeline-engineer | worker | T-005 | todo |
-| 4 | [T-011](T-011-commit-pipeline.md) | Memory Commit Pipeline: resolve, reconcile, supersede, write | M1 | pipeline-engineer | worker | T-005, T-007, T-009, T-010 | todo |
-| 5 | [T-012](T-012-hybrid-recall.md) | Hybrid recall: vector + full-text + graph, RRF, ranking, as-of | M1 | retrieval-engineer | worker | T-011, T-006 | todo |
-| 6 | [T-008](T-008-embedder-selection.md) | Select the production embedding model with evals | M1 | eval-engineer | local | T-003, T-007, T-012 | todo |
-| 6 | [T-013](T-013-working-sets.md) | Short-term memory: working sets and Recall into them | M1 | retrieval-engineer | worker | T-012 | todo |
-| 6 | [T-015](T-015-feedback-signals.md) | Implicit feedback signal log | M2 | pipeline-engineer | worker | T-005 | todo |
-| 7 | [T-014](T-014-rehydrate-packer.md) | Re-hydration ContextPack builder | M2 | retrieval-engineer | worker | T-013 | todo |
-| 7 | [T-016](T-016-http-service.md) | HTTP service, worker loop, outbox dispatcher, auth | M1 | api-engineer | worker | T-011, T-012, T-013 | todo |
-| 8 | [T-017](T-017-client-sdk.md) | Python client SDK | M2 | api-engineer | worker | T-016 | todo |
-| 8 | [T-018](T-018-nightly-consolidation.md) | Nightly consolidation job and report | M2 | pipeline-engineer | worker | T-011, T-015 | todo |
-| 8 | [T-019](T-019-forget-export.md) | Forget (hard delete) and subgraph export | M2 | db-engineer | worker | T-011, T-016 | todo |
-| 8 | [T-020](T-020-e2e-demo-baseline.md) | End-to-end demo scenario and M1 baseline report | M1 | eval-engineer | worker | T-016, T-008 | todo |
-| 8 | [T-022](T-022-deploy-wiring.md) | Deploy wiring: easy-deploy config, systemd units, healthcheck, RM manifest, runbook | M1 | ops-engineer | worker | T-016 | todo |
-| 9 | [T-021](T-021-hardening-review.md) | Hardening review: security, performance, encryption-at-rest decision | M2 | reviewer | local | T-014, T-015, T-017, T-018, T-019, T-020, T-022 | todo |
-
-## Waves (a task may start when all its dependencies are `done`; wave 0 is the sequential chain T-000 (Unal) → T-001 → T-002 (manager))
-
-| Wave | Tasks |
-|---|---|
-| 0 | T-000, T-001, T-002 |
-| 1 | T-003, T-004, T-006, T-010 |
-| 2 | T-005, T-007 |
-| 3 | T-009 |
-| 4 | T-011 |
-| 5 | T-012 |
-| 6 | T-008, T-013, T-015 |
-| 7 | T-014, T-016 |
-| 8 | T-017, T-018, T-019, T-020, T-022 |
-| 9 | T-021 |
-
-## Dependency graph
-
-```mermaid
-flowchart LR
-  T000[T-000] --> T001[T-001]
-  T001[T-001] --> T002[T-002]
-  T002[T-002] --> T004[T-004]
-  T004[T-004] --> T005[T-005]
-  T002[T-002] --> T006[T-006]
-  T004[T-004] --> T007[T-007]
-  T003[T-003] --> T008[T-008]
-  T007[T-007] --> T008[T-008]
-  T012[T-012] --> T008[T-008]
-  T005[T-005] --> T009[T-009]
-  T002[T-002] --> T010[T-010]
-  T005[T-005] --> T011[T-011]
-  T007[T-007] --> T011[T-011]
-  T009[T-009] --> T011[T-011]
-  T010[T-010] --> T011[T-011]
-  T011[T-011] --> T012[T-012]
-  T006[T-006] --> T012[T-012]
-  T012[T-012] --> T013[T-013]
-  T013[T-013] --> T014[T-014]
-  T005[T-005] --> T015[T-015]
-  T011[T-011] --> T016[T-016]
-  T012[T-012] --> T016[T-016]
-  T013[T-013] --> T016[T-016]
-  T016[T-016] --> T017[T-017]
-  T011[T-011] --> T018[T-018]
-  T015[T-015] --> T018[T-018]
-  T011[T-011] --> T019[T-019]
-  T016[T-016] --> T019[T-019]
-  T016[T-016] --> T020[T-020]
-  T008[T-008] --> T020[T-020]
-  T014[T-014] --> T021[T-021]
-  T015[T-015] --> T021[T-021]
-  T017[T-017] --> T021[T-021]
-  T018[T-018] --> T021[T-021]
-  T019[T-019] --> T021[T-021]
-  T020[T-020] --> T021[T-021]
-  T022[T-022] --> T021[T-021]
-  T016[T-016] --> T022[T-022]
-```
-
-## Milestone cutline
-
-- **M0** ends when T-000 is `done` (Unal confirms the expected outputs).
-- **M1** ends when T-020 and T-022 are `done`, `docs/M1-REPORT.md` is merged, and Unal has run the RUNBOOK's first install. Nothing from M2 starts before M1 is done unless a wave has idle capacity and the task has no M1 dependency left.
-- **M2** ends when T-021 is `done`.
+| Task | Title | Executor | Depends on | Status |
+|---|---|---|---|---|
+| [T-101](T-101-foundation.md) | Foundation: contracts, reference store, budget, rendering, docs, tooling | manager | - | done |
+| [T-102](T-102-sqlite-ltm-model2vec.md) | SQLite long-term store and model2vec embedder | worker -> manager (taken over: worker session never started) | T-101 | done |
+| [T-103](T-103-stm-limbo-context.md) | STM, Limbo preloader, context assembler, LTM tools | worker -> manager (taken over: two worker infra failures) | T-101 | done |
+| [T-104](T-104-taskworld-baselines-runner.md) | TaskWorld benchmark, baselines, metrics, runner, reports | worker -> manager (taken over: two worker sessions never produced work) | T-101 | done |
+| [T-105](T-105-public-benchmarks.md) | LongMemEval and LoCoMo adapters | worker -> manager (taken over: worker stalled 2.5 h without committing) | T-101 | done |
+| [T-106](T-106-facade-limbo-conditions.md) | Facade, Limbo eval conditions + ablations, demo, optional LLM client | manager | T-102, T-103, T-104 | done |
+| [T-107](T-107-results.md) | Tune on dev, run held-out test, results report | manager | T-105, T-106 | done |
+| [T-108](T-108-prior-art.md) | Prior-art note | manager | - | done |
 
 ## Approvals log
-Contract changes, accepted ADRs, and accepted research recommendations are recorded here with date and task.
 
 | Date | Item | Decision | By |
 |---|---|---|---|
+| 2026-11-15 | ADR-0010: research PoC reframe, SQLite + numpy, model2vec, public-benchmark evidence | Accepted | manager, on Unal's instruction |
+| 2026-11-15 | Limbo budget derived from the model's context window (`archive/context/budget.py`) | Accepted | Unal |
+| 2026-11-15 | Frozen v1 config (`evals/configs/frozen.json`, `dc03913`) before any test run | Accepted | manager |
+| 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
 
 ## Proposed
-Work discovered during tasks. Not started until the manager promotes it to a numbered task.
 
 | Proposed by | Description | Decision |
 |---|---|---|
+| manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Needs an endpoint from Unal |
+| manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
+| manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
+| manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |

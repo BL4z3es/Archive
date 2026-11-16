@@ -1,0 +1,214 @@
+"""Eval runner (evals/README.md §4, §5).
+
+    python -m evals.run --suite smoke
+    python -m evals.run --suite test --embedder model2vec --jobs 4
+    python -m evals.run --suite longmemeval --split test --limit 100
+
+For each world: embed every node once; for each window and condition, build a
+fresh store holding the world, run `setup`, walk tasks then steps, compute the
+same budget for every condition from the window and the STM text, and score
+each load against gold. Only `oracle` ever sees gold (R8).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Iterable
+from dataclasses import replace
+from datetime import UTC, datetime
+from multiprocessing import get_context
+from pathlib import Path
+
+from archive.context.assembler import frame_tokens
+from archive.context.budget import compute_budget, profile_for_window
+from archive.embed import get_embedder
+from archive.ltm import InMemoryLTM
+from archive.tokens import DEFAULT_COUNTER
+from evals import report
+from evals.bench.stm_text import render_stm
+from evals.bench.world import BenchTask, World
+from evals.conditions import REGISTRY, make
+from evals.metrics import score_load
+from evals.suites import load_worlds
+
+DEFAULT_WINDOWS = (4096, 8192, 32768, 131072)
+_CLOCK_T = datetime(2026, 1, 1, tzinfo=UTC)
+_EMBEDDERS: dict[str, object] = {}
+
+
+def _embedder(name: str):
+    if name not in _EMBEDDERS:
+        _EMBEDDERS[name] = get_embedder(name)
+    return _EMBEDDERS[name]
+
+
+def blind(bt: BenchTask) -> BenchTask:
+    return replace(bt, gold=frozenset(), step_gold={}, gold_tags={})
+
+
+def build_store(world: World, embedder, vectors, kind: str = "memory"):
+    if kind == "sqlite":
+        from archive.ltm.sqlite_store import SQLiteLTM
+
+        store = SQLiteLTM(":memory:", embedder.embedder_id, clock=lambda: _CLOCK_T)
+    else:
+        store = InMemoryLTM(embedder.embedder_id, clock=lambda: _CLOCK_T)
+    for node, vec in zip(world.nodes, vectors, strict=True):
+        store.add_node(node, vec)
+    for edge in world.edges:
+        store.add_edge(edge)
+    for ep in world.episodes:
+        store.add_episode(ep)
+    return store
+
+
+def run_world(
+    world: World,
+    world_index: int,
+    conditions: list[str],
+    overrides: dict[str, dict],
+    windows: Iterable[int],
+    embedder_name: str,
+    store_kind: str = "memory",
+) -> list[dict]:
+    embedder = _embedder(embedder_name)
+    counter = DEFAULT_COUNTER
+    texts = [n.embed_text() for n in world.nodes]
+    vectors = embedder.embed(texts) if texts else []
+    world_id = f"{world.suite}:{world.seed}:{world_index}"
+    stm_texts = {
+        (bt.task.id, s.id if s else ""): render_stm(bt, s)
+        for bt in world.tasks
+        for s in (None, *bt.steps)
+    }
+    rows: list[dict] = []
+    for window in windows:
+        profile = profile_for_window(window)
+        for cname in conditions:
+            cond = make(cname, **overrides.get(cname, {}))
+            store = build_store(world, embedder, vectors, store_kind)
+            cond.setup(world, store, embedder, counter)
+            prev_gold = None
+            for bt in world.tasks:
+                given = bt if cname == "oracle" else blind(bt)
+                for step in (None, *bt.steps):
+                    stm_text = stm_texts[(bt.task.id, step.id if step else "")]
+                    budget = compute_budget(profile, frame_tokens(stm_text, counter)).limbo_tokens
+                    res = cond.load(given, step, stm_text, budget)
+                    if res.tokens > budget:
+                        raise AssertionError(f"{cname} used {res.tokens} > budget {budget}")
+                    gold = bt.gold if step is None else bt.step_gold.get(step.id, frozenset())
+                    m = score_load(res.node_ids, gold, bt.gold_tags,
+                                   prev_gold if step is None else None)  # fmt: skip
+                    rows.append({
+                        "suite": world.suite, "world": world_id, "seed": world.seed,
+                        "condition": cname, "window": window, "task": bt.task.id,
+                        "step": step.id if step else "", "budget": budget,
+                        "tokens": res.tokens, "ms": round(res.elapsed_ms, 3), **m,
+                    })  # fmt: skip
+                prev_gold = bt.gold
+            store.close()
+    return rows
+
+
+def _job(args):
+    return run_world(*args)
+
+
+def parse_sets(items: list[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for item in items:
+        key, _, raw = item.partition("=")
+        cond, _, param = key.partition(".")
+        if not cond or not param or not _:
+            raise SystemExit(f"--set expects cond.param=value, got {item!r}")
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            value = raw
+        out.setdefault(cond, {})[param] = value
+    return out
+
+
+def git_sha() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "nogit"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m evals.run")
+    p.add_argument("--suite", required=True)
+    p.add_argument("--split", default=None)
+    p.add_argument("--seeds", default=None, help="comma list, overrides the suite's seeds")
+    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--windows", default=",".join(map(str, DEFAULT_WINDOWS)))
+    p.add_argument("--embedder", default="hashing")
+    p.add_argument("--conditions", default=None, help="comma list; default: all registered")
+    p.add_argument("--set", dest="sets", action="append", default=[])
+    p.add_argument("--out-dir", default="evals/reports")
+    p.add_argument("--store", choices=["memory", "sqlite"], default="memory")
+    p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--tag", default="", help="suffix for the report file name")
+    p.add_argument("--system", default="limbo", help="condition the paired tables compare")
+    a = p.parse_args(argv)
+
+    conditions = a.conditions.split(",") if a.conditions else sorted(REGISTRY)
+    unknown = [c for c in conditions if c not in REGISTRY]
+    if unknown:
+        raise SystemExit(f"unknown conditions {unknown}; known: {sorted(REGISTRY)}")
+    windows = [int(w) for w in a.windows.split(",")]
+    seeds = [int(s) for s in a.seeds.split(",")] if a.seeds else None
+    overrides = parse_sets(a.sets)
+
+    t0 = time.perf_counter()
+    worlds = load_worlds(a.suite, a.split, a.limit, seeds)
+    jobs = ((w, i, conditions, overrides, windows, a.embedder, a.store)
+            for i, w in enumerate(worlds))  # fmt: skip
+    rows: list[dict] = []
+    if a.jobs > 1:
+        with get_context("spawn").Pool(a.jobs) as pool:
+            for r in pool.imap(_job, jobs):
+                rows.extend(r)
+    else:
+        for j in jobs:
+            rows.extend(_job(j))
+    elapsed = time.perf_counter() - t0
+
+    out = Path(a.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    sha = git_sha()
+    stem = f"{datetime.now(UTC):%Y-%m-%d}-{sha}-{a.suite}"
+    stem += f"-{a.split}" if a.split else ""
+    stem += f"-{a.embedder}" if a.embedder != "hashing" else ""
+    stem += f"-{a.tag}" if a.tag else ""
+    csv_path, md_path = out / f"{stem}.csv", out / f"{stem}.md"
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        if rows:
+            fields = list(dict.fromkeys(k for r in rows for k in r))
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerows(rows)
+    config = {
+        "suite": a.suite, "split": a.split, "seeds": seeds, "limit": a.limit,
+        "windows": windows, "embedder": a.embedder, "store": a.store,
+        "conditions": conditions, "set": overrides, "git": sha, "system": a.system,
+        "elapsed_s": round(elapsed, 1), "rows": len(rows), "python": sys.version.split()[0],
+        "cpu_count": os.cpu_count(),
+    }  # fmt: skip
+    md_path.write_text(report.render(rows, config), encoding="utf-8")
+    print(f"wrote {md_path} and {csv_path} ({len(rows)} rows, {elapsed:.1f} s)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

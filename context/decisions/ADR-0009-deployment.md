@@ -1,5 +1,5 @@
 # ADR-0009: Native Postgres, easy-deploy, Remote Manager, claude-tasks workers; no containers
-Status: Accepted
+Status: Parked by ADR-0010 (research PoC phase)
 Date: 2026-11-06
 
 ## Context

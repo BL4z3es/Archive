@@ -1,5 +1,5 @@
 # ADR-0006: Archive is not the audit log; transactional outbox
-Status: Accepted
+Status: Parked by ADR-0010 (research PoC phase)
 Date: 2026-11-06
 
 ## Context

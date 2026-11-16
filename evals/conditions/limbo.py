@@ -1,0 +1,145 @@
+"""Limbo as an eval condition, plus the paper's ablations (evals/README.md §2).
+
+`limbo` runs the real system: ShortTermMemory + Limbo.preload at task start
+(Limbo cleared), Limbo.refocus at each step. Every variant uses the budget the
+runner passes (R8), never one of its own.
+
+Ablations:
+  limbo_no_graph / no_expand / no_text  LimboConfig switches
+  limbo_no_clear     Limbo is never cleared: the new task's candidates compete
+                     with the previous load by score, then the union is packed
+  limbo_no_refocus   preload at task start only; steps reuse the task-level
+                     ranking (repacked only to fit the step's budget)
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from archive.contracts import Embedder, LimboConfig, LongTermStore, Step, Task, TokenCounter
+from archive.limbo import Limbo
+from archive.stm import ShortTermMemory
+from evals.bench.world import BenchTask, World
+from evals.conditions import register
+from evals.conditions.base import LoadResult
+from evals.conditions.packing import pack
+
+FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
+
+
+def frozen_config(key: str = "limbo_config") -> dict:
+    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
+    if FROZEN_PATH.exists():
+        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
+    return {}
+
+
+class LimboCondition:
+    def __init__(
+        self,
+        name: str = "limbo",
+        *,
+        clear: bool = True,
+        refocus: bool = True,
+        **config: object,
+    ) -> None:
+        self.name = name
+        self.clear = clear
+        self.refocus = refocus
+        self.config = LimboConfig(**{**frozen_config(), **config})
+
+    def setup(
+        self, world: World, store: LongTermStore, embedder: Embedder, counter: TokenCounter
+    ) -> None:
+        self.store = store
+        self.counter = counter
+        self.limbo = Limbo(store, embedder, counter, self.config)
+        self.stm = ShortTermMemory()
+        self.carry: dict[str, float] = {}  # no_clear: previous load, id -> score
+        self.task_rank: list[str] = []  # no_refocus: task-level ranking
+
+    # ranking helpers for the ablations that bypass Limbo's own packer
+    def _ranked(self, extra: dict[str, float] | None = None) -> list[str]:
+        scores = {
+            e.node_id: e.score
+            for e in self.limbo.candidates(self.stm)
+            if e.score >= self.config.min_score
+        }
+        for nid, s in (extra or {}).items():
+            scores[nid] = max(scores.get(nid, 0.0), s)
+        return sorted(scores, key=lambda i: (-scores[i], i))
+
+    def _packed(self, ranked: list[str], budget: int, t0: float) -> LoadResult:
+        ids, text = pack(self.store, ranked, budget, self.counter)
+        return LoadResult(tuple(ids), self.counter.count(text), _ms(t0), text)
+
+    def load(self, bt: BenchTask, step: Step | None, stm_text: str, budget: int) -> LoadResult:
+        t0 = time.perf_counter()
+        if step is None:
+            task = Task(bt.task.id, bt.task.title, bt.task.instruction, bt.task.refs)
+            self.stm.start(task, [replace(s) for s in bt.steps])
+            if not self.clear:
+                ranked = self._ranked(self.carry)
+                res = self._packed(ranked, budget, t0)
+                scores = {e.node_id: e.score for e in self.limbo.candidates(self.stm)}
+                old = self.carry
+                self.carry = {i: max(scores.get(i, 0.0), old.get(i, 0.0)) for i in res.node_ids}
+                return res
+            if not self.refocus:
+                self.task_rank = self._ranked()
+                return self._packed(self.task_rank, budget, t0)
+            self.limbo.preload(self.stm, budget)
+        else:
+            self.stm.focus(step.id)
+            if not self.clear:
+                ranked = self._ranked(self.carry)
+                return self._packed(ranked, budget, t0)
+            if not self.refocus:
+                return self._packed(self.task_rank, budget, t0)
+            self.limbo.refocus(self.stm, budget)
+        text = self.limbo.render()
+        return LoadResult(self.limbo.node_ids, self.counter.count(text), _ms(t0), text)
+
+
+def _ms(t0: float) -> float:
+    return (time.perf_counter() - t0) * 1000.0
+
+
+@register("limbo")
+def _limbo(**kw):
+    return LimboCondition("limbo", **kw)
+
+
+@register("limbo_no_graph")
+def _no_graph(**kw):
+    return LimboCondition("limbo_no_graph", use_graph=False, **kw)
+
+
+@register("limbo_no_expand")
+def _no_expand(**kw):
+    return LimboCondition("limbo_no_expand", use_expand=False, **kw)
+
+
+@register("limbo_no_text")
+def _no_text(**kw):
+    return LimboCondition("limbo_no_text", use_text=False, **kw)
+
+
+@register("limbo_no_clear")
+def _no_clear(**kw):
+    return LimboCondition("limbo_no_clear", clear=False, **kw)
+
+
+@register("limbo_no_refocus")
+def _no_refocus(**kw):
+    return LimboCondition("limbo_no_refocus", refocus=False, **kw)
+
+
+@register("limbo_v2")
+def _v2(**kw):
+    """Post-hoc v2 (ADR-0011): v1 plus budget backfill. Designed after the v1
+    test results at 32k+ windows; see docs/RESULTS.md section 6."""
+    return LimboCondition("limbo_v2", **{**frozen_config("limbo_v2_config"), **kw})

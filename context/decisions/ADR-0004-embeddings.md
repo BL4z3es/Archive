@@ -1,5 +1,5 @@
 # ADR-0004: Archive owns a versioned embedding model
-Status: Accepted (model choice pending T-008)
+Status: Accepted (PoC: hashing@v1 for tests, model2vec potion-multilingual-128M for runs, ADR-0010)
 Date: 2026-11-06
 
 ## Context

@@ -1,0 +1,153 @@
+# RESULTS (T-107)
+
+Every number below is copied from a generated report in `evals/reports/` (R9). Cells are mean [95% bootstrap CI over tasks/questions]. "Paired Δ" is Limbo minus the baseline, with a paired bootstrap over the same tasks; a claim of "better" is made only where the CI excludes 0.
+
+## 0. Bottom line
+
+| Regime | What the evidence supports |
+|---|---|
+| **Tight budget (4k to 8k window)** | Limbo puts more of the needed evidence in the context than every baseline on LoCoMo (4k: +0.039 recall over hybrid search, CI [+0.020, +0.060]; 8k: +0.032) and on LongMemEval at 8k (+0.042); at LongMemEval 4k the edge over hybrid search is not significant (+0.022 [-0.006, +0.048]). On our TaskWorld benchmark the margin is large at 4k to 8k (+0.09 to +0.30 over each baseline; fresh unseen seeds confirm it), but that benchmark is ours. |
+| **Task switching** | Clearing Limbo on task change is the single largest effect: without it, LoCoMo recall at 4k falls from 0.609 to 0.115. |
+| **Large budget (32k+ window)** | v1 lost (-0.10 vs hybrid search on LongMemEval). The post-hoc v2 (ADR-0011) closes the gap to **parity**, not a win: against baselines allowed to fill their budget, v2 ties hybrid search (LongMemEval 32k: -0.005 [-0.020, +0.011]; LoCoMo 32k: +0.002 [-0.011, +0.015]; 128k: all strong methods about 1.000). |
+| **Not shown** | Answer accuracy with an LLM; behaviour with LLM-extracted graphs; anything beyond one embedder. |
+
+So the defensible claim is narrow and real: **when the context window is small relative to what the agent has stored, task-scoped preloading with graph activation and clearing retrieves more of what the task needs than standard retrieval.** It is not a general-purpose retrieval improvement at large windows.
+
+## 1. What was run
+
+| Item | Value |
+|---|---|
+| System | Limbo v1 with the config frozen after dev tuning (`evals/configs/frozen.json`, `expand_decay=0.1`, committed `dc03913` before any test run) |
+| Embedder | model2vec `minishlab/potion-multilingual-128M` (256-dim, static, CPU) |
+| Token budget | `compute_budget(profile_for_window(W), STM tokens).limbo_tokens`, identical for every condition |
+| Windows W | 4,096 / 8,192 / 32,768 / 131,072 |
+| Metric | Evidence recall: share of gold nodes/turns that land in the memory slot; full support: all gold present |
+| Baselines | `recency` (chat-history window), `bm25`, `vector_rag`, `hybrid_rrf`, `graph_bfs`, `ppr` (HippoRAG-style), plus `no_memory` floor and `oracle` ceiling |
+
+| Benchmark | Split | Size | Report |
+|---|---|---|---|
+| LongMemEval-S (public) | test (questions 95 to 470 after excluding 30 abstention questions) | 376 questions | `2026-11-15-ce72ed1-longmemeval-test-model2vec.md` |
+| LoCoMo (public) | test (conversations 3 to 10) | 8 conversations, 1,301 scored questions | `2026-11-15-b8bfa25-locomo-test-model2vec.md` |
+| TaskWorld (ours, synthetic) | test seeds 100 to 109 | 10 worlds, 300 tasks | `2026-11-15-3d2e19d-test-model2vec.md` |
+
+## 2. Headline: recall at a fixed budget (Limbo v1 vs the best baseline)
+
+### LongMemEval-S, test
+
+| Window | Limbo | Best baseline | Paired Δ recall vs hybrid_rrf | Verdict |
+|---|---|---|---|---|
+| 4k | 0.619 [0.574, 0.660] | hybrid_rrf 0.597 [0.552, 0.641] | +0.022 [-0.006, +0.048] | no significant difference |
+| 8k | 0.804 [0.767, 0.839] | hybrid_rrf 0.762 [0.724, 0.796] | +0.042 [+0.011, +0.075] | **Limbo better** |
+| 32k | 0.867 [0.835, 0.897] | hybrid_rrf 0.968 [0.951, 0.982] | -0.100 [-0.131, -0.071] | **Limbo worse** |
+| 128k | 0.867 [0.835, 0.897] | hybrid_rrf 0.968 [0.952, 0.982] | -0.101 [-0.132, -0.072] | **Limbo worse** |
+
+At 4k Limbo is significantly better than `vector_rag` (+0.026 [+0.003, +0.048]), `ppr`, `bm25`, `graph_bfs` and `recency`, but not than `hybrid_rrf`.
+
+### LoCoMo, test
+
+| Window | Limbo | Best baseline | Paired Δ recall vs hybrid_rrf | Verdict |
+|---|---|---|---|---|
+| 4k | 0.609 [0.583, 0.635] | hybrid_rrf 0.570 [0.542, 0.596] | +0.039 [+0.020, +0.060] | **Limbo better** (and better than every baseline) |
+| 8k | 0.748 [0.726, 0.770] | hybrid_rrf 0.716 [0.694, 0.740] | +0.032 [+0.013, +0.051] | **Limbo better** |
+| 32k | 0.850 [0.832, 0.866] | hybrid_rrf 0.865 [0.849, 0.882] | -0.015 [-0.035, +0.005] | no significant difference |
+| 128k | 0.850 [0.832, 0.866] | recency 1.000 [1.000, 1.000] | - | **Limbo worse**: the whole conversation fits, so keeping all history wins |
+
+### TaskWorld, test (designed by us: a mechanism probe, not the headline)
+
+| Window | Limbo | Best baseline | Paired Δ recall vs graph_bfs | Δ full support vs graph_bfs |
+|---|---|---|---|---|
+| 4k | 0.918 [0.908, 0.928] | graph_bfs 0.823 [0.818, 0.828] | +0.094 [+0.087, +0.103] | +0.189 [+0.170, +0.210] |
+| 8k | 0.998 [0.996, 0.999] | graph_bfs 0.826 [0.821, 0.832] | +0.171 [+0.166, +0.176] | +0.403 [+0.393, +0.412] |
+| 32k | 1.000 [1.000, 1.000] | recency 0.894 / ppr 0.887 (pool 200) | +0.106 vs recency, +0.113 vs ppr | +0.311 vs recency |
+
+At 32k+ these baselines are capped at 200 candidates; with the cap lifted (`2026-11-15-c08dba8-test-model2vec-uncapped.md`) ppr reaches 0.967 at 32k and 1.000 at 128k, graph_bfs 0.998 at 128k. The large-window TaskWorld gaps above are mostly the cap (section 6.3).
+
+## 3. What each part of Limbo contributes (ablations, test)
+
+Recall at 4k / 8k; each ablation switches off one component on top of the frozen config.
+
+| Condition | LongMemEval | LoCoMo | TaskWorld |
+|---|---|---|---|
+| limbo (full) | 0.619 / 0.804 | 0.609 / 0.748 | 0.918 / 0.998 |
+| no graph (spreading activation off) | 0.588 / 0.615 | 0.518 / 0.524 | 0.851 / 0.868 |
+| no clear (Limbo kept across tasks) | n/a (1 task per world) | **0.115 / 0.249** | 0.622 / 0.780 |
+| no refocus (steps do not repack) | n/a (no steps) | n/a (no steps) | 0.870 / 0.970 |
+| no text seeds | 0.612 / 0.759 | 0.560 / 0.708 | 0.897 / 0.977 |
+| no embedding expansion | 0.623 / 0.806 | 0.625 / 0.753 | 0.925 / 0.998 |
+
+Findings:
+
+1. **Clearing on task change is the largest effect.** Without it, recall on LoCoMo falls from 0.609 to 0.115 at 4k: stale material from earlier questions crowds out the current one.
+2. **The graph matters most at 8k.** Without spreading activation Limbo stops filling its budget (it uses about 2,200 of 4,700 tokens on LoCoMo at 8k) and recall falls by 0.19 to 0.22.
+3. **Embedding expansion adds nothing measurable.** With the frozen `expand_decay=0.1` the no-expansion ablation is equal or slightly higher everywhere. It should be removed or redesigned, not claimed.
+4. **Refocus helps on step-structured tasks** (TaskWorld 4k full support 0.777 vs 0.644 without it).
+
+## 4. Where Limbo v1 fails, and why (v2 in section 6 addresses the first two)
+
+| Failure | Evidence | Cause |
+|---|---|---|
+| Large windows (32k+) on LongMemEval: -0.10 recall vs hybrid search | Section 2; at 128k Limbo uses only 26k of its budget | The candidate pool is fixed: 8 kNN seeds per query plus their 2-hop graph neighbourhood. Moderately similar evidence that is neither a top seed nor near one never becomes a candidate. The budget grows with the window; the pool does not. |
+| Whole history fits (LoCoMo 128k) | recency 1.000 vs Limbo 0.850 | Same cause; and when everything fits, selection has nothing to add. |
+| Tight budget, TaskWorld semantic skills | `semantic` recall 0.558 at 4k vs graph_bfs 1.000 | The skill sits one hop from the project; under a tight budget higher-scoring neighbours win the space. |
+
+## 5. Threats to validity
+
+- TaskWorld is ours. Its structure (facts two edges away, skills shared across projects) is the kind Limbo was built for.
+- Scores are retrieval-level. A gold turn in context is necessary, not sufficient, for a correct answer; no LLM answer accuracy was measured.
+- Public graphs are heuristic (turn adjacency, session membership, capitalised-token co-mention). An LLM-extracted graph could change the ranking of graph methods.
+- Token counts are estimated (3.5 characters per token), the same way for every condition.
+- One embedder. A stronger embedder would raise `vector_rag` and `hybrid_rrf` as well as Limbo.
+- LoCoMo license is UNVERIFIED (see `evals/data/SOURCES.md`).
+
+## 6. v2 (post-hoc, ADR-0011)
+
+v2 adds budget-scaled seeding (`seed_tokens=250`) and budget backfill (`backfill_k=200`) on top of the frozen v1 config. It was designed **after** the v1 test results above and tuned on dev only (`evals/configs/frozen.json`, `limbo_v2_selection`, committed `b4d60a9` before any v2 test run).
+
+### 6.1 Clean test: fresh TaskWorld seeds 200 to 209 (never generated before v2 was frozen)
+
+| Window | v1 | v2 | best baseline | Paired Δ v2 vs v1 |
+|---|---|---|---|---|
+| 4k | 0.927 [0.917, 0.937] | 0.927 [0.917, 0.937] | graph_bfs 0.822 | +0.000 |
+| 8k | 0.998 [0.996, 1.000] | 0.990 [0.987, 0.994] | graph_bfs 0.825 | -0.008 [-0.011, -0.005] |
+| 32k | 1.000 | 1.000 | recency 0.897 / ppr 0.896 | +0.000 |
+
+On this clean split v2 costs a little at 8k and changes nothing elsewhere; both versions beat every baseline (v2 vs graph_bfs at 4k: +0.105 [+0.097, +0.114] recall, +0.214 [+0.193, +0.236] full support). Report: `2026-11-15-1fd8fd1-test-model2vec-fresh-v2.md` (the sha in a report name is the commit at the end of the run; the code is that of `b4d60a9`).
+
+### 6.2 Public test splits (post-hoc: these splits motivated v2)
+
+| Benchmark, window | v1 | v2 | hybrid_rrf (pool 200) | hybrid_rrf (uncapped) | v2 vs uncapped hybrid |
+|---|---|---|---|---|---|
+| LongMemEval 4k | 0.619 | 0.619 | 0.597 | (same ranking prefix) | +0.022 [-0.006, +0.048] |
+| LongMemEval 8k | 0.804 | 0.792 | 0.762 | (same ranking prefix) | +0.030 [+0.006, +0.054] |
+| LongMemEval 32k | 0.867 | 0.968 | 0.968 | 0.972 | -0.005 [-0.020, +0.011] |
+| LongMemEval 128k | 0.867 | 1.000 | 0.968 | 1.000 | +0.000 |
+| LoCoMo 4k | 0.609 | 0.609 | 0.570 | (same ranking prefix) | +0.039 [+0.020, +0.060] |
+| LoCoMo 8k | 0.748 | 0.737 | 0.716 | (same ranking prefix) | +0.021 [+0.002, +0.039] |
+| LoCoMo 32k | 0.850 | 0.909 | 0.865 | 0.907 | +0.002 [-0.011, +0.015] |
+| LoCoMo 128k | 0.850 | 1.000 | 0.865 | 1.000 | -0.000 |
+
+**A flaw in my own first comparison, corrected here:** the ranked baselines were capped at 200 candidates, so at 32k+ they could not fill their budget (LoCoMo 32k: 15.8k of about 20k tokens). Against that cap v2 looked better at large windows; with the cap lifted (`pool=5000`, reports `*-uncapped.md`) the advantage disappears. The default cap stays 200 for every other table; at 4k and 8k the cap is never reached, so those comparisons are unaffected.
+
+### 6.3 TaskWorld with uncapped baselines
+
+| Split, window | Limbo v2 | best uncapped baseline | Paired Δ recall |
+|---|---|---|---|
+| test seeds 100 to 109, 32k | 1.000 | ppr 0.967 [0.958, 0.975] | (system column: see report) |
+| fresh seeds 200 to 209, 32k | 1.000 | ppr 0.971 [0.963, 0.978] | +0.029 [+0.022, +0.037] |
+| fresh seeds 200 to 209, 128k | 1.000 | ppr 1.000 | +0.000 |
+
+Reports: `2026-11-15-c08dba8-test-model2vec-uncapped.md`, `2026-11-15-ddd3ed9-test-model2vec-fresh-uncapped.md`.
+
+## 7. Reproduce every number
+
+```bash
+python3 -m venv env && env/bin/pip install -e ".[dev,embed]"
+env/bin/python scripts/fetch_public.py longmemeval locomo     # ~280 MB into evals/data/
+env/bin/python -c "from archive.embed import get_embedder; get_embedder('model2vec')"  # cache the model once
+export HF_HUB_OFFLINE=1   # then load it from the cache: every --jobs worker loads it, and the Hub throttles anonymous clients
+env/bin/python -m evals.run --suite longmemeval --split test --embedder model2vec --jobs 4
+env/bin/python -m evals.run --suite locomo --split test --embedder model2vec --jobs 4
+env/bin/python -m evals.run --suite test --embedder model2vec --jobs 4
+```
+
+Runtimes on a 4-core VM: LongMemEval test 4.7 min, LoCoMo test 4.2 min, TaskWorld test 17 min. Seeds, splits and the frozen config are fixed, so the same commit gives the same numbers (latency columns aside). The CSV next to each report holds every load row for re-analysis.
