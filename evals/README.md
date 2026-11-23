@@ -108,7 +108,7 @@ python -m evals.run --suite locomo --split test --embedder model2vec --jobs 4
 
 `evals/run.py` writes `evals/reports/<YYYY-MM-DD>-<shortsha>-<suite>.md` (tables, config, threats to validity) and a `.csv` of every load row. Reports are generated, never edited by hand (R9).
 
-`python -m evals.latency --before <csv>... --after <csv>... --out <md>` gates a speed-only change (T-110): it fails unless every column except `ms` is identical row by row, then reports load latency before and after.
+`python -m evals.latency --before <csv>... --after <csv>... --out <md>` gates a speed change (T-110): it compares every column except `ms` row by row, fails if more than `--max-diff-rows` rows differ (default 0), lists each differing row with its recall and full support, then reports load latency before and after.
 
 ## 6. End-to-end: AMB (Agent Memory Benchmark), T-109
 

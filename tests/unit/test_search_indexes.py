@@ -186,3 +186,15 @@ def test_sqlite_node_cache_follows_updates(tmp_path, clock):
     reopened = SQLiteLTM(tmp_path / "s.sqlite3", "e", clock=clock)
     assert reopened.get_node("a").label == "new"
     reopened.close()
+
+
+def test_knn_score_does_not_depend_on_filters(store):
+    """Every node is scored against the same cached matrix, so its score is a
+    function of node and query only, bit for bit. (Before T-110 the filtered rows
+    were re-stacked per call and float32 BLAS rounding moved with the row set.)"""
+    _fill(store, 300, seed=3)
+    q = np.random.default_rng(4).normal(size=8).astype(np.float32)
+    full = {h.id: h.score for h in store.knn(q, 300)}
+    for kinds in ([NodeKind.MEMORY], [NodeKind.SKILL, NodeKind.CONCEPT]):
+        for h in store.knn(q, 300, kinds=kinds, exclude={"n001", "n150"}):
+            assert h.score == full[h.id]
