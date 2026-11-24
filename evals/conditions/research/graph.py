@@ -68,9 +68,7 @@ class GraphCondition(LimboCondition):
         self.ids = store.node_ids(kinds=LOADABLE)
         self.nodes = {n.id: n for n in store.get_nodes(self.ids)}
         self.public = any("in session" in e.id for nid in self.ids for e in store.edges_of(nid))
-        self.evidence = [
-            i for i in self.ids if not self.public or self.nodes[i].kind in EVIDENCE
-        ]
+        self.evidence = [i for i in self.ids if not self.public or self.nodes[i].kind in EVIDENCE]
         self.index = {nid: i for i, nid in enumerate(self.evidence)}
         vectors = [store.get_vector(i) for i in self.evidence]
         self.vectors = (
@@ -141,7 +139,7 @@ class GraphCondition(LimboCondition):
         entries = self.limbo.candidates(self.stm, budget)
         kept = [e for e in entries if e.score >= self.config.min_score]
         native = [e.node_id for e in kept]
-        scores = {e.node_id: max(0.0, e.score) for e in native}
+        scores = {e.node_id: max(0.0, e.score) for e in kept}
         method = self.structural(native, scores)
         order = fuse(native, method)
         order += [i for i in self.query_ranking() if i not in set(order)]
@@ -366,9 +364,7 @@ class Activation(GraphCondition):
                     "sqrt": 1 / math.sqrt(degree),
                     "degree": 1 / degree,
                     "idf": 0.5
-                    + 0.5
-                    * math.log1p(len(self.ids) / degree)
-                    / math.log1p(len(self.ids)),
+                    + 0.5 * math.log1p(len(self.ids) / degree) / math.log1p(len(self.ids)),
                 }[damping]
                 for v, weight, _ in self.adj.get(u, ()):
                     value = act[u] * weight * decay * factor
@@ -399,9 +395,7 @@ class EntityScope(GraphCondition):
     def structural(self, native, scores):
         names = {m.group(1).casefold() for m in _NAME.finditer(self.query())}
         selected = (
-            set().union(*(self.entity_map.get(n, set()) for n in sorted(names)))
-            if names
-            else set()
+            set().union(*(self.entity_map.get(n, set()) for n in sorted(names))) if names else set()
         )
         if not selected:
             return self.query_ranking()

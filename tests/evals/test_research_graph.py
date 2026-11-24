@@ -13,12 +13,13 @@ def _strip(rows):
     return [{k: v for k, v in r.items() if k != "ms"} for r in rows]
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_within_budget_and_deterministic(name):
+@pytest.mark.parametrize("names", [NAMES])
+def test_within_budget_and_deterministic(names):
     world = generate(0, "smoke")
-    a = run_world(world, 0, [name], {}, [4096], "hashing")  # runner asserts the budget
-    b = run_world(world, 0, [name], {}, [4096], "hashing")
-    assert a and _strip(a) == _strip(b)
+    a = run_world(world, 0, names, {}, [4096], "hashing")  # runner asserts the budget
+    b = run_world(world, 0, names, {}, [4096], "hashing")
+    assert {r["condition"] for r in a} == set(names)
+    assert _strip(a) == _strip(b)
     assert all(r["tokens"] <= r["budget"] for r in a)
 
 
