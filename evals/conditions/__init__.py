@@ -31,3 +31,6 @@ from evals.conditions import baselines  # noqa: E402, F401
 
 with contextlib.suppress(ImportError):  # Limbo and its ablations (T-106)
     from evals.conditions import limbo  # noqa: F401
+
+with contextlib.suppress(ImportError):  # T-111 research conditions (dev only, r_* names)
+    from evals.conditions import research  # noqa: F401

@@ -14,6 +14,10 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-108](T-108-prior-art.md) | Prior-art note | manager | - | done |
 | [T-109](T-109-amb-adapter.md) | AMB (Agent Memory Benchmark) adapter and test run | manager | T-106, T-107 | done |
 | [T-110](T-110-recall-latency.md) | Faster recall: indexes and read caches on the preload hot path | manager | T-107 | done |
+| [T-111](T-111-multi-evidence-research.md) | Multi-evidence recall without extra models: foundation, synthesis, combination | manager | T-109, T-110 | in_progress |
+| [T-112](T-112-research-query.md) | Research: query side (expansion, feedback, decomposition, fusion) | worker | T-111 | in_progress |
+| [T-113](T-113-research-graph.md) | Research: graph and structure (PPR, hubs, sessions, windows) | worker | T-111 | in_progress |
+| [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
 
 ## Approvals log
 

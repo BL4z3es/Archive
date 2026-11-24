@@ -29,6 +29,7 @@ def score_load(
         "full_support": None if not gold else float(gold <= got),
         "leak": None,
         "n_loaded": float(len(got)),
+        "n_gold": float(len(gold)),  # T-111: multi-evidence = n_gold >= 2
     }
     if prev_gold is not None:
         stale = prev_gold - gold
