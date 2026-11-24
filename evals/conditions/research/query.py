@@ -356,6 +356,52 @@ class TwoRound(QueryCondition):
         return rrf([r1, self.knn_ids(self.qvec(q2)), self.text_ids(q2)])
 
 
+def vocab_terms(corpus: _Corpus, embedder, q: str, n_terms: int, floor: float = 0.0) -> list[str]:
+    """`n_terms` nearest store words per content query word (same rule as VocabExpansion)."""
+    words = corpus.content(q)
+    wv = corpus.word_vectors()
+    extra: list[str] = []
+    if not words or not len(wv):
+        return extra
+    sims = embedder.embed(words) @ wv.T
+    for i, w in enumerate(words):
+        got = 0
+        for j in np.argsort(-sims[i], kind="stable"):
+            if got >= n_terms or sims[i, j] < floor:
+                break
+            cand = corpus.vocab[j]
+            if cand in words or cand in extra or cand[:4] == w[:4]:
+                continue
+            extra.append(cand)
+            got += 1
+    return extra
+
+
+class VocabNative(LimboCondition):
+    """Post-hoc variant (designed after the RRF results, dev only): the vocabulary
+    expansion terms are appended to the task instruction before Limbo runs, so they
+    enter Limbo's own kNN and full-text seeds, its graph stage and its packer; no
+    rank fusion. Step loads keep the expanded task. Params: terms (1)."""
+
+    def __init__(self, name: str, *, terms: int = 1, **config: object) -> None:
+        super().__init__(name, **config)
+        self.terms = int(terms)
+
+    def setup(self, world, store, embedder, counter) -> None:
+        super().setup(world, store, embedder, counter)
+        self.embedder = embedder
+        self.corpus = _Corpus(store, embedder)
+
+    def load(self, bt: BenchTask, step: Step | None, stm_text: str, budget: int) -> LoadResult:
+        if step is None:
+            q = f"{bt.task.title}\n{bt.task.instruction}".strip()
+            extra = vocab_terms(self.corpus, self.embedder, q, self.terms)
+            if extra:
+                task = replace(bt.task, instruction=f"{bt.task.instruction} {' '.join(extra)}")
+                bt = replace(bt, task=task)
+        return super().load(bt, step, stm_text, budget)
+
+
 METHODS = {
     "control": (QueryCondition, {}),
     "vec_prf": (VectorPRF, {}),
@@ -370,6 +416,8 @@ METHODS = {
     "decompose": (Decompose, {}),
     "bm25": (BM25, {}),
     "two_round": (TwoRound, {}),
+    "vocab_native": (VocabNative, {}),
+    "vocab_native_t3": (VocabNative, {"terms": 3}),
 }
 
 
