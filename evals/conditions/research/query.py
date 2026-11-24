@@ -392,14 +392,37 @@ class VocabNative(LimboCondition):
         self.embedder = embedder
         self.corpus = _Corpus(store, embedder)
 
+    def extra_terms(self, q: str) -> list[str]:
+        return vocab_terms(self.corpus, self.embedder, q, self.terms)
+
     def load(self, bt: BenchTask, step: Step | None, stm_text: str, budget: int) -> LoadResult:
         if step is None:
             q = f"{bt.task.title}\n{bt.task.instruction}".strip()
-            extra = vocab_terms(self.corpus, self.embedder, q, self.terms)
+            extra = self.extra_terms(q)
             if extra:
                 task = replace(bt.task, instruction=f"{bt.task.instruction} {' '.join(extra)}")
                 bt = replace(bt, task=task)
         return super().load(bt, step, stm_text, budget)
+
+
+class RepeatNative(VocabNative):
+    """Control for VocabNative: append the query's own content words once more (same
+    count as one expansion per word), so only their weight changes, no new words."""
+
+    def extra_terms(self, q: str) -> list[str]:
+        return self.corpus.content(q)
+
+
+class RandomNative(VocabNative):
+    """Control for VocabNative: append as many store words as VocabNative would, drawn
+    at random (seed from the query text, so deterministic)."""
+
+    def extra_terms(self, q: str) -> list[str]:
+        n = len(vocab_terms(self.corpus, self.embedder, q, self.terms))
+        seed = int.from_bytes(q.encode("utf-8")[:8].ljust(8, b"\0"), "little")
+        rng = np.random.default_rng(seed)
+        vocab = self.corpus.vocab
+        return [vocab[i] for i in rng.choice(len(vocab), size=min(n, len(vocab)), replace=False)]
 
 
 METHODS = {
@@ -418,6 +441,8 @@ METHODS = {
     "two_round": (TwoRound, {}),
     "vocab_native": (VocabNative, {}),
     "vocab_native_t3": (VocabNative, {"terms": 3}),
+    "repeat_native": (RepeatNative, {}),
+    "random_native": (RandomNative, {}),
 }
 
 
