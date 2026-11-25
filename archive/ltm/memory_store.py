@@ -8,8 +8,9 @@ for unit tests. It keeps everything for its lifetime but persists nothing.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -63,6 +64,28 @@ def _rank_text(docs: dict[str, str], query_tokens: set[str], k: int) -> list[Sco
     return hits[:k]
 
 
+def top_k(ids: Sequence[str], scores: np.ndarray, idx: np.ndarray, k: int) -> list[ScoredId]:
+    """The k best of scores[idx], ordered by (-score, id).
+
+    `ids` must be sorted, so index order is id order and ties break by id
+    exactly like sorting every hit. Selection is O(n), only the k kept are sorted.
+    """
+    if k <= 0 or idx.size == 0:
+        return []
+    s = scores[idx]
+    if k < s.size:
+        kth = np.partition(s, s.size - k)[s.size - k]
+        keep = s >= kth  # every tie of the k-th score survives, then id decides
+        idx, s = idx[keep], s[keep]
+    order = np.lexsort((idx, -s))[:k]
+    return [ScoredId(ids[i], float(v)) for i, v in zip(idx[order], s[order], strict=True)]
+
+
+def _index_of(ids: list[str], node_id: str) -> int | None:
+    n = bisect_left(ids, node_id)
+    return n if n < len(ids) and ids[n] == node_id else None
+
+
 class InMemoryLTM:
     def __init__(self, embedder_id: str, clock: Clock = utcnow) -> None:
         self.embedder_id = embedder_id
@@ -75,6 +98,13 @@ class InMemoryLTM:
         self._in: dict[str, set[str]] = defaultdict(set)
         self._episodes: dict[str, Episode] = {}
         self._access: dict[str, list[AccessEvent]] = defaultdict(list)
+        # search indexes, derived from the data above and kept in step with it
+        self._matrix: tuple[list[str], np.ndarray, np.ndarray] | None = None
+        self._masks: dict[frozenset[NodeKind] | None, np.ndarray] = {}
+        self._doc_counts: dict[str, Counter[str]] = {}
+        self._doc_len: dict[str, int] = {}
+        self._postings: dict[str, set[str]] = defaultdict(set)
+        self._kind_counts: Counter[NodeKind] = Counter()
 
     # ---------------------------------------------------------------- nodes
     def add_node(self, node: Node, vector: Vector | None = None) -> Node:
@@ -83,6 +113,8 @@ class InMemoryLTM:
         v = None if vector is None else check_vector(vector, self._dim)
         stored = replace(node, version=1, valid_from=self._clock(), valid_to=None)
         self._versions[node.id] = [stored]
+        self._kind_counts[NodeKind(stored.kind)] += 1
+        self._index_text(stored)
         if v is not None:
             self._set_vector(node.id, v)
         return stored
@@ -90,6 +122,19 @@ class InMemoryLTM:
     def _set_vector(self, node_id: str, v: np.ndarray) -> None:
         self._dim = v.shape[0]
         self._vectors[node_id] = v
+        self._matrix = None
+        self._masks = {}
+
+    def _index_text(self, node: Node) -> None:
+        old = self._doc_counts.get(node.id)
+        if old is not None:
+            for t in old:
+                self._postings[t].discard(node.id)
+        c = Counter(tokens(f"{node.label} {node.label} {node.text}"))
+        self._doc_counts[node.id] = c
+        self._doc_len[node.id] = sum(c.values()) or 1
+        for t in c:
+            self._postings[t].add(node.id)
 
     def get_node(self, node_id: str, as_of: datetime | None = None) -> Node | None:
         versions = self._versions.get(node_id)
@@ -131,6 +176,8 @@ class InMemoryLTM:
             valid_to=None,
         )
         versions.append(new)
+        if label is not None or text is not None:
+            self._index_text(new)
         if v is not None:
             self._set_vector(node_id, v)
         return new
@@ -181,7 +228,8 @@ class InMemoryLTM:
 
     # ------------------------------------------------------ vectors, search
     def get_vector(self, node_id: str) -> Vector | None:
-        return self._vectors.get(node_id)
+        v = self._vectors.get(node_id)
+        return None if v is None else v.copy()  # callers must not reach the stored array
 
     def knn(
         self,
@@ -193,19 +241,23 @@ class InMemoryLTM:
         if k <= 0 or not self._vectors:
             return []
         q = check_vector(vector, self._dim)
-        ks = None if kinds is None else set(kinds)
-        skip = set(exclude)
-        ids = [
-            i
-            for i in sorted(self._vectors)
-            if i not in skip and (ks is None or self._versions[i][-1].kind in ks)
-        ]
-        if not ids:
-            return []
-        scores = np.stack([self._vectors[i] for i in ids]) @ q
-        hits = [ScoredId(i, float(s)) for i, s in zip(ids, scores, strict=True)]
-        hits.sort(key=lambda h: (-h.score, h.id))
-        return hits[:k]
+        if self._matrix is None:
+            ids = sorted(self._vectors)
+            kinds_of = np.array([NodeKind(self._versions[i][-1].kind).value for i in ids])
+            self._matrix = (ids, np.stack([self._vectors[i] for i in ids]), kinds_of)
+        ids, mat, kinds_of = self._matrix
+        key = None if kinds is None else frozenset(NodeKind(k) for k in kinds)
+        if key not in self._masks:
+            mask = np.ones(len(ids), dtype=bool)
+            if key is not None:
+                mask = np.isin(kinds_of, [k.value for k in key])
+            self._masks[key] = mask
+        mask = self._masks[key]
+        skip = [n for i in set(exclude) if (n := _index_of(ids, i)) is not None]
+        if skip:
+            mask = mask.copy()
+            mask[skip] = False
+        return top_k(ids, mat @ q, np.flatnonzero(mask), k)
 
     def text_search(
         self, query: str, k: int, kinds: Iterable[NodeKind] | None = None
@@ -213,13 +265,28 @@ class InMemoryLTM:
         q = set(tokens(query))
         if k <= 0 or not q:
             return []
-        ks = None if kinds is None else set(kinds)
-        docs = {
-            i: f"{v[-1].label} {v[-1].label} {v[-1].text}"
-            for i, v in self._versions.items()
-            if ks is None or v[-1].kind in ks
-        }
-        return _rank_text(docs, q, k)
+        ks = None if kinds is None else {NodeKind(x) for x in kinds}
+
+        def ok(i: str) -> bool:
+            return ks is None or self._versions[i][-1].kind in ks
+
+        # Same scoring as _rank_text over every node, but only matching nodes are visited.
+        n = len(self._versions) if ks is None else sum(self._kind_counts[x] for x in ks)
+        df: Counter[str] = Counter()
+        cands: set[str] = set()
+        for t in q:
+            hit = [i for i in self._postings.get(t, ()) if ok(i)]
+            if hit:
+                df[t] = len(hit)
+                cands.update(hit)
+        hits = []
+        for i in cands:
+            c, length = self._doc_counts[i], self._doc_len[i]
+            s = sum((c[t] / length) * math.log(1 + n / df[t]) for t in q if t in c)
+            if s > 0:
+                hits.append(ScoredId(i, s))
+        hits.sort(key=lambda h: (-h.score, h.id))
+        return hits[:k]
 
     # ---------------------------------------------------- episodes, access
     def add_episode(self, episode: Episode) -> Episode:

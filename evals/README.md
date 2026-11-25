@@ -107,3 +107,9 @@ python -m evals.run --suite locomo --split test --embedder model2vec --jobs 4
 `python -m evals.summarize <csv>...` prints a compact comparison for tuning. `python -m evals.public.inspect longmemeval|locomo` prints adapter statistics.
 
 `evals/run.py` writes `evals/reports/<YYYY-MM-DD>-<shortsha>-<suite>.md` (tables, config, threats to validity) and a `.csv` of every load row. Reports are generated, never edited by hand (R9).
+
+`python -m evals.latency --before <csv>... --after <csv>... --out <md>` gates a speed change (T-110): it compares every column except `ms` row by row, fails if more than `--max-diff-rows` rows differ (default 0), lists each differing row with its recall and full support, then reports load latency before and after.
+
+## 6. End-to-end: AMB (Agent Memory Benchmark), T-109
+
+Sections 1 to 5 measure what lands in the memory slot. [AMB](https://agentmemorybenchmark.ai) measures the answer: a model replies from the provider's context and a judge grades it, on LoCoMo, LongMemEval and other datasets, with a public leaderboard. Archive plugs in as AMB provider `archive` from its own environment (ADR-0012); setup, run commands, and the rules for reported numbers (held-out questions only, paired comparisons only under the same answer and judge model, abstention counts) are in [`evals/amb/README.md`](amb/README.md).

@@ -33,7 +33,7 @@ from archive.contracts import (
 )
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
-from archive.tokens import DEFAULT_COUNTER
+from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
 
 OPEN = (StepStatus.TODO, StepStatus.DOING, StepStatus.BLOCKED)
 MAX_STEP_QUERIES = 5
@@ -294,9 +294,15 @@ class Limbo:
         entries: list[LimboEntry] = []
         blocks: dict[str, str] = {}
         used = 0
+        # A rendered block is never shorter than its header and text lines, and the
+        # char counter is monotone in length, so a node whose bound already overflows
+        # is skipped before its relations are fetched. Same result, far fewer renders.
+        bound = type(self.counter) is CharTokenCounter  # a subclass may count differently
         for nid in order:
             node = self.store.get_node(nid)
             if node is None:
+                continue
+            if bound and used + self.counter.count(render_node(node) + "\n") > budget:
                 continue
             block = render_node(node, node_relations(self.store, nid, 4, prefer))
             tokens = self.counter.count(block + "\n")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from bisect import insort
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -32,7 +33,7 @@ from archive.contracts import (
     utcnow,
 )
 from archive.errors import ConfigError, DuplicateId, EmbedderMismatch, NotFound
-from archive.ltm.memory_store import DIRECTIONS, check_vector, check_weight
+from archive.ltm.memory_store import DIRECTIONS, _index_of, check_vector, check_weight, top_k
 
 SCHEMA_VERSION = 1
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -86,6 +87,10 @@ def from_us(us: int | None) -> datetime | None:
     return None if us is None else _EPOCH + timedelta(microseconds=us)
 
 
+def _attrs(raw: str) -> dict[str, Any]:
+    return {} if raw == "{}" else json.loads(raw)
+
+
 def _json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, sort_keys=True)
 
@@ -128,7 +133,13 @@ class SQLiteLTM:
         self.embedder_id = embedder_id
         dim = meta.get("dim")
         self._dim: int | None = None if dim is None else int(dim)
+        # Read caches. This object is the only writer it knows of (as for `_matrix`),
+        # so every write below keeps them in step; a second writer process is unsupported.
         self._matrix: tuple[list[str], np.ndarray] | None = None
+        self._masks: dict[frozenset[str] | None, np.ndarray] = {}
+        self._kind_of: dict[str, str] | None = None
+        self._node_cache: dict[str, Node] = {}
+        self._adj: dict[str, list[Edge]] = {}
 
     # ------------------------------------------------------------ plumbing
     @contextmanager
@@ -154,21 +165,21 @@ class SQLiteLTM:
     def _node(row: tuple) -> Node:
         nid, version, kind, label, text, lang, attrs, vf, vt = row
         return Node(
-            nid, NodeKind(kind), label, text, lang, json.loads(attrs), version,
+            nid, NodeKind(kind), label, text, lang, _attrs(attrs), version,
             from_us(vf), from_us(vt),
         )  # fmt: skip
 
     @staticmethod
     def _edge(row: tuple) -> Edge:
         eid, src, dst, rel, w, attrs, vf, vt = row
-        return Edge(eid, src, dst, rel, w, json.loads(attrs), from_us(vf), from_us(vt))
+        return Edge(eid, src, dst, rel, w, _attrs(attrs), from_us(vf), from_us(vt))
 
     @staticmethod
     def _episode(row: tuple) -> Episode:
         eid, role, content, task_id, at, mentions, attrs = row
         return Episode(
             eid, role, content, task_id, from_us(at), tuple(json.loads(mentions)),
-            json.loads(attrs),
+            _attrs(attrs),
         )  # fmt: skip
 
     def _put_vector(self, node_id: str, v: np.ndarray) -> None:
@@ -180,6 +191,7 @@ class SQLiteLTM:
             (node_id, int(v.shape[0]), v.astype("<f4").tobytes()),
         )
         self._matrix = None
+        self._masks = {}
 
     # ---------------------------------------------------------------- nodes
     def add_node(self, node: Node, vector: Vector | None = None) -> Node:
@@ -199,13 +211,22 @@ class SQLiteLTM:
             )
             if v is not None:
                 self._put_vector(node.id, v)
+        if self._kind_of is not None:
+            self._kind_of[node.id] = NodeKind(node.kind).value
         return self.get_node(node.id)
 
     def get_node(self, node_id: str, as_of: datetime | None = None) -> Node | None:
         if as_of is None:
+            hit = self._node_cache.get(node_id)
+            if hit is not None:
+                return hit
             row = self._db.execute(
                 f"SELECT {_NODE_COLS} FROM nodes WHERE id = ? AND valid_to IS NULL", (node_id,)
             ).fetchone()
+            if row is None:
+                return None
+            node = self._node_cache[node_id] = self._node(row)
+            return node
         else:
             t = to_us(as_of)
             row = self._db.execute(
@@ -219,15 +240,16 @@ class SQLiteLTM:
         ids = list(node_ids)
         if not ids:
             return []
-        found: dict[str, Node] = {}
-        for i in range(0, len(ids), 500):
-            chunk = ids[i : i + 500]
+        found = {i: self._node_cache[i] for i in ids if i in self._node_cache}
+        missing = sorted({i for i in ids if i not in found})
+        for i in range(0, len(missing), 500):
+            chunk = missing[i : i + 500]
             marks = ",".join("?" * len(chunk))
             for row in self._db.execute(
                 f"SELECT {_NODE_COLS} FROM nodes WHERE valid_to IS NULL AND id IN ({marks})",
                 chunk,
             ):
-                found[row[0]] = self._node(row)
+                found[row[0]] = self._node_cache[row[0]] = self._node(row)
         return [found[i] for i in ids if i in found]
 
     def update_node(
@@ -248,6 +270,7 @@ class SQLiteLTM:
             new_label = cur.label if label is None else label
             new_text = cur.text if text is None else text
             new_attrs = cur.attrs if attrs is None else attrs
+            self._node_cache.pop(node_id, None)
             db.execute(
                 "UPDATE nodes SET valid_to = ? WHERE id = ? AND valid_to IS NULL", (now, node_id)
             )
@@ -306,16 +329,24 @@ class SQLiteLTM:
                  _json(edge.attrs), now),
             )  # fmt: skip
         row = self._db.execute(f"SELECT {_EDGE_COLS} FROM edges WHERE id = ?", (edge.id,))
-        return self._edge(row.fetchone())
+        stored = self._edge(row.fetchone())
+        for end in {stored.src, stored.dst}:
+            if end in self._adj:
+                insort(self._adj[end], stored, key=lambda e: e.id)
+        return stored
 
     def close_edge(self, edge_id: str) -> None:
         now = self._now()
         with self._tx() as db:
-            if not db.execute("SELECT 1 FROM edges WHERE id = ?", (edge_id,)).fetchone():
+            ends = db.execute("SELECT src, dst FROM edges WHERE id = ?", (edge_id,)).fetchone()
+            if not ends:
                 raise NotFound(edge_id)
             db.execute(
                 "UPDATE edges SET valid_to = ? WHERE id = ? AND valid_to IS NULL", (now, edge_id)
             )
+        for end in set(ends):
+            if end in self._adj:
+                self._adj[end] = [e for e in self._adj[end] if e.id != edge_id]
 
     def _edges_dir(self, column: str, node_id: str) -> list[tuple]:
         # one indexed lookup per direction; "src = ? OR dst = ?" defeats the partial indexes
@@ -327,18 +358,30 @@ class SQLiteLTM:
     def edges_of(self, node_id: str, direction: str = "both") -> list[Edge]:
         if direction not in DIRECTIONS:
             raise ValueError(f"direction must be one of {DIRECTIONS}")
-        rows: dict[str, tuple] = {}
-        if direction in ("out", "both"):
+        edges = self._adj.get(node_id)
+        if edges is None:
+            rows: dict[str, tuple] = {}
             rows.update((r[0], r) for r in self._edges_dir("src", node_id))
-        if direction in ("in", "both"):
             rows.update((r[0], r) for r in self._edges_dir("dst", node_id))
-        return [self._edge(rows[i]) for i in sorted(rows)]
+            edges = self._adj[node_id] = [self._edge(rows[i]) for i in sorted(rows)]
+        if direction == "out":
+            return [e for e in edges if e.src == node_id]
+        if direction == "in":
+            return [e for e in edges if e.dst == node_id]
+        return list(edges)
 
     def degree(self, node_id: str) -> int:
-        return len(self.edges_of(node_id, "both"))
+        if node_id not in self._adj:
+            self.edges_of(node_id)
+        return len(self._adj[node_id])
 
     # ------------------------------------------------------ vectors, search
     def get_vector(self, node_id: str) -> Vector | None:
+        if self._matrix is not None:
+            ids, mat = self._matrix
+            n = _index_of(ids, node_id)
+            if n is not None:
+                return mat[n].copy()
         row = self._db.execute("SELECT vec FROM vectors WHERE node_id = ?", (node_id,)).fetchone()
         return None if row is None else np.frombuffer(row[0], dtype="<f4").astype(np.float32)
 
@@ -368,16 +411,29 @@ class SQLiteLTM:
         if k <= 0 or not ids:
             return []
         q = check_vector(vector, self._dim)
-        scores = mat @ q
-        allowed = None if kinds is None else set(self.node_ids(kinds))
-        skip = set(exclude)
-        hits = [
-            ScoredId(i, float(s))
-            for i, s in zip(ids, scores, strict=True)
-            if i not in skip and (allowed is None or i in allowed)
-        ]
-        hits.sort(key=lambda h: (-h.score, h.id))
-        return hits[:k]
+        key = self._kind_key(kinds)
+        if key not in self._masks:
+            kind_of = self._kinds()
+            self._masks[key] = np.array(
+                [key is None or kind_of.get(i) in key for i in ids], dtype=bool
+            )
+        mask = self._masks[key]
+        skip = [n for i in set(exclude) if (n := _index_of(ids, i)) is not None]
+        if skip:
+            mask = mask.copy()
+            mask[skip] = False
+        return top_k(ids, mat @ q, np.flatnonzero(mask), k)
+
+    def _kinds(self) -> dict[str, str]:
+        if self._kind_of is None:
+            self._kind_of = dict(
+                self._db.execute("SELECT id, kind FROM nodes WHERE valid_to IS NULL").fetchall()
+            )
+        return self._kind_of
+
+    @staticmethod
+    def _kind_key(kinds: Iterable[NodeKind] | None) -> frozenset[str] | None:
+        return None if kinds is None else frozenset(NodeKind(k).value for k in kinds)
 
     def _fts(self, table: str, query: str, k: int) -> list[ScoredId]:
         q = _fts_query(query)
@@ -394,9 +450,10 @@ class SQLiteLTM:
         self, query: str, k: int, kinds: Iterable[NodeKind] | None = None
     ) -> list[ScoredId]:
         hits = self._fts("nodes_fts", query, k)
-        if kinds is not None:
-            allowed = set(self.node_ids(kinds))
-            hits = [h for h in hits if h.id in allowed]
+        key = self._kind_key(kinds)
+        if key is not None:
+            kind_of = self._kinds()
+            hits = [h for h in hits if kind_of.get(h.id) in key]
         return hits[: max(k, 0)]
 
     # ---------------------------------------------------- episodes, access

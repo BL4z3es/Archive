@@ -12,6 +12,12 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-106](T-106-facade-limbo-conditions.md) | Facade, Limbo eval conditions + ablations, demo, optional LLM client | manager | T-102, T-103, T-104 | done |
 | [T-107](T-107-results.md) | Tune on dev, run held-out test, results report | manager | T-105, T-106 | done |
 | [T-108](T-108-prior-art.md) | Prior-art note | manager | - | done |
+| [T-109](T-109-amb-adapter.md) | AMB (Agent Memory Benchmark) adapter and test run | manager | T-106, T-107 | done |
+| [T-110](T-110-recall-latency.md) | Faster recall: indexes and read caches on the preload hot path | manager | T-107 | done |
+| [T-111](T-111-multi-evidence-research.md) | Multi-evidence recall without extra models: foundation, synthesis, combination | manager | T-109, T-110 | in_progress |
+| [T-112](T-112-research-query.md) | Research: query side (expansion, feedback, decomposition, fusion) | worker | T-111 | in_progress |
+| [T-113](T-113-research-graph.md) | Research: graph and structure (PPR, hubs, sessions, windows) | worker | T-111 | in_progress |
+| [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
 
 ## Approvals log
 
@@ -21,12 +27,16 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-11-15 | Limbo budget derived from the model's context window (`archive/context/budget.py`) | Accepted | Unal |
 | 2026-11-15 | Frozen v1 config (`evals/configs/frozen.json`, `dc03913`) before any test run | Accepted | manager |
 | 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
+| 2026-11-23 | ADR-0012: AMB as an external harness (own environment, never an Archive dependency) | Accepted | manager, on Unal's instruction |
+| 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
 
 | Proposed by | Description | Decision |
 |---|---|---|
-| manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Needs an endpoint from Unal |
+| manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Superseded by T-109 (AMB); first run on LoCoMo conv-41 |
+| manager | AMB run with the leaderboard models (Gemini 3.1 Pro answers, 2.5 Flash-Lite judges) via OpenRouter, all held-out LoCoMo conversations (3-10) and LongMemEval test | Needs OpenRouter credit (account returned 402 on 2026-11-23); est. ~$10 per 150 LoCoMo questions |
+| manager | Index episodes for `InMemoryLTM.episode_search` like `text_search` (still re-tokenises per call; off the preload path) | Proposed |
 | manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |

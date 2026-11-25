@@ -9,7 +9,8 @@ Every number below is copied from a generated report in `evals/reports/` (R9). C
 | **Tight budget (4k to 8k window)** | Limbo puts more of the needed evidence in the context than every baseline on LoCoMo (4k: +0.039 recall over hybrid search, CI [+0.020, +0.060]; 8k: +0.032) and on LongMemEval at 8k (+0.042); at LongMemEval 4k the edge over hybrid search is not significant (+0.022 [-0.006, +0.048]). On our TaskWorld benchmark the margin is large at 4k to 8k (+0.09 to +0.30 over each baseline; fresh unseen seeds confirm it), but that benchmark is ours. |
 | **Task switching** | Clearing Limbo on task change is the single largest effect: without it, LoCoMo recall at 4k falls from 0.609 to 0.115. |
 | **Large budget (32k+ window)** | v1 lost (-0.10 vs hybrid search on LongMemEval). The post-hoc v2 (ADR-0011) closes the gap to **parity**, not a win: against baselines allowed to fill their budget, v2 ties hybrid search (LongMemEval 32k: -0.005 [-0.020, +0.011]; LoCoMo 32k: +0.002 [-0.011, +0.015]; 128k: all strong methods about 1.000). |
-| **Not shown** | Answer accuracy with an LLM; behaviour with LLM-extracted graphs; anything beyond one embedder. |
+| **Answer accuracy (first end-to-end test, section 8)** | On AMB, one held-out LoCoMo conversation (152 questions), same answer and judge model: Limbo 0.796 vs AMB's bm25 0.625, paired +0.171 [+0.079, +0.250] at a similar context size (~5k tokens). Weak spot: multi-evidence "single-hop" questions, 14 of 31. Not yet run with the leaderboard's models. |
+| **Not shown** | Answer accuracy with the AMB leaderboard models or beyond one conversation; behaviour with LLM-extracted graphs; anything beyond one embedder. |
 
 So the defensible claim is narrow and real: **when the context window is small relative to what the agent has stored, task-scoped preloading with graph activation and clearing retrieves more of what the task needs than standard retrieval.** It is not a general-purpose retrieval improvement at large windows.
 
@@ -151,3 +152,29 @@ env/bin/python -m evals.run --suite test --embedder model2vec --jobs 4
 ```
 
 Runtimes on a 4-core VM: LongMemEval test 4.7 min, LoCoMo test 4.2 min, TaskWorld test 17 min. Seeds, splits and the frozen config are fixed, so the same commit gives the same numbers (latency columns aside). The CSV next to each report holds every load row for re-analysis.
+
+AMB (section 8): setup, run and report commands in `evals/amb/README.md`. Latency (section 9): `python -m evals.latency` over before/after eval CSVs.
+
+## 8. End-to-end: AMB test run (T-109, ADR-0012)
+
+[AMB](https://agentmemorybenchmark.ai) runs ingest, retrieve, answer, judge. Archive ran as provider `archive` (`evals/amb/`) on LoCoMo `conv-41` (held out: Archive's LoCoMo dev split is conversations 1-2), window 8192, frozen v1 config, model2vec, SQLite, Limbo's slot passed verbatim. Report: `evals/reports/2026-11-23-68376bb-amb-locomo-conv41.md`.
+
+| Run | Answer / judge model | Accuracy [95% CI] | Median context tokens |
+|---|---|---|---|
+| Archive (Limbo) | nemotron-3-ultra / same | **0.796** [0.730, 0.855] | 5,380 |
+| AMB bm25 | nemotron-3-ultra / same | 0.625 [0.546, 0.704] | 5,008 |
+| hybrid-search (leaderboard file) | gemini-3.1-pro / gemini-2.5-flash-lite | 0.803 [0.737, 0.862] | 22,346 |
+| hindsight (leaderboard file) | gemini-3.1-pro / gemini-2.5-flash-lite | 0.947 [0.908, 0.980] | 38,092 |
+
+| Finding | Evidence |
+|---|---|
+| Limbo beats AMB's bm25 at a similar context size | paired +0.171 [+0.079, +0.250], same 152 questions, same models |
+| The leaderboard rows are **not** comparable | different answer and judge models; OpenRouter, the only Gemini route available, had no credit (HTTP 402) |
+| Limbo's weak spot is multi-evidence questions | AMB "single-hop" (LoCoMo category 1, mean 2.5 evidence turns): 14/31 = 0.452 vs 0.871 for hybrid search at 4x the context; every other category 115/121 |
+| The judge accepts some abstentions | answers declining to answer: Archive 20 (8 judged correct), bm25 38 (11) |
+
+Limits: one conversation (n = 152), one model judging its own answers, not a leaderboard submission.
+
+## 9. Recall latency (T-110)
+
+The preload hot path was profiled and rebuilt (search indexes and read caches; `tasks/T-110-recall-latency.md`). Limbo preload on an idle 4-core VM, model2vec, LongMemEval dev: per-question haystacks 3.1x to 5.8x faster; one merged 22,748-node store 4.4x to 9.3x faster (SQLite v1: 436 to 62 ms). Loaded ids and rendered text were hash-identical in those runs. The full dev gate (`evals/reports/2026-11-23-68376bb-latency-dev-model2vec.md`) found 17 of 54,272 load rows differing by float32 rounding at one TaskWorld load point, with no recall or full-support change; T-110 records the cause and proof.
