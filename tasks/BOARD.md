@@ -18,6 +18,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-112](T-112-research-query.md) | Research: query side (expansion, feedback, decomposition, fusion) | worker | T-111 | in_progress |
 | [T-113](T-113-research-graph.md) | Research: graph and structure (PPR, hubs, sessions, windows) | worker | T-111 | in_progress |
 | [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
+| [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
 
 ## Approvals log
 
@@ -35,7 +36,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | Proposed by | Description | Decision |
 |---|---|---|
 | manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Superseded by T-109 (AMB); first run on LoCoMo conv-41 |
-| manager | AMB run with the leaderboard models (Gemini 3.1 Pro answers, 2.5 Flash-Lite judges) via OpenRouter, all held-out LoCoMo conversations (3-10) and LongMemEval test | Needs OpenRouter credit (account returned 402 on 2026-11-23); est. ~$10 per 150 LoCoMo questions |
+| manager | AMB run with the leaderboard models (Gemini 3.1 Pro answers, 2.5 Flash-Lite judges) via OpenRouter, all held-out LoCoMo conversations (3-10) and LongMemEval test | Needs OpenRouter credit (account returned 402 on 2026-11-23); est. ~$10 per 150 LoCoMo questions; held-out runs with Claude models taken as T-115 on Unal's instruction (2026-11-25) |
 | manager | Index episodes for `InMemoryLTM.episode_search` like `text_search` (still re-tokenises per call; off the preload path) | Proposed |
 | manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |

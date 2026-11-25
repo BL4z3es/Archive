@@ -12,6 +12,8 @@ Same arguments as AMB's `amb` command (see evals/amb/README.md). Additions:
     the model ids in OMB_ANSWER_MODEL / OMB_JUDGE_MODEL. The leaderboard pair
     (google/gemini-3.1-pro-preview answers, google/gemini-2.5-flash-lite judges)
     is reachable through `openrouter`.
+  * LLM `claude`: the Claude Agent SDK, authenticated by your `claude login` or
+    ANTHROPIC_API_KEY (evals/amb/claude_llm.py), e.g. OMB_ANSWER_MODEL=claude-opus-5-5.
 AMB's registry imports every provider eagerly; providers whose packages are not
 installed (qdrant, sentence-transformers, mem0) get import stubs so a slim
 install loads. Selecting one of those providers then fails, by design.
@@ -109,6 +111,9 @@ def main() -> None:
     MEMORY["archive"] = ArchiveMemoryProvider
     for name in ENDPOINTS:
         amb_llm.REGISTRY[name] = _compat_llm(name)
+    from evals.amb.claude_llm import ClaudeAgentLLM
+
+    amb_llm.REGISTRY["claude"] = ClaudeAgentLLM
     from memory_bench.cli import app
 
     app(prog_name="python -m evals.amb.run")

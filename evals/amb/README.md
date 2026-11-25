@@ -35,6 +35,8 @@ amb-env/bin/pip install typer rich rank-bm25 python-dotenv httpx tiktoken scipy 
 amb-env/bin/pip install -e "<path-to-Archive>[embed]"
 ```
 
+For the `claude` LLM, also `amb-env/bin/pip install claude-agent-sdk`. For AMB's `qdrant` (hybrid search) baseline: `torch` (CPU wheel), `sentence-transformers`, `qdrant-client`, `fastembed`.
+
 `--no-deps` skips AMB's heavy optional providers (torch, qdrant, cognee, mem0, hindsight). `run.py` stubs those imports; AMB's `bm25` and `vanilla` baselines work.
 
 ## Run
@@ -48,6 +50,21 @@ export HF_HUB_OFFLINE=1   # after model2vec is cached once
 amb-env/bin/python -m evals.amb.run run --dataset locomo --split locomo10 --category conv-41 --memory archive
 amb-env/bin/python -m evals.amb.run run --dataset locomo --split locomo10 --category conv-41 --memory bm25
 ```
+
+Claude via the Claude Agent SDK (T-115). Authenticate once with `claude login` (your Claude subscription) or set `ANTHROPIC_API_KEY`; the adapter reads no key itself:
+
+```bash
+export OMB_ANSWER_LLM=claude OMB_ANSWER_MODEL=claude-opus-5-5
+export OMB_JUDGE_LLM=claude OMB_JUDGE_MODEL=claude-haiku-5-5
+export OMB_CLAUDE_EFFORT=medium OMB_CLAUDE_LOG=claude-calls.jsonl   # optional
+amb-env/bin/python -m evals.amb.run run --dataset locomo --split locomo10 \
+  --category conv-41,conv-42,conv-43,conv-44,conv-47,conv-48,conv-49,conv-50 --memory archive
+# LongMemEval held-out: point AMB at items 100-499 of longmemeval_s_cleaned.json
+LONGMEMEVAL_DATA_PATH=longmemeval_s_test.json amb-env/bin/python -m evals.amb.run run \
+  --dataset longmemeval --split s --memory archive
+```
+
+Each call is one isolated query: no tools, no settings files, empty working directory, structured JSON output. On Windows ARM64, `claude-agent-sdk` bundles the Claude Code CLI; check that it starts (`claude --version`) before a long run.
 
 Report (published leaderboard files are in the AMB clone under `outputs/`):
 
