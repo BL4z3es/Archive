@@ -86,6 +86,7 @@ def test_claude_llm_isolated_structured_query(monkeypatch, tmp_path):
     seen: list = []
     _fake_sdk(monkeypatch, [_Result(structured_output={"answer": "x"})], seen)
     monkeypatch.setenv("OMB_CLAUDE_LOG", str(tmp_path / "log.jsonl"))
+    monkeypatch.setenv("OMB_CLAUDE_STRUCTURED", "1")
     llm = claude_llm.ClaudeAgentLLM("claude-opus-5-5")
     out = llm.generate("q", Schema(properties={"answer": {"type": "string"}}, required=["answer"]))
     assert out == {"answer": "x"}
@@ -108,3 +109,34 @@ def test_claude_llm_retries_then_parses_text(monkeypatch):
     _fake_sdk(monkeypatch, replies, seen)
     out = claude_llm.ClaudeAgentLLM("m").generate("q", Schema(properties={}, required=["a"]))
     assert out == {"a": "1"} and len(seen) == 3
+
+
+def test_limit_wait_and_reply_parsing():
+    pytest.importorskip("memory_bench")
+    import datetime as dt
+
+    from evals.amb import claude_llm
+
+    now = dt.datetime(2026, 11, 25, 7, 40, tzinfo=dt.UTC)
+    msg = "You've hit your 5-hour limit · resets 8:40am (UTC)"
+    assert claude_llm.limit_wait_s(msg, now) == 3660.0
+    assert claude_llm.limit_wait_s("hit your limit · resets 1am (UTC)", now) == 6 * 3600.0
+    assert claude_llm.limit_wait_s("overloaded", now) is None
+    assert claude_llm.parse_reply('```json\n{"a": 1}\n```') == {"a": 1}
+    assert claude_llm.parse_reply('Sure: {"a": 2} done') == {"a": 2}
+
+
+def test_one_turn_mode_puts_schema_in_prompt(monkeypatch):
+    pytest.importorskip("memory_bench")
+    from memory_bench.llm.base import Schema
+
+    from evals.amb import claude_llm
+
+    seen: list = []
+    _fake_sdk(monkeypatch, [_Result(result='{"answer": "y"}')], seen)
+    monkeypatch.delenv("OMB_CLAUDE_STRUCTURED", raising=False)
+    s = Schema(properties={"answer": {"type": "string"}}, required=["answer"])
+    assert claude_llm.ClaudeAgentLLM("m").generate("q", s) == {"answer": "y"}
+    prompt, kw = seen[0]
+    assert "keys answer" in prompt and kw["max_turns"] == 1 and "output_format" not in kw
+    assert kw["env"] == {"DISABLE_PROMPT_CACHING": "1"}
