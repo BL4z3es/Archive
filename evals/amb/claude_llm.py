@@ -29,6 +29,7 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 
@@ -157,6 +158,7 @@ class ClaudeAgentLLM(LLM):
                 last = e
                 wait = limit_wait_s(str(e))
                 if wait is not None:  # subscription window used up: wait for the reset
+                    print(f"claude: hit your usage limit, waiting {wait:.0f}s", file=sys.stderr)
                     time.sleep(wait)
                     continue
                 attempt += 1
