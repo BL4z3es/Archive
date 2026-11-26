@@ -431,8 +431,12 @@ committed; the completed LoCoMo raw JSONL is also excluded under R12.
 - LoCoMo field audit: 462 load points completed (231 tasks x two windows).
 - TaskWorld grid: no completed CSV; **pending, run by manager**.
 - Corrected TaskWorld and LongMemEval field audits: **pending, run by manager**.
-- Final handoff Ruff and research tests: run again before the handoff commit;
-  see commit record.
+- Final handoff `env/bin/python -m ruff check evals/conditions/research/packing.py tests/evals/test_research_packing.py context/research/T-114-field-audit.py`
+  -> passed.
+- Final handoff `env/bin/python -m ruff format --check ...` -> passed,
+  3 files already formatted.
+- Final handoff `env/bin/python -m pytest -q tests/evals/test_research_packing.py`
+  -> 29 passed.
 
 ## 7. Manager reproduction commands
 
