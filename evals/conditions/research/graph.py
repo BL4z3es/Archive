@@ -18,7 +18,7 @@ from dataclasses import fields, replace
 
 import numpy as np
 
-from archive.casefold import tokens
+from archive.casefold import fold, tokens
 from archive.contracts import LimboConfig, NodeKind, Step, Task
 from archive.limbo.limbo import LOADABLE
 from evals.bench.world import BenchTask
@@ -31,6 +31,7 @@ from evals.public.common import entity_terms
 RRF_K = 60
 EVIDENCE = (NodeKind.MEMORY, NodeKind.FACT, NodeKind.SKILL)
 _NAME = re.compile(r"(?<![\w'])([A-ZÇĞİÖŞÜ][\w'’-]{2,})")
+_STRUCTURES = {}
 
 
 def _ms(t0: float) -> float:
@@ -50,21 +51,12 @@ def ranked(scores: dict[str, float]) -> list[str]:
     return sorted(scores, key=lambda i: (-scores[i], i))
 
 
-class GraphCondition(LimboCondition):
-    """Native Limbo plus a structural ranking. Params: pool=60, LimboConfig kwargs."""
+class _Structure:
+    """World-level read-only indexes shared by every graph condition instance:
+    tokens, IDF counts, adjacency, sessions and a PPR column-normalised edge list.
+    Built once per (world, embedder); the store is never written."""
 
-    method = "ppr"
-
-    def __init__(self, name: str, *, pool: int = 60, **params: object) -> None:
-        limbo_keys = {"clear", "refocus"} | {f.name for f in fields(LimboConfig)}
-        cfg = {k: v for k, v in params.items() if k in limbo_keys}
-        super().__init__(name, **cfg)
-        self.pool = int(pool)
-        self.params = {k: v for k, v in params.items() if k not in cfg}
-
-    def setup(self, world, store, embedder, counter) -> None:
-        super().setup(world, store, embedder, counter)
-        self.embedder = embedder
+    def __init__(self, store, embedder) -> None:
         self.ids = store.node_ids(kinds=LOADABLE)
         self.nodes = {n.id: n for n in store.get_nodes(self.ids)}
         self.public = any("in session" in e.id for nid in self.ids for e in store.edges_of(nid))
@@ -97,7 +89,66 @@ class GraphCondition(LimboCondition):
             for other, _, rel in self.adj[nid]:
                 if rel == "in session":
                     self.sessions[other].append(nid)
-        self.prepare()
+        # PPR graph: neighbour lists without the relation column, plus cached weight sums
+        self.ppr_adj = {i: [(v, w) for v, w, _ in nbrs] for i, nbrs in self.adj.items()}
+        self.ppr_norm = {i: sum(w for _, w in nbrs) for i, nbrs in self.ppr_adj.items()}
+        self.prepared: dict[tuple, dict] = {}
+        # Same frozen Limbo config and the same STM state give identical native
+        # candidates for every graph condition; compute them once per load point.
+        self.native_cache: dict[tuple, list] = {}
+        self.query_cache: dict[tuple, list[str]] = {}
+
+
+class GraphCondition(LimboCondition):
+    """Native Limbo plus a structural ranking. Params: pool=60, LimboConfig kwargs."""
+
+    method = "ppr"
+
+    def __init__(self, name: str, *, pool: int = 60, **params: object) -> None:
+        limbo_keys = {"clear", "refocus"} | {f.name for f in fields(LimboConfig)}
+        cfg = {k: v for k, v in params.items() if k in limbo_keys}
+        super().__init__(name, **cfg)
+        self.pool = int(pool)
+        self.params = {k: v for k, v in params.items() if k not in cfg}
+
+    def setup(self, world, store, embedder, counter) -> None:
+        super().setup(world, store, embedder, counter)
+        self.embedder = embedder
+        key = id(world)
+        cached = _STRUCTURES.get(key)
+        if cached is None or cached[0] is not world or cached[1] != embedder.embedder_id:
+            cached = (world, embedder.embedder_id, _Structure(store, embedder))
+            _STRUCTURES[key] = cached
+            while len(_STRUCTURES) > 2:  # only the current world is reused
+                _STRUCTURES.pop(next(iter(_STRUCTURES)))
+        structure = cached[2]
+        for attr in (
+            "ids",
+            "nodes",
+            "public",
+            "evidence",
+            "index",
+            "vectors",
+            "texts",
+            "terms",
+            "df",
+            "adj",
+            "degree",
+            "sessions",
+            "ppr_adj",
+            "ppr_norm",
+            "prepared",
+            "native_cache",
+            "query_cache",
+        ):
+            setattr(self, attr, getattr(structure, attr))
+        method_key = (type(self).__name__, tuple(sorted(self.params.items())))
+        if method_key not in self.prepared:
+            before = set(self.__dict__)
+            self.prepare()
+            self.prepared[method_key] = {k: v for k, v in self.__dict__.items() if k not in before}
+        else:
+            self.__dict__.update(self.prepared[method_key])
 
     def prepare(self) -> None:
         """Build optional method-specific, read-only indexes."""
@@ -119,12 +170,16 @@ class GraphCondition(LimboCondition):
     def query_ranking(self) -> list[str]:
         """Hybrid lexical/vector ranking used for fallback and budget backfill."""
         text = self.query()
+        key = (text, self.pool)
+        if key in self.query_cache:
+            return self.query_cache[key]
         vec = [h.id for h in self.store.knn(self.qvec(), self.pool, kinds=LOADABLE)]
         txt = [h.id for h in self.store.text_search(text, self.pool, kinds=LOADABLE)]
         if self.public:
             keep = set(self.evidence)
             vec, txt = [i for i in vec if i in keep], [i for i in txt if i in keep]
-        return fuse(vec, txt)
+        self.query_cache[key] = fuse(vec, txt)
+        return self.query_cache[key]
 
     def structural(self, native: list[str], scores: dict[str, float]) -> list[str]:
         raise NotImplementedError
@@ -136,7 +191,18 @@ class GraphCondition(LimboCondition):
             self.stm.start(task, [replace(s) for s in bt.steps])
         else:
             self.stm.focus(step.id)
-        entries = self.limbo.candidates(self.stm, budget)
+        focus = self.stm.focused()
+        state = (
+            self.stm.task.id,
+            focus.id if focus else "",
+            budget,
+            self.config,
+            tuple((s.id, s.status) for s in self.stm.steps),
+        )
+        entries = self.native_cache.get(state)
+        if entries is None:
+            entries = self.limbo.candidates(self.stm, budget)
+            self.native_cache[state] = entries
         kept = [e for e in entries if e.score >= self.config.min_score]
         native = [e.node_id for e in kept]
         scores = {e.node_id: max(0.0, e.score) for e in kept}
@@ -170,13 +236,13 @@ class PersonalizedPageRank(GraphCondition):
         for _ in range(int(self.params.get("iters", 20))):
             nxt = {i: alpha * value for i, value in restart.items()}
             for u, value in mass.items():
-                nbrs = self.adj.get(u, ())
+                nbrs = self.ppr_adj.get(u)
                 if not nbrs:
                     nxt[u] = nxt.get(u, 0.0) + (1 - alpha) * value
                     continue
-                norm = sum(w for _, w, _ in nbrs)
-                for v, w, _ in nbrs:
-                    nxt[v] = nxt.get(v, 0.0) + (1 - alpha) * value * w / norm
+                share = (1 - alpha) * value / self.ppr_norm[u]
+                for v, w in nbrs:
+                    nxt[v] = nxt.get(v, 0.0) + share * w
             mass = nxt
         return ranked(mass)[: self.pool]
 
@@ -393,7 +459,7 @@ class EntityScope(GraphCondition):
                     self.entity_map[term].add(nid)
 
     def structural(self, native, scores):
-        names = {m.group(1).casefold() for m in _NAME.finditer(self.query())}
+        names = {fold(m.group(1)) for m in _NAME.finditer(self.query())}
         selected = (
             set().union(*(self.entity_map.get(n, set()) for n in sorted(names))) if names else set()
         )
