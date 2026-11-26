@@ -1,10 +1,11 @@
 # T-114: selection and packing for multi-evidence recall
 
-Status: **PARTIAL**. The complete LoCoMo dev grid and the TaskWorld budget
-diagnostic are measured. Full three-suite method runs did not finish before the
-job time limit under severe host memory pressure. All tuning and reported
-comparisons use dev splits only, with model2vec, in-memory stores and windows
-4096 and 8192. No condition reads gold, benchmark answers or benchmark metadata.
+Status: **PARTIAL; TaskWorld pending, run by manager.** The complete LoCoMo
+and LongMemEval dev grids and the TaskWorld baseline budget diagnostic are
+measured. The TaskWorld grid and the TaskWorld/LongMemEval field audits are
+pending manager runs after this service hit its memory cap. All comparisons use
+dev splits only, with model2vec, in-memory stores and windows 4096 and 8192.
+No condition reads gold, benchmark answers or benchmark metadata.
 
 ## 1. Budget diagnostic first
 
@@ -75,8 +76,9 @@ TaskWorld's 8k v1 misses are dominated by pool absence rather than packing,
 while its relations take about half the rendering cost. It is therefore an
 important check against assuming that cheaper rendering alone fixes retrieval.
 
-TaskWorld results are measured; LongMemEval diagnostics are incomplete. Method
-results below are complete for LoCoMo only.
+TaskWorld's baseline diagnostic is measured; its method grid is pending. The
+LongMemEval budget diagnostic and field audit are pending, run by manager.
+Method grids below are complete for LoCoMo and LongMemEval.
 
 ## 2. Experimental design
 
@@ -126,20 +128,59 @@ studied Archive relation lines.
 same preferred-neighbour ordering. Full header and full node text are kept.
 The v2 pool and Limbo order do not change.
 
-**Results.** LoCoMo multi recall / full support, 4k then 8k: baseline
-0.447/0.222, 0.631/0.426; `render0` 0.489/0.259, 0.743/0.556; `render1`
-0.481/0.259, 0.681/0.463; `render2` 0.466/0.241, 0.655/0.444. All-task
-recall for `render0` is 0.725/0.853 versus baseline 0.685/0.810. Paired
-95% CIs for its all-task recall gain are +0.040 [+0.018,+0.064] at 4k and
-+0.044 [+0.019,+0.071] at 8k. Load latency is 52.2/32.2 ms versus baseline
-32.4/19.1 ms in the shared-host run. A separate rendered-block cost comparison
-for the three variants was not completed; the baseline cost is measured above.
+**Results.** `render0` versus `limbo` on the two completed suites. Every delta
+is a paired mean difference with a 95% bootstrap CI over tasks. Tokens are the
+mean tokens actually used; all-task full support is in the generated scorecard.
 
-**Verdict.** **Keep for manager combination**, with LoCoMo-only evidence. It
-has the largest gain, improves all-task recall, needs no additional model and
-has much lower latency than the quadratic selectors. Cross-suite validation is
-still required; relation lines may carry information useful to an answering
-model that this retrieval-level metric cannot assess.
+| Suite, window | Multi recall, render0 vs limbo | Multi full support | All-task recall | Tokens, render0 vs limbo |
+|---|---|---|---|---|
+| LoCoMo 4096 | 0.489 vs 0.447, +0.041 [+0.014,+0.072] | 0.259 vs 0.222, +0.037 [0.000,+0.093] | 0.725 vs 0.685, +0.040 [+0.018,+0.064] | 1695 vs 1689 |
+| LoCoMo 8192 | 0.743 vs 0.631, +0.113 [+0.056,+0.174] | 0.556 vs 0.426, +0.130 [+0.037,+0.222] | 0.853 vs 0.810, +0.044 [+0.019,+0.071] | 4745 vs 4743 |
+| LongMemEval 4096 | 0.516 vs 0.383, +0.133 [+0.062,+0.214] | 0.312 vs 0.156, +0.156 [+0.062,+0.281] | 0.633 vs 0.503, +0.130 [+0.076,+0.194] | 1677 vs 1680 |
+| LongMemEval 8192 | 0.679 vs 0.592, +0.087 [+0.036,+0.145] | 0.438 vs 0.406, +0.031 [0.000,+0.094] | 0.816 vs 0.691, +0.125 [+0.071,+0.189] | 4731 vs 4741 |
+
+TaskWorld: **pending, run by manager**. No claim is made about its metrics.
+The two-suite selection score is 3.991 for `render0`, versus 3.263 for `limbo`
+and 3.221 for `limbo_v2`. This is not the required three-suite score.
+
+**T-111 bar:** **not yet determined.** On both completed suites and both
+windows, render0 gains multi-evidence recall/full support and all-task recall.
+The required TaskWorld no-loss check is still missing. It must not be called a
+pass until that run completes; any TaskWorld loss will be reported plainly.
+
+**Why it fits more evidence.** It changes only rendering, not Limbo's pool or
+order: zero relation lines instead of four, while preserving every included
+node's header and full text. The saved tokens let first-fit packing reach
+farther down the same list. In the completed LoCoMo audit, mean loaded nodes
+rise from 21.437 to 33.394 at 4k (+55.8%), and from 57.628 to 87.541 at 8k
+(+51.9%). Aggregate relation tokens per baseline loaded node are 28.99.
+The render0 condition uses v2, so the audit's direct v1 comparison also
+includes v2 backfill; it is a cost/field audit, not a new recall metric.
+
+**Fields dropped, and the relation-line correction.** `render_node` writes
+`[kind] label (id=...)` plus full node text. It never writes `valid_from`, a
+version timestamp, `lang`, or node attrs. Public-turn dates are in labels such
+as speaker @ YYYY-MM-DD, and those labels are retained byte-for-byte. Render0
+therefore drops no date field. Its only dropped fields are relation triples:
+direction, relation label and neighbour label, up to four triples per node.
+Dates appearing only in a neighbour's label are lost when that relation line
+is removed; dates in the loaded node's own label/text are not. A temporal
+answer needing a relation or a neighbouring turn not otherwise loaded could
+lose useful information, which retrieval recall cannot detect.
+
+The first audit pass mistakenly reconstructed relation preferences from loaded
+IDs rather than Limbo's candidate set and measured render0 with four relation
+lines instead of zero. Its relation counts are not used here. The corrected
+audit uses scored candidates as preferred neighbours, exact Limbo blocks for
+the baseline, and bare blocks with zero relations for render0. Its raw LoCoMo
+output contains public-benchmark text and remains outside the repository (R12);
+only aggregates are recorded here. Corrected TaskWorld and LongMemEval audits
+are **pending, run by manager** using the committed script.
+
+**Verdict.** **The only manager candidate so far.** It improves both measured
+suites at both windows and preserves node headers, ids, full text and dates in
+labels/text. Relation information is deliberately discarded, so downstream
+answer-quality checks remain necessary, as does the TaskWorld no-loss result.
 
 ### 3.2 Maximal Marginal Relevance
 
@@ -153,7 +194,19 @@ similarity uses only vectors already stored by the run's embedder; negative
 similarity is clipped at zero. Ties use node id. Lambda is 0.50, 0.70 or 0.90.
 Selection order changes; text and candidate membership do not.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** LoCoMo multi recall / full support, 4k then 8k: lambda 0.50 gives
+0.410/0.148, 0.585/0.407; lambda 0.70 gives 0.460/0.222, 0.634/0.444; lambda
+0.90 gives 0.469/0.241, 0.640/0.407. At 4k lambda 0.90 gains +0.022 multi
+recall [0.000,+0.050] and +0.019 full support [0.000,+0.056] versus `limbo`;
+at 8k its CIs include zero for both. LongMemEval is negative: multi recall/full
+support is 0.284/0.062, 0.438/0.156 at lambda 0.50, 0.341/0.094, 0.472/0.219
+at lambda 0.70, and 0.383/0.156, 0.566/0.344 at lambda 0.90. Even the best
+MMR loses multi recall at 8k. Latency on LongMemEval is about 170-216 ms/load.
+
+**Verdict.** **Drop MMR as a standalone candidate.** It sometimes helps LoCoMo
+at 4k but loses on LongMemEval, so it fails the no-loss bar. Any future MMR
+combination must be separately validated and cannot be justified by LoCoMo
+alone. Full TaskWorld results are pending manager.
 
 ### 3.3 Query-facet coverage
 
@@ -172,7 +225,17 @@ full weight; later coverage gains zero. Greedily maximise
 0.50 or 0.75. The coverage objective is monotone submodular; relevance is a
 modular additive term. Cost-aware submodular optimisation is not claimed.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** On LoCoMo all alpha values give the same loads: multi recall/full
+support 0.457/0.222 at 4k and 0.635/0.426 at 8k; the 4k multi-recall gain is
++0.010 [0.000,+0.026]. LongMemEval reverses that result: alpha 0.25/0.50
+gives 0.228/0.094 at 4k and 0.537/0.281 at 8k; alpha 0.75 gives 0.232/0.094
+and 0.537/0.281. At 4k multi recall falls -0.155 [-0.270,-0.029] for alpha
+0.25; at 8k full support falls -0.125 [-0.250,-0.031]. Some all-task means
+improve but that does not repair the multi-evidence loss. Latency is about
+56-70 ms/load on LongMemEval after the output-equivalent lazy-greedy change.
+
+**Verdict.** **Drop.** Coverage is not a safe no-loss method: it buys a small
+LoCoMo 4k gain with substantial LongMemEval multi-evidence losses.
 
 ### 3.4 Value-density packing
 
@@ -186,7 +249,17 @@ by a mix of min-max normalised Limbo score and nonnegative score divided by
 cost, then first-fit pack. Density is 0, 0.50 or 1.00. The zero variant is the
 normalised-score control; it differs from raw Limbo order only by ties.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** LoCoMo multi recall / full support at density 1 is 0.358/0.130
+at 4k and 0.516/0.315 at 8k, versus `limbo` 0.447/0.222 and 0.631/0.426.
+Its multi-recall deltas are -0.090 [-0.147,-0.039] and -0.115 [-0.192,-0.044].
+LongMemEval gives 0.253/0.094 at 4k and 0.422/0.188 at 8k, versus baseline
+0.383/0.156 and 0.592/0.406. Density 0.50 leaves target metrics at v2 levels;
+density 0 is the normalised-score control. Latency is about 64-77 ms/load on
+LongMemEval.
+
+**Verdict.** **Drop pure density; no reason to combine the mixture.** Score
+per token selects short nodes instead of needed evidence. This negative result
+concerns this greedy proxy, not a claim about exact knapsack optimisation.
 
 ### 3.5 Near-duplicate removal
 
@@ -200,7 +273,15 @@ full folded node text (or label when text is empty), then candidates whose
 cosine similarity to any retained candidate is at least 0.95, 0.98 or 1.00.
 Retained order is otherwise unchanged.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** Threshold 0.98 and 1.00 reproduce v2 on LoCoMo: multi
+recall/full support 0.447/0.222 at 4k, 0.635/0.426 at 8k. Threshold 0.95
+matches at 4k but falls to 0.626/0.407 at 8k. LongMemEval also does not
+improve on its baseline: all thresholds give multi recall 0.383 at 4k and
+0.581 at 8k, versus `limbo` 0.383/0.592. It is expensive: about 190-319 ms/load
+on LongMemEval, versus 34-43 ms for `limbo`.
+
+**Verdict.** **Drop.** Near-duplicate removal is mostly a no-op on the measured
+suites and does not raise the target; it adds substantial latency.
 
 ### 3.6 Pool size versus order
 
@@ -213,7 +294,15 @@ backfill sizes and no score threshold. All use Limbo's order and four relation
 lines. The diagnostic above already shows that v2 repairs pool membership much
 more than packed recall on LoCoMo.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** V1/v2 controls match their baselines. On LoCoMo the wide pool
+gives 0.447/0.241 multi recall/full support at 4k and 0.635/0.426 at 8k; it
+lowers all-task recall from v2's 0.685 to 0.650 at 4k. On LongMemEval it gives
+0.357/0.094 at 4k and 0.576/0.375 at 8k, versus v1's 0.383/0.156 and
+0.592/0.406. V2 improves LongMemEval all-task recall at 8k from 0.691 to
+0.760 but does not improve the target.
+
+**Verdict.** **Keep v2 as the base pool; drop the wide pool.** Pool widening
+alone does not fix packing and can hurt both target and all-task recall.
 
 ### 3.7 Component rank fusion
 
@@ -228,7 +317,15 @@ list is retained after the fused scored list and is not treated as a fused
 component. This is the only condition family that intentionally replaces
 Limbo's scored ranking. k is 20, 60 or 100.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** On LoCoMo, k100 gives multi recall/full support 0.452/0.241 at
+4k and 0.649/0.444 at 8k, with all-task recall never above baseline. On
+LongMemEval it gives 0.378/0.125 at 4k and 0.498/0.250 at 8k, versus baseline
+0.383/0.156 and 0.592/0.406. At 8k multi recall falls -0.094 [-0.184,-0.015]
+and full support -0.156 [-0.281,-0.062]. k20 and k60 are also negative.
+Latency is about 72-100 ms/load on LongMemEval.
+
+**Verdict.** **Drop RRF.** Its small LoCoMo gains do not transfer to
+LongMemEval; it fails the no-loss requirement.
 
 ### 3.8 Per-source quotas
 
@@ -244,46 +341,57 @@ allowance of `budget * reserve / 3` each, then fill all remaining space in the
 original Limbo order. Reserve is 0.25, 0.50 or 0.75. The final scan reuses
 unused allowances and cannot exceed budget.
 
-**Results.** Pending. **Verdict.** Pending.
+**Results.** Reserve 0.25 and 0.50 reproduce v2 on LoCoMo. Reserve 0.75
+changes only full support at 4k, +0.019 [0.000,+0.056] versus `limbo`. On
+LongMemEval reserve 0.25 gives multi recall/full support 0.409/0.188 at 4k,
++0.026 [0.000,+0.062] and +0.031 [0.000,+0.094], but matches v2 at 8k. Reserve
+0.75 drops to 0.362/0.094 at 4k. Latency is about 53-72 ms/load on
+LongMemEval.
+
+**Verdict.** **Do not select quotas.** Reserve 0.25 is a possible future
+sensitivity check, but it does not improve the target on LoCoMo and is not a
+consistent gain over `limbo`.
 
 ## 4. Cross-suite scorecard and ranked shortlist
 
-The complete LoCoMo scorecard is
-`evals/reports/2026-11-24-0ba7113-research-packing.md`, generated with
-`python -m evals.multi_evidence --score` from the full 12,012-row CSV. It
-includes all 24 research parameterisations plus `limbo` and `limbo_v2`,
-paired bootstrap CIs, latency and summed score. **It is LoCoMo-only, not the
-required three-suite acceptance report.** No test split was run.
+The two-suite scorecard is
+`evals/reports/2026-11-26-04abd44-research-packing.md`, generated with
+`python -m evals.multi_evidence --score` from the completed 12,012-row LoCoMo
+and 4,888-row LongMemEval CSVs. It includes all 24 research parameterisations,
+`limbo`, `limbo_v2`, paired bootstrap CIs, latency and summed score. The
+LoCoMo-only original is `evals/reports/2026-11-24-0ba7113-research-packing.md`.
+**TaskWorld is not in these scorecards; the three-suite acceptance report is
+still pending.** No test split was run.
 
-| Rank | Manager action | LoCoMo multi recall + full support score | Evidence and limitation |
+| Rank | Manager action | Two-suite multi recall + full support | Evidence and limitation |
 |---|---|---:|---|
-| 1 | **Keep `r_packing_render0`** | **2.047** vs limbo 1.726, limbo_v2 1.731 | Best target and all-task score; test on all three dev suites before production |
-| 2 | **Consider `r_packing_mmr90` on render0 only** | 1.757 | Smaller, window-dependent gain; about 400 ms/load, needs optimisation and validation |
-| 3 | **Optional `r_packing_rrf100` sensitivity run** | 1.786 | No all-task improvement and uncertain multi gain; lower priority than MMR |
-| 4 | **Keep v2 pool as the base** | 1.731 | Pool absence drops sharply on LoCoMo; wide pool hurts 4k all-task recall |
+| 1 | **Only candidate: `r_packing_render0`** | **3.991** vs limbo 3.263, v2 3.221 | Gains on both measured suites; TaskWorld and relation-loss risk still open |
+| 2 | **Use v2 as the base pool** | 3.221 | Wider pool does not improve target and hurts some all-task metrics |
+| 3 | **No other selection for now** | See full scorecard | MMR, coverage, density, dedup, RRF and quotas do not consistently help |
 
-The other families should not be combined on current evidence: coverage is
-slow and only helps 4k; pure density significantly hurts; dedup is mostly a
-no-op and expensive; quotas are mostly a no-op.
+### Optimisation and regression verification
 
-### Incomplete runs and resource limitation
+The committed selector implementations use matrix similarity updates for MMR,
+lazy greedy selection for coverage, batched similarity checks for dedup, and
+Limbo's monotone-counter render-skip bound. Their method parameters and
+selection semantics did not change. The full optimised LoCoMo rerun has zero
+non-latency differences in all 12,012 rows against the original CSV. Smoke
+checks against the original implementation also matched exactly for all nine
+MMR/coverage/dedup parameterisations across four budgets.
 
-Full TaskWorld dev and LongMemEval dev grids were launched with all methods,
-then TaskWorld seed 0 and reduced LongMemEval recovery grids were attempted.
-They exceeded the two-hour job limit without writing CSVs. The original
-O(n^2) Python loops are a real scalability problem on large candidate pools.
-The host also reached 5.8 GiB RAM with nearly all 9 GiB swap used, with other
-research sessions' workers active. Those runs are not evidence for or against
-a method and no numbers are inferred from them.
+Earlier unoptimised TaskWorld and LongMemEval attempts timed out without CSVs.
+The successful completed grids use the verified optimised implementation.
+Latency remains a shared-host measurement, not an isolated microbenchmark.
 
-An optimisation attempt (matrix MMR, lazy coverage, batched dedup and a
-render-skip bound) was reverted before committing because the host was too
-loaded to complete its equivalence check or smoke tests. The committed module
-is the original, previously tested version used for the LoCoMo CSV. A rerun
-should first validate an output-equivalent lazy-greedy/vectorised selector and
-cache backfill vectors/text scores, then run per-world CSVs to avoid losing a
-whole grid to a timeout. Latency here is from a shared, resource-constrained
-host, not an isolated benchmark.
+### Incomplete work handed to manager
+
+The TaskWorld grid never completed a CSV in this service, including a
+single-worker attempt that hit the background time limit. The manager reported
+2,470 MB usage over a 2,457 MB service cap and moved remaining grid runs to
+their machine. The corrected TaskWorld and LongMemEval field audits are also
+incomplete and are marked pending manager. No further runs were launched after
+that handoff instruction. No TaskWorld or LongMemEval raw audit JSONL is
+committed; the completed LoCoMo raw JSONL is also excluded under R12.
 
 ## 5. Considered and skipped, or out of scope
 
@@ -318,3 +426,54 @@ host, not an isolated benchmark.
   -> passed; collection reports 191 fast tests, with one slow test skipped.
 - Repository-wide `env/bin/python -m ruff check . && env/bin/python -m ruff format --check .`
   -> passed, 156 files already formatted.
+- Original vs optimised LoCoMo CSV comparison: 12,012 rows, **zero differences**
+  in every non-latency field.
+- LoCoMo field audit: 462 load points completed (231 tasks x two windows).
+- TaskWorld grid: no completed CSV; **pending, run by manager**.
+- Corrected TaskWorld and LongMemEval field audits: **pending, run by manager**.
+- Final handoff Ruff and research tests: run again before the handoff commit;
+  see commit record.
+
+## 7. Manager reproduction commands
+
+Run from the repository root, with the public data in `evals/data/` and the
+model cached. Use dev splits only. The conditions below are all 24 declared
+variants plus `limbo` and `limbo_v2`; no new parameter values are added.
+
+```bash
+export HF_HUB_OFFLINE=1
+export OUT="$TMPDIR/t114-manager"
+mkdir -p "$OUT"
+
+# TaskWorld grid. Use jobs=1 if memory is constrained.
+env/bin/python -m evals.run --suite dev --embedder model2vec \
+  --windows 4096,8192 --store memory --jobs 1 \
+  --conditions limbo,limbo_v2,r_packing_render0,r_packing_render1,r_packing_render2,r_packing_mmr50,r_packing_mmr70,r_packing_mmr90,r_packing_coverage25,r_packing_coverage50,r_packing_coverage75,r_packing_density0,r_packing_density50,r_packing_density100,r_packing_dedup95,r_packing_dedup98,r_packing_dedup100,r_packing_pool_v1,r_packing_pool_v2,r_packing_pool_wide,r_packing_rrf20,r_packing_rrf60,r_packing_rrf100,r_packing_quota25,r_packing_quota50,r_packing_quota75 \
+  --out-dir "$OUT" --tag taskworld
+
+# Corrected field audits. Each appends JSONL to its fresh output path.
+# The outputs contain public-benchmark text: do not commit them (R12).
+env/bin/python context/research/T-114-field-audit.py \
+  --suite dev --out "$OUT/field-taskworld.jsonl"
+env/bin/python context/research/T-114-field-audit.py \
+  --suite longmemeval --split dev --out "$OUT/field-longmemeval.jsonl"
+```
+
+For the full three-suite scorecard, use the new TaskWorld CSV plus the LoCoMo
+and LongMemEval CSVs from the successful runs. They were left outside the repo
+under this session's `$TMPDIR/t114/optimised/`; if those are unavailable, rerun
+the two public suites with the same condition list, windows and store flags.
+
+```bash
+env/bin/python -m evals.multi_evidence \
+  --runs "$OUT"/*dev-model2vec*.csv \
+  --baseline limbo --score --label "T-114 packing, three dev suites" \
+  --out evals/reports/$(date +%F)-$(git rev-parse --short HEAD)-research-packing.md
+```
+
+The field script derives budgets with `compute_budget` and uses
+`render_stm(bt, step)` with the runner's `CharTokenCounter`. This is the same
+counter that `frame_tokens(stm_text, counter)` applies in the runner for these
+STM strings, so it reproduces the runner budgets. It reads store contents and
+blinded tasks only, not gold, answers or world metadata. It appends records, so
+use a fresh JSONL path for each complete audit.
