@@ -6,7 +6,7 @@
 
 Same arguments as AMB's `amb` command (see evals/amb/README.md). Additions:
   * memory provider `archive` (evals/amb/provider.py)
-  * LLMs `openrouter` and `nvidia`: AMB's OpenAI client pointed at that
+  * LLMs `openrouter`, `nvidia` and `rewind`: AMB's OpenAI client pointed at that
     OpenAI-compatible endpoint with temperature 0, matching AMB's GeminiLLM
     (temperature=0.0). Select per role with OMB_ANSWER_LLM / OMB_JUDGE_LLM and
     the model ids in OMB_ANSWER_MODEL / OMB_JUDGE_MODEL. The leaderboard pair
@@ -22,8 +22,11 @@ install loads. Selecting one of those providers then fails, by design.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
+import threading
+import time
 import types
 
 _OPTIONAL = {
@@ -61,7 +64,76 @@ def stub_optional() -> None:
 ENDPOINTS = {
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
+    "rewind": ("https://api.rewind.ai/v1", "REWIND_API_KEY"),
 }
+
+
+# Endpoints whose models may ignore `response_format` on long prompts (Rewind's
+# DeepSeek V4 Flash answers LoCoMo prompts in prose): the schema also goes into the
+# prompt, the reply is parsed leniently, and malformed replies are retried.
+LENIENT = {"rewind", "nvidia"}
+_TRANSIENT = ("429", "rate", "502", "503", "504", "timeout", "overloaded", "quota", "connection")
+
+# Requests per minute the endpoint allows (NIM: 20). Enforced before each call, so
+# threads queue instead of hitting 429s; process-wide, shared by answer and judge.
+_RPM_LOCK = threading.Lock()
+_NEXT_SLOT = [0.0]
+
+
+def _throttle(rpm: float) -> None:
+    interval = 60.0 / rpm
+    with _RPM_LOCK:
+        now = time.monotonic()
+        start = max(now, _NEXT_SLOT[0])
+        _NEXT_SLOT[0] = start + interval
+    if start > now:
+        time.sleep(start - now)
+
+
+def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8) -> dict:
+    from evals.amb.claude_llm import parse_reply, schema_instruction
+
+    rpm = float(os.environ.get("OMB_RPM", "20"))
+
+    body = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "response",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": schema.properties,
+                "required": schema.required,
+                "additionalProperties": False,
+            },
+        },
+    }
+    messages = [{"role": "user", "content": prompt + schema_instruction(schema)}]
+    delay, last = 5.0, None
+    for _ in range(attempts):
+        _throttle(rpm)
+        try:
+            r = client.chat.completions.create(
+                model=model, messages=messages, max_tokens=4096, response_format=body
+            )
+            data = parse_reply(r.choices[0].message.content or "")
+            if isinstance(data, dict) and all(k in data for k in schema.required):
+                return data
+            last = ValueError(f"reply does not match schema: {str(data)[:200]}")
+            if log := os.environ.get("AMB_BAD_JSON_LOG"):
+                with open(log, "a", encoding="utf-8") as f:
+                    text = r.choices[0].message.content or ""
+                    row = {"model": model, "finish": r.choices[0].finish_reason, "head": text[:300]}
+                    f.write(json.dumps(row) + "\n")
+        except Exception as e:  # classify below, re-raise the rest
+            last = e
+            if not any(t in str(e).lower() for t in _TRANSIENT):
+                raise
+            resp = getattr(e, "response", None)
+            wait = resp.headers.get("retry-after") if resp is not None else None
+            time.sleep(min(float(wait), 3600.0) if wait and wait.isdigit() else delay)
+            delay = min(delay * 2, 300.0)
+    raise RuntimeError(f"{model}: failed after {attempts} attempts: {last}")
 
 
 def _compat_llm(name: str):
@@ -92,6 +164,11 @@ def _compat_llm(name: str):
         @property
         def model_id(self) -> str:
             return f"{name}:{self._model}"
+
+        if name in LENIENT:
+
+            def generate(self, prompt, schema):
+                return lenient_generate(self._client, self._model, prompt, schema)
 
     CompatLLM.__name__ = f"{name.capitalize()}LLM"
     return CompatLLM
