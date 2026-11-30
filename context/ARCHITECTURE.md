@@ -78,7 +78,12 @@ For a node `n` with vector `v_n` (0 if none):
 ### 2.4 Packing
 
 1. Drop candidates with `score < C.min_score`. Order: pinned first (in pin order), then `score` descending, ties by id.
-2. `prefer` = ids of all kept candidates. Each block = `render_node(node, node_relations(store, id, 4, prefer))`; `entry.tokens = counter.count(block + "\n")`.
+2. `prefer` = ids of all kept candidates. Relation lines follow `C.relations` (ADR-0013):
+   - `"always"` (v1, v2; "force links"): each block = `render_node(node, node_relations(store, id, 4, prefer))` while packing.
+   - `"never"`: each block = `render_node(node)` (header and text only).
+   - `"auto"` (default, v3; "links only if room"): pack with `"never"` blocks, then walk the loaded entries in pack order and swap in the block with relations whenever the swap still fits the budget. Links never displace a node, so `"auto"` loads exactly the `"never"` set.
+
+   `entry.tokens = counter.count(block + "\n")` of the final block.
 3. First-fit greedy: walk the order, add a block if `used + tokens <= budget`, otherwise skip it and keep walking (a smaller block later may still fit). Pins come first in the walk, so they win any contest for space; a pin that does not fit at all stays pinned but is not loaded (and is listed in `evicted` if it was loaded before).
 4. v2 (ADR-0011): if `C.backfill_k > 0`, the walk continues after the scored candidates through the top `backfill_k` nodes of a hybrid ranking (RRF of kNN for every query and full text on task plus focus), skipping nodes already ranked, with the same `prefer` set. Backfill only uses budget the scored candidates left, so v1 entries never change.
 5. `render()` = blocks joined by `"\n"` in pack order. Invariant: `counter.count(render()) <= budget` for `CharTokenCounter`.

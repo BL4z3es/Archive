@@ -282,6 +282,11 @@ class LimboConfig:
     # v2 (ADR-0011): when > 0, kNN seeds per query = max(seed_k, budget // seed_tokens),
     # so the candidate pool grows with the window. 0 = v1 behaviour.
     seed_tokens: int = 0
+    # ADR-0013: relation lines in rendered blocks. "auto": pack nodes without them,
+    # then add them back in load order while the budget lasts (links only if room).
+    # "always": every block carries its relations while packing (v1/v2 behaviour,
+    # "force links"). "never": header and text only.
+    relations: str = "auto"
 
 
 @dataclass(frozen=True, slots=True)

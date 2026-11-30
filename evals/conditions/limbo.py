@@ -31,10 +31,17 @@ FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
 
 
 def frozen_config(key: str = "limbo_config") -> dict:
-    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
+    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json).
+
+    The v1 and v2 configs were frozen before ADR-0013 made `relations="auto"`
+    the default, so they pin the relation rendering they were tuned and tested
+    with ("always"); their published numbers reproduce exactly."""
+    cfg = {}
     if FROZEN_PATH.exists():
-        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
-    return {}
+        cfg = dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
+    if key in ("limbo_config", "limbo_v2_config"):
+        cfg.setdefault("relations", "always")
+    return cfg
 
 
 class LimboCondition:
@@ -143,3 +150,18 @@ def _v2(**kw):
     """Post-hoc v2 (ADR-0011): v1 plus budget backfill. Designed after the v1
     test results at 32k+ windows; see docs/RESULTS.md section 6."""
     return LimboCondition("limbo_v2", **{**frozen_config("limbo_v2_config"), **kw})
+
+
+@register("limbo_v3")
+def _v3(**kw):
+    """v3 (ADR-0013): frozen v2 with relation lines only if room (`relations="auto"`).
+    Designed after the T-114 dev results (render0, which was built on v2)."""
+    return LimboCondition(
+        "limbo_v3", **{**frozen_config("limbo_v2_config"), "relations": "auto", **kw}
+    )
+
+
+@register("limbo_v1_auto")
+def _v1_auto(**kw):
+    """Ablation for v3: frozen v1 (no backfill) with relations="auto"."""
+    return LimboCondition("limbo_v1_auto", **{**frozen_config(), "relations": "auto", **kw})

@@ -19,6 +19,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-113](T-113-research-graph.md) | Research: graph and structure (PPR, hubs, sessions, windows) | worker | T-111 | in_progress |
 | [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
 | [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
+| [T-116](T-116-limbo-v3-relations.md) | Limbo v3: relation lines only if room (ADR-0013) | manager | T-114 | in_progress |
 
 ## Approvals log
 
@@ -29,6 +30,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-11-15 | Frozen v1 config (`evals/configs/frozen.json`, `dc03913`) before any test run | Accepted | manager |
 | 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
 | 2026-11-23 | ADR-0012: AMB as an external harness (own environment, never an Archive dependency) | Accepted | manager, on Unal's instruction |
+| 2026-11-30 | ADR-0013: Limbo v3, relation lines only if room, option to force links | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed

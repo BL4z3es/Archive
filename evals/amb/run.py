@@ -186,6 +186,11 @@ def main() -> None:
     from evals.amb.provider import ArchiveMemoryProvider
 
     MEMORY["archive"] = ArchiveMemoryProvider
+    if n := os.environ.get("OMB_CONCURRENCY"):
+        # Queries in flight per provider (AMB default 4). Slow reasoning models need
+        # more in flight for the OMB_RPM throttle, not latency, to set the pace.
+        for cls in MEMORY.values():
+            cls.concurrency = int(n)
     for name in ENDPOINTS:
         amb_llm.REGISTRY[name] = _compat_llm(name)
     from evals.amb.claude_llm import ClaudeAgentLLM

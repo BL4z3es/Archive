@@ -280,3 +280,52 @@ def test_v2_seed_tokens_scale_with_budget(store):
     assert lim._seed_k(50) == 1 and lim._seed_k(1_000) == 10 and lim._seed_k(None) == 1
     v1 = Limbo(store, EMB, config=replace(CFG, seed_k=1))
     assert v1._seed_k(1_000_000) == 1
+
+
+# --------------------------------------------------- relation rendering (ADR-0013)
+def _load(store, mode, budget):
+    lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, relations=mode))
+    rep = lim.preload(stm_for("rover"), budget)
+    return lim, rep
+
+
+def test_relation_modes_with_room_to_spare(store):
+    always, _ = _load(store, "always", 10_000)
+    auto, _ = _load(store, "auto", 10_000)
+    never, _ = _load(store, "never", 10_000)
+    assert always.node_ids == auto.node_ids == never.node_ids
+    assert "relations:" in always.render()
+    assert auto.render() == always.render()  # room for every link: auto = always
+    assert "relations:" not in never.render()
+
+
+def test_auto_loads_at_least_what_never_loads_and_fits_budget(store):
+    never_full, _ = _load(store, "never", 10_000)
+    tight = CharTokenCounter().count(never_full.render() + "\n") // 2
+    for budget in (tight, tight + 15, tight + 40):
+        never, _ = _load(store, "never", budget)
+        auto, rep = _load(store, "auto", budget)
+        always, _ = _load(store, "always", budget)
+        assert auto.node_ids == never.node_ids  # links never displace a node
+        assert len(auto.node_ids) >= len(always.node_ids)
+        assert rep.used_tokens <= budget
+        assert rep.used_tokens == sum(e.tokens for e in auto.entries)
+
+
+def test_auto_adds_links_in_load_order_only_while_budget_lasts(store):
+    never_full, _ = _load(store, "never", 10_000)
+    exact = sum(e.tokens for e in never_full.entries)
+    auto, rep = _load(store, "auto", exact)  # exactly the nodes, no room for links
+    assert "relations:" not in auto.render() and rep.used_tokens == exact
+    first = auto.entries[0]
+    with_links, _ = _load(store, "always", 10_000)
+    extra = {e.node_id: e.tokens for e in with_links.entries}[first.node_id] - first.tokens
+    if extra > 0:  # room for exactly the first entry's links
+        auto2, rep2 = _load(store, "auto", exact + extra)
+        assert auto2.entries[0].tokens == first.tokens + extra
+        assert rep2.used_tokens <= exact + extra
+
+
+def test_unknown_relation_mode_rejected(store):
+    with pytest.raises(ValueError, match="relations"):
+        Limbo(store, EMB, CharTokenCounter(), replace(CFG, relations="sometimes"))

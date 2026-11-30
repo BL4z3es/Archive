@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -41,6 +41,8 @@ STEP_WEIGHT = 0.5
 # Archived TASK nodes are history: reachable through tools, never preloaded,
 # seeded or traversed (they link to everything a past task used).
 LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
+RELATION_MODES = ("auto", "always", "never")  # LimboConfig.relations (ADR-0013)
+MAX_RELATIONS = 4
 
 
 @dataclass
@@ -75,6 +77,11 @@ class Limbo:
         self.embedder = embedder
         self.counter = counter
         self.config = config or LimboConfig()
+        if self.config.relations not in RELATION_MODES:
+            raise ValueError(
+                f"LimboConfig.relations must be one of {RELATION_MODES}, "
+                f"not {self.config.relations!r}"
+            )
         self.clear()
 
     # ---------------------------------------------------------- properties
@@ -293,7 +300,9 @@ class Limbo:
         before = self.node_ids
         entries: list[LimboEntry] = []
         blocks: dict[str, str] = {}
+        nodes = {}
         used = 0
+        mode = self.config.relations
         # A rendered block is never shorter than its header and text lines, and the
         # char counter is monotone in length, so a node whose bound already overflows
         # is skipped before its relations are fetched. Same result, far fewer renders.
@@ -302,9 +311,12 @@ class Limbo:
             node = self.store.get_node(nid)
             if node is None:
                 continue
-            if bound and used + self.counter.count(render_node(node) + "\n") > budget:
-                continue
-            block = render_node(node, node_relations(self.store, nid, 4, prefer))
+            if mode == "always":
+                if bound and used + self.counter.count(render_node(node) + "\n") > budget:
+                    continue
+                block = render_node(node, node_relations(self.store, nid, MAX_RELATIONS, prefer))
+            else:  # auto, never: nodes first, header and text only
+                block = render_node(node)
             tokens = self.counter.count(block + "\n")
             if used + tokens > budget:
                 continue
@@ -317,7 +329,24 @@ class Limbo:
                            base.hops if base else 0)
             )  # fmt: skip
             blocks[nid] = block
+            nodes[nid] = node
             used += tokens
+
+        if mode == "auto":  # links only if room: add relations back, in load order
+            for i, entry in enumerate(entries):
+                if used >= budget:
+                    break
+                nid = entry.node_id
+                rels = node_relations(self.store, nid, MAX_RELATIONS, prefer)
+                if not rels:
+                    continue
+                block = render_node(nodes[nid], rels)
+                tokens = self.counter.count(block + "\n")
+                if used - entry.tokens + tokens > budget:
+                    continue
+                used += tokens - entry.tokens
+                blocks[nid] = block
+                entries[i] = replace(entry, tokens=tokens)
 
         self._entries, self._blocks = entries, blocks
         self._last_stm, self._last_budget = stm, budget
