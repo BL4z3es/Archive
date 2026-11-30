@@ -94,6 +94,11 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
     from evals.amb.claude_llm import parse_reply, schema_instruction
 
     rpm = float(os.environ.get("OMB_RPM", "20"))
+    # OMB_REASONING_EFFORT="model=low,other/model=medium": per-model reasoning effort
+    efforts = dict(
+        item.split("=", 1) for item in os.environ.get("OMB_REASONING_EFFORT", "").split(",") if item
+    )
+    extra = {"reasoning_effort": efforts[model]} if model in efforts else {}
 
     body = {
         "type": "json_schema",
@@ -114,7 +119,11 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
         _throttle(rpm)
         try:
             r = client.chat.completions.create(
-                model=model, messages=messages, max_tokens=4096, response_format=body
+                model=model,
+                messages=messages,
+                max_tokens=4096,
+                response_format=body,
+                extra_body=extra or None,
             )
             data = parse_reply(r.choices[0].message.content or "")
             if isinstance(data, dict) and all(k in data for k in schema.required):
@@ -163,7 +172,9 @@ def _compat_llm(name: str):
 
         @property
         def model_id(self) -> str:
-            return f"{name}:{self._model}"
+            efforts = os.environ.get("OMB_REASONING_EFFORT", "")
+            effort = dict(i.split("=", 1) for i in efforts.split(",") if i).get(self._model)
+            return f"{name}:{self._model}" + (f"@{effort}" if effort else "")
 
         if name in LENIENT:
 
