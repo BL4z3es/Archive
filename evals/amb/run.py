@@ -90,6 +90,49 @@ def _throttle(rpm: float) -> None:
         time.sleep(start - now)
 
 
+# OMB_REPLY_CACHE=<sqlite file>: every valid parsed reply is stored under a hash of
+# (model, reasoning settings, messages). A run killed mid-unit (AMB saves per unit)
+# replays its earlier replies from disk on restart instead of calling the API again.
+_CACHE_LOCK = threading.Lock()
+_CACHE: list = []
+
+
+def reply_key(model: str, extra: dict, messages: list) -> str:
+    import hashlib
+
+    blob = json.dumps([model, extra, messages], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _cache_db():
+    path = os.environ.get("OMB_REPLY_CACHE")
+    if not path:
+        return None
+    if not _CACHE:
+        import sqlite3
+
+        db = sqlite3.connect(path, check_same_thread=False)
+        db.execute("CREATE TABLE IF NOT EXISTS reply (key TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        db.commit()
+        _CACHE.append(db)
+    return _CACHE[0]
+
+
+def _cache_get(key: str) -> dict | None:
+    with _CACHE_LOCK:
+        db = _cache_db()
+        row = db.execute("SELECT data FROM reply WHERE key = ?", (key,)).fetchone() if db else None
+    return json.loads(row[0]) if row else None
+
+
+def _cache_put(key: str, data: dict) -> None:
+    with _CACHE_LOCK:
+        db = _cache_db()
+        if db:
+            db.execute("INSERT OR REPLACE INTO reply VALUES (?, ?)", (key, json.dumps(data)))
+            db.commit()
+
+
 def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8) -> dict:
     from evals.amb.claude_llm import parse_reply, schema_instruction
 
@@ -114,6 +157,9 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
         },
     }
     messages = [{"role": "user", "content": prompt + schema_instruction(schema)}]
+    key = reply_key(model, extra, messages)
+    if (hit := _cache_get(key)) is not None:
+        return hit
     delay, last = 5.0, None
     for _ in range(attempts):
         _throttle(rpm)
@@ -127,6 +173,7 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
             )
             data = parse_reply(r.choices[0].message.content or "")
             if isinstance(data, dict) and all(k in data for k in schema.required):
+                _cache_put(key, data)
                 return data
             last = ValueError(f"reply does not match schema: {str(data)[:200]}")
             if log := os.environ.get("AMB_BAD_JSON_LOG"):

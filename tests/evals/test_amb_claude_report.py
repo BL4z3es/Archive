@@ -140,3 +140,37 @@ def test_one_turn_mode_puts_schema_in_prompt(monkeypatch):
     prompt, kw = seen[0]
     assert "keys answer" in prompt and kw["max_turns"] == 1 and "output_format" not in kw
     assert kw["env"] == {"DISABLE_PROMPT_CACHING": "1"}
+
+
+def test_lenient_generate_caches_replies(monkeypatch, tmp_path):
+    pytest.importorskip("memory_bench")
+    from memory_bench.llm.base import Schema
+
+    from evals.amb import run
+
+    calls = []
+
+    class _Msg:
+        content = '{"answer": "x"}'
+
+    class _Choice:
+        message, finish_reason = _Msg(), "stop"
+
+    class _Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    calls.append(kw)
+                    return types.SimpleNamespace(choices=[_Choice()])
+
+    monkeypatch.setenv("OMB_REPLY_CACHE", str(tmp_path / "cache.sqlite"))
+    monkeypatch.setenv("OMB_RPM", "100000")
+    monkeypatch.setattr(run, "_CACHE", [])
+    s = Schema(properties={"answer": {"type": "string"}}, required=["answer"])
+    assert run.lenient_generate(_Client, "m", "q", s) == {"answer": "x"}
+    assert run.lenient_generate(_Client, "m", "q", s) == {"answer": "x"}
+    assert len(calls) == 1  # second call replayed from disk
+    monkeypatch.setenv("OMB_REASONING_EFFORT", "m=low")
+    run.lenient_generate(_Client, "m", "q", s)
+    assert len(calls) == 2 and calls[1]["extra_body"] == {"reasoning_effort": "low"}
