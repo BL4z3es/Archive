@@ -40,7 +40,7 @@ class CompactRender(LimboCondition):
         super().__init__(name, **config)
         self.kind = kind
 
-    def _render(self, node: Node, relations: Sequence = ()) -> str:
+    def _render(self, node: Node, relations: Sequence = (), ref: str | None = None) -> str:
         return compact_render(node, relations, kind=self.kind)
 
     def load(self, *args, **kwargs):
