@@ -213,7 +213,13 @@ def _compat_llm(name: str):
                 raise ValueError(f"{name}: set OMB_ANSWER_MODEL / OMB_JUDGE_MODEL to a model id")
 
             # a proxy may inject the real key; the client only needs a non-empty one
-            self._client = OpenAI(base_url=base_url, api_key=os.environ.get(key_var, "injected"))
+            # max_retries=0: every retry goes through lenient_generate's throttle; the
+            # client's own retries would bypass it and turn each 429 into a burst
+            self._client = OpenAI(
+                base_url=base_url,
+                api_key=os.environ.get(key_var, "injected"),
+                max_retries=0 if name in LENIENT else 2,
+            )
             self._client.chat.completions = _Temp0(self._client.chat.completions.create)
             self._model = model
 
