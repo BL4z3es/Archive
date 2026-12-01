@@ -60,9 +60,10 @@ class _Unit:
 
 
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1, v2 or v3, not {name!r}")
-    extra = {"v2": V2, "v3": {**V2, "relations": "auto"}}.get(name, {})  # v3: ADR-0013
+    if name not in ("v1", "v2", "v3", "v4"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1, v2, v3 or v4, not {name!r}")
+    v3 = {**V2, "relations": "auto"}  # ADR-0013
+    extra = {"v2": V2, "v3": v3, "v4": {**v3, "ids": "short"}}.get(name, {})  # v4: ADR-0014
     return LimboConfig(**{**frozen_config(), **extra})
 
 

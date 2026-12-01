@@ -43,6 +43,7 @@ STEP_WEIGHT = 0.5
 LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
 RELATION_MODES = ("auto", "always", "never")  # LimboConfig.relations (ADR-0013)
 MAX_RELATIONS = 4
+ID_MODES = ("short", "full")  # LimboConfig.ids (ADR-0014)
 
 
 @dataclass
@@ -77,6 +78,8 @@ class Limbo:
         self.embedder = embedder
         self.counter = counter
         self.config = config or LimboConfig()
+        if self.config.ids not in ID_MODES:
+            raise ValueError(f"LimboConfig.ids must be one of {ID_MODES}, not {self.config.ids!r}")
         if self.config.relations not in RELATION_MODES:
             raise ValueError(
                 f"LimboConfig.relations must be one of {RELATION_MODES}, "
@@ -113,6 +116,8 @@ class Limbo:
         self._entries: list[LimboEntry] = []
         self._blocks: dict[str, str] = {}
         self._pins: list[str] = []
+        self._aliases: dict[str, str] = {}  # node id -> "#n" (ADR-0014), per task
+        self._by_alias: dict[str, str] = {}
         self._task_id: str | None = None
         self._last_stm: ShortTermMemory | None = None
         self._last_budget = 0
@@ -132,6 +137,7 @@ class Limbo:
         return self._pack(stm, budget_tokens, refocus=True)
 
     def pin(self, node_id: str) -> PreloadReport:
+        node_id = self.resolve(node_id)
         if self.store.get_node(node_id) is None:
             raise NotFound(node_id)
         if self._last_stm is None:
@@ -139,6 +145,19 @@ class Limbo:
         if node_id not in self._pins:
             self._pins.append(node_id)
         return self._pack(self._last_stm, self._last_budget, refocus=True)
+
+    def resolve(self, ref: str) -> str:
+        """Node id for a short reference ("#3" or "3") given in this task, else `ref`."""
+        key = ref.strip()
+        key = key if key.startswith("#") else f"#{key}"
+        return self._by_alias.get(key, ref)
+
+    def _ref(self, node_id: str) -> str | None:
+        """Header reference: the node's short alias (existing or next free), or
+        None for full ids. A new alias is committed only when the node is packed."""
+        if self.config.ids != "short":
+            return None
+        return self._aliases.get(node_id) or f"#{len(self._aliases) + 1}"
 
     def unpin(self, node_id: str) -> None:
         if node_id in self._pins:
@@ -311,12 +330,14 @@ class Limbo:
             node = self.store.get_node(nid)
             if node is None:
                 continue
+            ref = self._ref(nid)
             if mode == "always":
-                if bound and used + self.counter.count(render_node(node) + "\n") > budget:
+                if bound and used + self.counter.count(render_node(node, (), ref) + "\n") > budget:
                     continue
-                block = render_node(node, node_relations(self.store, nid, MAX_RELATIONS, prefer))
+                rels = node_relations(self.store, nid, MAX_RELATIONS, prefer)
+                block = render_node(node, rels, ref)
             else:  # auto, never: nodes first, header and text only
-                block = render_node(node)
+                block = render_node(node, (), ref)
             tokens = self.counter.count(block + "\n")
             if used + tokens > budget:
                 continue
@@ -331,6 +352,9 @@ class Limbo:
             blocks[nid] = block
             nodes[nid] = node
             used += tokens
+            if ref is not None and nid not in self._aliases:  # commit the alias
+                self._aliases[nid] = ref
+                self._by_alias[ref] = nid
 
         if mode == "auto":  # links only if room: add relations back, in load order
             for i, entry in enumerate(entries):
@@ -340,7 +364,7 @@ class Limbo:
                 rels = node_relations(self.store, nid, MAX_RELATIONS, prefer)
                 if not rels:
                     continue
-                block = render_node(nodes[nid], rels)
+                block = render_node(nodes[nid], rels, self._aliases.get(nid))
                 tokens = self.counter.count(block + "\n")
                 if used - entry.tokens + tokens > budget:
                     continue

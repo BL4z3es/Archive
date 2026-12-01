@@ -33,14 +33,16 @@ FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
 def frozen_config(key: str = "limbo_config") -> dict:
     """A LimboConfig frozen after dev tuning (evals/configs/frozen.json).
 
-    The v1 and v2 configs were frozen before ADR-0013 made `relations="auto"`
-    the default, so they pin the relation rendering they were tuned and tested
-    with ("always"); their published numbers reproduce exactly."""
+    The v1 and v2 configs were frozen before ADR-0013 made `relations="auto"` and
+    ADR-0014 made `ids="short"` the defaults, so they pin the rendering they were
+    tuned and tested with ("always", "full"); their published numbers reproduce
+    exactly. v3 (built on the v2 config) therefore keeps full ids too."""
     cfg = {}
     if FROZEN_PATH.exists():
         cfg = dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
     if key in ("limbo_config", "limbo_v2_config"):
         cfg.setdefault("relations", "always")
+        cfg.setdefault("ids", "full")  # ADR-0014: frozen before short ids
     return cfg
 
 
@@ -165,3 +167,10 @@ def _v3(**kw):
 def _v1_auto(**kw):
     """Ablation for v3: frozen v1 (no backfill) with relations="auto"."""
     return LimboCondition("limbo_v1_auto", **{**frozen_config(), "relations": "auto", **kw})
+
+
+@register("limbo_v4")
+def _v4(**kw):
+    """v4 (ADR-0014): v3 with short node references ("#3") in block headers."""
+    cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+    return LimboCondition("limbo_v4", **{**cfg, **kw})

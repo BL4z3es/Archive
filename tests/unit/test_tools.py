@@ -92,3 +92,13 @@ def test_pin(setup):
 def test_bad_input_never_raises(setup, name, args):
     _, tools, _ = setup
     assert tools.call(name, args).startswith("error")
+
+
+def test_tools_accept_short_limbo_ids(setup):
+    s, tools, limbo = setup
+    limbo.preload(limbo._last_stm, 10_000)  # room to load: aliases #1.. exist
+    first = limbo.node_ids[0]
+    label = s.get_node(first).label
+    assert tools.call("ltm_node", {"node_id": "#1"}).startswith(f"[concept] {label}")
+    assert tools.call("ltm_history", {"node_id": "#1"}).startswith(f"history of {first}")
+    assert tools.call("ltm_node", {"node_id": "#99"}) == "not found: #99"

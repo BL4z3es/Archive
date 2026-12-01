@@ -17,3 +17,9 @@ def test_v3_is_v2_with_auto_relations():
     for f in ("expand_decay", "seed_k", "hop_decay", "backfill_k", "seed_tokens"):
         assert getattr(v2, f) == getattr(v3, f)
     assert v3.backfill_k > 0
+
+
+def test_v4_is_v3_with_short_ids():
+    v3, v4 = make("limbo_v3").config, make("limbo_v4").config
+    assert v3.ids == "full" and make("limbo").config.ids == "full"
+    assert v4.ids == "short" and v4.relations == "auto" and v4.backfill_k == v3.backfill_k

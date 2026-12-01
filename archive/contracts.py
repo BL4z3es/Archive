@@ -287,6 +287,9 @@ class LimboConfig:
     # "always": every block carries its relations while packing (v1/v2 behaviour,
     # "force links"). "never": header and text only.
     relations: str = "auto"
+    # ADR-0014: node references in rendered headers. "short": "(#3)", a per-task
+    # alias that tools resolve back to the node id. "full": "(id=<node id>)" (v1-v3).
+    ids: str = "short"
 
 
 @dataclass(frozen=True, slots=True)

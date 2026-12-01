@@ -16,8 +16,9 @@ from archive.contracts import LongTermStore, Node
 Relation = tuple[str, str, str]  # (direction "out" | "in", relation, other label)
 
 
-def render_node(node: Node, relations: Sequence[Relation] = ()) -> str:
-    lines = [f"[{node.kind}] {node.label} (id={node.id})"]
+def render_node(node: Node, relations: Sequence[Relation] = (), ref: str | None = None) -> str:
+    """`ref` replaces the node id in the header (Limbo's short ids, ADR-0014)."""
+    lines = [f"[{node.kind}] {node.label} ({ref or f'id={node.id}'})"]
     if node.text:
         lines.append(f"  {node.text}")
     if relations:

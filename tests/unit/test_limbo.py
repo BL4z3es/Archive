@@ -329,3 +329,43 @@ def test_auto_adds_links_in_load_order_only_while_budget_lasts(store):
 def test_unknown_relation_mode_rejected(store):
     with pytest.raises(ValueError, match="relations"):
         Limbo(store, EMB, CharTokenCounter(), replace(CFG, relations="sometimes"))
+
+
+# ------------------------------------------------------------- short ids (ADR-0014)
+def test_short_ids_in_load_order_and_resolvable(store):
+    lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, ids="short"))
+    lim.preload(stm_for("rover"), 10_000)
+    text = lim.render()
+    assert "(#1)" in text and "(id=" not in text
+    for i, nid in enumerate(lim.node_ids, 1):
+        assert lim.resolve(f"#{i}") == nid == lim.resolve(str(i))
+    assert lim.resolve("A") == "A"  # full ids pass through
+
+
+def test_short_ids_stable_across_refocus_and_reset_by_task(store):
+    lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, ids="short"))
+    stm = stm_for("rover", steps=["poster"])
+    lim.preload(stm, 10_000)
+    before = {f"#{i}": nid for i, nid in enumerate(lim.node_ids, 1)}
+    stm.focus("s0")
+    lim.refocus(stm, 10_000)
+    for alias, nid in before.items():
+        assert lim.resolve(alias) == nid  # an alias keeps meaning the same node
+        if nid in lim.node_ids:
+            assert f"({alias})" in lim._blocks[nid]
+    lim.preload(stm_for("cook"), 10_000)  # new task: aliases restart at #1
+    assert lim.resolve("#1") == lim.node_ids[0]
+
+
+def test_pin_accepts_short_id(store):
+    lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, ids="short"))
+    lim.preload(stm_for("rover"), 10_000)
+    target = lim.node_ids[0]
+    lim.pin("#1")
+    assert lim.pinned == (target,)
+
+
+def test_full_ids_render_as_before(store):
+    lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, ids="full"))
+    lim.preload(stm_for("rover"), 10_000)
+    assert "(id=" in lim.render() and "(#" not in lim.render()
