@@ -20,6 +20,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
 | [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
 | [T-116](T-116-limbo-v3-relations.md) | Limbo v3: relation lines only if room (ADR-0013) | manager | T-114 | in_progress |
+| [T-117](T-117-improve-answers.md) | Raise AMB answer accuracy: dev-only diagnosis and fixes | manager | T-116 | in_progress |
 
 ## Approvals log
 
