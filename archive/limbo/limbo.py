@@ -308,12 +308,16 @@ class Limbo:
         t0 = time.perf_counter()
         budget = max(0, int(budget))
         cands = self.candidates(stm, budget)
-        kept = {e.node_id: e for e in cands if e.score >= self.config.min_score}
+        floor = self.config.min_score
+        if self.config.relevance_floor > 0 and cands:  # fill until relevance drops
+            floor = max(floor, self.config.relevance_floor * cands[0].score)
+        kept = {e.node_id: e for e in cands if e.score >= floor}
         pins = [p for p in self._pins if self.store.get_node(p) is not None]
         # pins may be any kind (the model asked for it explicitly)
         order = pins + [n for n in kept if n not in pins]
         prefer = set(kept) | set(pins)
-        backfill = self._backfill(stm, set(order)) if self.config.backfill_k > 0 else []
+        use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
+        backfill = self._backfill(stm, set(order)) if use_backfill else []
         order += backfill
 
         before = self.node_ids

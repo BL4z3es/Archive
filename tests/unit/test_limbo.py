@@ -369,3 +369,18 @@ def test_full_ids_render_as_before(store):
     lim = Limbo(store, EMB, CharTokenCounter(), replace(CFG, ids="full"))
     lim.preload(stm_for("rover"), 10_000)
     assert "(id=" in lim.render() and "(#" not in lim.render()
+
+
+# ---------------------------------------------- relevance floor (T-117 experiment)
+def test_relevance_floor_loads_a_relevant_subset(store):
+    full = Limbo(store, EMB, CharTokenCounter(), CFG)
+    full.preload(stm_for("rover"), 10_000)
+    same = Limbo(store, EMB, CharTokenCounter(), replace(CFG, relevance_floor=0.0))
+    same.preload(stm_for("rover"), 10_000)
+    assert same.node_ids == full.node_ids  # 0 = fill as before
+    gated = Limbo(store, EMB, CharTokenCounter(), replace(CFG, relevance_floor=0.9))
+    gated.preload(stm_for("rover"), 10_000)
+    assert set(gated.node_ids) < set(full.node_ids)
+    top = max(full.candidates(stm_for("rover")), key=lambda e: e.score).score
+    scores = {e.node_id: e.score for e in full.candidates(stm_for("rover"))}
+    assert all(scores[n] >= 0.9 * top for n in gated.node_ids)

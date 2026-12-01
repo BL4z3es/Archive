@@ -290,6 +290,10 @@ class LimboConfig:
     # ADR-0014: node references in rendered headers. "short": "(#3)", a per-task
     # alias that tools resolve back to the node id. "full": "(id=<node id>)" (v1-v3).
     ids: str = "short"
+    # Experiment (T-117, Unal 2026-12-01): 0 = fill the budget (default). > 0 = load
+    # only candidates scoring at least relevance_floor x the best candidate's score,
+    # and no backfill, so the memory used follows relevance, not the window.
+    relevance_floor: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
