@@ -255,6 +255,11 @@ def main() -> None:
         # more in flight for the OMB_RPM throttle, not latency, to set the pace.
         for cls in MEMORY.values():
             cls.concurrency = int(n)
+    if n := os.environ.get("OMB_UNIT_CONCURRENCY"):
+        # Isolation units in flight (AMB default 1). LongMemEval has one unit per
+        # question, so without this only one question waits on the LLM at a time.
+        for cls in MEMORY.values():
+            cls.unit_concurrency = int(n)
     for name in ENDPOINTS:
         amb_llm.REGISTRY[name] = _compat_llm(name)
     from evals.amb.claude_llm import ClaudeAgentLLM
