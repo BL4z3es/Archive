@@ -35,6 +35,7 @@ import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -59,15 +60,34 @@ class _Unit:
     graph: UnitGraph
 
 
+def _when(raw) -> datetime | None:
+    """AMB's query_timestamp (datetime or ISO string) as the task's time, else None."""
+    if isinstance(raw, datetime):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return None
+
+
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5", "v6"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v6, not {name!r}")
+    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v7, not {name!r}")
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
     # v6 = v5 + further parts of one turn ranked down (T-117 experiment, ADR-0017 draft)
     decay = float(os.environ.get("ARCHIVE_AMB_PART_DECAY", "0.3"))
     v6 = {**v4, "part_decay": decay}
-    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v6}.get(name, {})
+    # v7 = v5 + seeds from relative time phrases (T-117 experiment, ADR-0017 draft)
+    time_k = int(os.environ.get("ARCHIVE_AMB_TIME_K", "10"))
+    v7 = {
+        **v4, "time_seed_k": time_k,
+        "w_time": float(os.environ.get("ARCHIVE_AMB_W_TIME", "0.3")),
+        "time_seed_tokens": int(os.environ.get("ARCHIVE_AMB_TIME_PER", "400")),
+    }  # fmt: skip
+    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v6, "v7": v7}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
 
@@ -102,7 +122,7 @@ class ArchiveMemoryProvider(MemoryProvider):
         await asyncio.wrap_future(self._pool.submit(self._ingest, documents))
 
     async def async_retrieve(self, query, k=None, user_id=None, query_timestamp=None, filters=None):
-        fut = self._pool.submit(self._retrieve, query, k, user_id)
+        fut = self._pool.submit(self._retrieve, query, k, user_id, query_timestamp)
         return await asyncio.wrap_future(fut)
 
     # ---------------------------------------------------------- lifecycle
@@ -139,7 +159,9 @@ class ArchiveMemoryProvider(MemoryProvider):
         old = self._units.pop(key, None)
         if old is not None:
             old.ms.close()
-        graph = build_unit(key or "all", self._docs[key], split=self.config_name in ("v5", "v6"))
+        graph = build_unit(
+            key or "all", self._docs[key], split=self.config_name in ("v5", "v6", "v7")
+        )
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
         ms = MemorySystem.open(
@@ -157,14 +179,16 @@ class ArchiveMemoryProvider(MemoryProvider):
 
     # ----------------------------------------------------------- retrieve
     def retrieve(self, query, k=None, user_id=None, query_timestamp=None, filters=None):
-        return self._on_thread(self._retrieve, query, k, user_id)
+        return self._on_thread(self._retrieve, query, k, user_id, query_timestamp)
 
-    def _retrieve(self, query: str, k: int | None, user_id: str | None):
+    def _retrieve(self, query: str, k: int | None, user_id: str | None, query_timestamp=None):
         unit = self._units.get(user_id or "")
         if unit is None:
             return [], {"error": f"no documents ingested for unit {user_id!r}"}
         t0 = time.perf_counter()
-        report = unit.ms.start_task(query.strip() or "(empty question)")
+        report = unit.ms.start_task(
+            query.strip() or "(empty question)", created_at=_when(query_timestamp)
+        )
         ms_preload = (time.perf_counter() - t0) * 1000.0
         g = unit.graph
         turns = [n for n in report.loaded if n in g.doc_of]

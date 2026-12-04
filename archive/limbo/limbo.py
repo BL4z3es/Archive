@@ -32,6 +32,7 @@ from archive.contracts import (
     TokenCounter,
 )
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
+from archive.limbo.when import node_time, time_windows
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
 
@@ -229,6 +230,8 @@ class Limbo:
         for (name, _, w), q in zip(queries, qv, strict=True):
             for hit in self.store.knn(q, self._seed_k(budget), kinds=LOADABLE):
                 sc.bump(hit.id, w * max(0.0, hit.score), f"knn:{name}", 0)
+        if c.time_seed_k > 0 and stm.task.created_at is not None:
+            self._time_seeds(sc, stm, qv, qw, cache, budget)
         if c.use_text:
             focus = stm.focused()
             text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
@@ -271,6 +274,35 @@ class Limbo:
                         sc.bump(hit.id, base * hit.score * c.expand_decay, f"near:{u}", hops)
             self._sim(sc, qv, qw, cache, sorted(sc.act))
         return sc
+
+    def _timeline(self) -> list[tuple]:
+        """(time, node id) of every loadable node with attrs["at"]; rebuilt when the
+        store grows."""
+        n = self.store.count_nodes()
+        cached = getattr(self, "_time_index", None)
+        if cached is None or cached[0] != n:
+            ids = self.store.node_ids(LOADABLE)
+            rows = [(node_time(x.attrs), x.id) for x in self.store.get_nodes(ids)]
+            self._time_index = (n, sorted((t, i) for t, i in rows if t is not None))
+        return self._time_index[1]
+
+    def _time_seeds(self, sc: _Scores, stm: ShortTermMemory, qv, qw, cache: dict,
+                    budget: int | None = None) -> None:  # fmt: skip
+        wins = time_windows(stm.task.title, stm.task.created_at)
+        if not wins:
+            return
+        ids = sorted({i for t, i in self._timeline() if any(a <= t <= b for a, b in wins)})
+        sims = []
+        for nid in ids:
+            v = self._vector(cache, nid)
+            if v is not None:
+                sims.append((float(np.max(qw * np.maximum(0.0, qv @ v))), nid))
+        sims.sort(key=lambda x: (-x[0], x[1]))
+        k = self.config.time_seed_k
+        if self.config.time_seed_tokens > 0 and budget is not None:
+            k = max(k, int(budget) // self.config.time_seed_tokens)
+        for sim, nid in sims[:k]:
+            sc.bump(nid, sim + self.config.w_time, "when", 0)
 
     def candidates(self, stm: ShortTermMemory, budget: int | None = None) -> list[LimboEntry]:
         """All scored candidates, best first, before min_score and packing.
