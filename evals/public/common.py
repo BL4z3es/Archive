@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from archive.casefold import fold
@@ -22,6 +22,38 @@ from archive.contracts import Edge, Episode, Node, NodeKind
 from evals.bench.world import BenchTask, World
 
 TEXT_CAP = 1500
+# v5 (ADR-0016): turns longer than TEXT_CAP are split into consecutive parts instead
+# of being truncated (29% of LongMemEval turns are longer; answers deep in long
+# assistant replies were lost). False reproduces the graphs behind v1-v4 numbers.
+SPLIT_LONG_TURNS = True
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def split_text(text: str, cap: int = TEXT_CAP) -> list[str]:
+    """Parts of at most `cap` characters, cut at paragraph, then sentence, then hard."""
+    if len(text) <= cap:
+        return [text]
+    pieces: list[str] = []
+    for para in (p.strip() for p in text.split("\n\n")):
+        if not para:
+            continue
+        units = [para] if len(para) <= cap else _SENTENCE_END.split(para)
+        for u in units:
+            while len(u) > cap:  # one sentence longer than the cap
+                pieces.append(u[:cap])
+                u = u[cap:]
+            if u:
+                pieces.append(u)
+    parts: list[str] = []
+    for piece in pieces:
+        sep = "\n\n" if parts and "\n\n" in text else " "
+        if parts and len(parts[-1]) + len(sep) + len(piece) <= cap:
+            parts[-1] = parts[-1] + sep + piece
+        else:
+            parts.append(piece)
+    return parts
+
+
 MAX_MENTIONS = 5
 FALLBACK_START = datetime(2023, 1, 1, tzinfo=UTC)
 STOPWORDS = {
@@ -81,7 +113,10 @@ def build_world(
     tasks: list[BenchTask],
     meta: dict,
     stats: Stats,
+    split: bool | None = None,
 ) -> World:
+    split = SPLIT_LONG_TURNS if split is None else split
+    parts_of: dict[str, list[str]] = {}  # turn id -> its part node ids (v5)
     nodes: dict[str, Node] = {}
     edges: list[Edge] = []
     episodes: list[Episode] = []
@@ -97,29 +132,32 @@ def build_world(
         nodes[s.node_id] = Node(s.node_id, NodeKind.ENTITY, s.label, "", "en")
         prev = None
         for i, t in enumerate(s.turns):
-            text = t.text
             stats.turns += 1
-            if len(text) > TEXT_CAP:
-                text = text[:TEXT_CAP]
+            if len(t.text) > TEXT_CAP:
                 stats.capped += 1
                 stats.capped_gold += t.node_id in gold
-            nodes[t.node_id] = Node(
-                t.node_id, NodeKind.MEMORY, f"{t.speaker} @ {s.when:%Y-%m-%d}", text, "en"
-            )
-            edge(t.node_id, "in session", s.node_id, 0.5)
-            if prev is not None:
-                edge(prev, "next", t.node_id, 0.5)
-            prev = t.node_id
+            texts = split_text(t.text) if split else [t.text[:TEXT_CAP]]
+            ids = [t.node_id] + [f"{t.node_id}#p{k}" for k in range(2, len(texts) + 1)]
+            parts_of[t.node_id] = ids
             role = "user" if t.speaker.lower() == "user" else "assistant"
             if t.speaker.lower() not in ("user", "assistant"):
                 role = "user"
-            episodes.append(Episode(f"ep:{t.node_id}", role, text, None,
-                                    s.when + timedelta(seconds=i), (t.node_id,)))  # fmt: skip
-            terms = entity_terms(text)
-            turn_terms[t.node_id] = terms
-            for term in set(terms):
-                term_turns[term] += 1
-                term_sessions.setdefault(term, set()).add(s.node_id)
+            for k, (nid, text) in enumerate(zip(ids, texts, strict=True), 1):
+                label = f"{t.speaker} @ {s.when:%Y-%m-%d}"
+                if len(ids) > 1:
+                    label += f" (part {k}/{len(ids)})"
+                nodes[nid] = Node(nid, NodeKind.MEMORY, label, text, "en")
+                edge(nid, "in session", s.node_id, 0.5)
+                if prev is not None:
+                    edge(prev, "next", nid, 0.5)
+                prev = nid
+                at = s.when + timedelta(seconds=i, milliseconds=k - 1)
+                episodes.append(Episode(f"ep:{nid}", role, text, None, at, (nid,)))
+                terms = entity_terms(text)
+                turn_terms[nid] = terms
+                for term in set(terms):
+                    term_turns[term] += 1
+                    term_sessions.setdefault(term, set()).add(s.node_id)
 
     n_sessions = max(1, len(sessions))
     keep = {
@@ -137,6 +175,22 @@ def build_world(
         for term in chosen:
             edge(tid, "mentions", f"{suite[:3]}:{meta['id']}:ent:{term}", 0.3)
 
+    if any(len(v) > 1 for v in parts_of.values()):  # a split gold turn needs all its parts
+
+        def grow(ids: frozenset[str]) -> frozenset[str]:
+            return frozenset(p for i in ids for p in parts_of.get(i, [i]))
+
+        tasks = [
+            replace(
+                bt,
+                gold=grow(bt.gold),
+                step_gold={k: grow(v) for k, v in bt.step_gold.items()},
+                gold_tags={
+                    p: tags for i, tags in bt.gold_tags.items() for p in parts_of.get(i, [i])
+                },
+            )
+            for bt in tasks
+        ]
     episodes.sort(key=lambda e: (e.occurred_at, e.id))
     world = World(
         seed=seed,
@@ -145,7 +199,7 @@ def build_world(
         edges=tuple(edges),
         episodes=tuple(episodes),
         tasks=tuple(tasks),
-        meta={**meta, "text_cap": TEXT_CAP},
+        meta={**meta, "text_cap": TEXT_CAP, "split_long_turns": split},
     )
     validate(world)
     return world
