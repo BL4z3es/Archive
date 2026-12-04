@@ -32,6 +32,7 @@ from archive.contracts import (
     TokenCounter,
 )
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
+from archive.limbo.conjunctions import split_and
 from archive.limbo.when import node_time, time_windows
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
@@ -168,6 +169,8 @@ class Limbo:
     def _queries(self, stm: ShortTermMemory) -> list[tuple[str, str, float]]:
         task = stm.task
         out = [("task", f"{task.title}\n{task.instruction}".strip(), 1.0)]
+        if self.config.w_items > 0:
+            out.extend(("item", v, self.config.w_items) for v in split_and(task.title))
         focus = stm.focused()
         if focus is not None:
             out.append(("focus", focus.text, self.config.focus_boost))

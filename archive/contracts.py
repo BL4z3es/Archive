@@ -309,6 +309,9 @@ class LimboConfig:
     w_time: float = 0.3
     # > 0: time seeds = max(time_seed_k, budget // time_seed_tokens), like seed_tokens.
     time_seed_tokens: int = 0
+    # Experiment (T-117, ADR-0017 draft): "A and B" / "A or B" in the task title adds one
+    # query per item (weight w_items), so each item gets its own kNN seeds. 0 = off.
+    w_items: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
