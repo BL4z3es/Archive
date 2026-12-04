@@ -32,6 +32,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
 | 2026-11-23 | ADR-0012: AMB as an external harness (own environment, never an Archive dependency) | Accepted | manager, on Unal's instruction |
 | 2026-11-30 | ADR-0013: Limbo v3, relation lines only if room, option to force links | Accepted | Unal |
+| 2026-12-04 | Archive v4 locked for the held-out AMB runs at 4k/8k/16k/32k; ADR-0015 LongMemEval split | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
