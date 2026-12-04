@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from archive.casefold import tokens
+from archive.context.render import render_node
 from archive.contracts import (
     AccessReason,
     Edge,
@@ -384,3 +385,29 @@ def test_relevance_floor_loads_a_relevant_subset(store):
     top = max(full.candidates(stm_for("rover")), key=lambda e: e.score).score
     scores = {e.node_id: e.score for e in full.candidates(stm_for("rover"))}
     assert all(scores[n] >= 0.9 * top for n in gated.node_ids)
+
+
+def test_part_decay_spreads_a_small_budget_over_records(clock):
+    """T-117: parts of one long record (attrs part_of) sink below other records."""
+    s = InMemoryLTM(EMB.embedder_id, clock)
+
+    def add(i, label, text, attrs=None):
+        n = Node(i, NodeKind.MEMORY, label, text, "en", attrs or {})
+        s.add_node(n, EMB.embed([n.embed_text()])[0])
+
+    for k in (1, 2, 3):  # one long turn split in three, all about the rover
+        add(f"T#p{k}", "rover", "rover rover", {"part_of": "T"})
+    add("U", "rover wheel", "rover wheel")  # a different turn, a weaker match
+    cfg = replace(CFG, seed_k=8)
+    budget = 2 * CharTokenCounter().count(render_node(s.get_node("U"), (), "(#9)") + "\n") + 4
+    off = Limbo(s, EMB, CharTokenCounter(), cfg)
+    off.preload(stm_for("rover"), budget)
+    assert "U" not in off.node_ids  # parts of one turn take the whole budget
+    on = Limbo(s, EMB, CharTokenCounter(), replace(cfg, part_decay=0.3))
+    on.preload(stm_for("rover"), budget)
+    assert "U" in on.node_ids and sum(n.startswith("T#") for n in on.node_ids) == 1
+    big = Limbo(s, EMB, CharTokenCounter(), replace(cfg, part_decay=0.3))
+    big.preload(stm_for("rover"), 10_000)
+    assert set(big.node_ids) == set(
+        Limbo(s, EMB, CharTokenCounter(), cfg).preload(stm_for("rover"), 10_000).loaded
+    )  # with room, everything still loads

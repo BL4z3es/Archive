@@ -294,6 +294,12 @@ class LimboConfig:
     # only candidates scoring at least relevance_floor x the best candidate's score,
     # and no backfill, so the memory used follows relevance, not the window.
     relevance_floor: float = 0.0
+    # Experiment (T-117, ADR-0017 draft): nodes that are parts of one longer record share
+    # attrs["part_of"]. Each further part of a group already ranked has its score
+    # multiplied by part_decay once more (backfill: moved behind other hits), so a small
+    # budget spreads over more records instead of filling up with one record's parts.
+    # 1.0 = off (v1-v5 behaviour).
+    part_decay: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)

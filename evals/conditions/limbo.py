@@ -188,3 +188,17 @@ def _v4_gated(floor: float):
 # T-117 experiment: v4 with "fill until relevance drops" instead of "fill the budget"
 for _floor in (0.3, 0.5, 0.7):
     register(f"limbo_v4_rel{int(_floor * 100)}")(_v4_gated(_floor))
+
+
+def _v6(decay: float):
+    def make_cond(**kw):
+        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+        name = f"limbo_v6_pd{int(decay * 100)}"
+        return LimboCondition(name, **{**cfg, "part_decay": decay, **kw})
+
+    return make_cond
+
+
+# T-117 experiment: v5 graphs (split turns) + further parts of one turn ranked down.
+for _decay in (0.0, 0.3, 0.6):
+    register(f"limbo_v6_pd{int(_decay * 100)}")(_v6(_decay))
