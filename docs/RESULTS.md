@@ -27,7 +27,7 @@ So the defensible claim is narrow and real: **when the context window is small r
 
 | Benchmark | Split | Size | Report |
 |---|---|---|---|
-| LongMemEval-S (public) | test (questions 95 to 470 after excluding 30 abstention questions) | 376 questions | `2026-11-15-ce72ed1-longmemeval-test-model2vec.md` |
+| LongMemEval-S (public) | test, **old split** (questions 95 to 470 after excluding 30 abstention questions; superseded by the stratified split of ADR-0015) | 376 questions | `2026-11-15-ce72ed1-longmemeval-test-model2vec.md` |
 | LoCoMo (public) | test (conversations 3 to 10) | 8 conversations, 1,301 scored questions | `2026-11-15-b8bfa25-locomo-test-model2vec.md` |
 | TaskWorld (ours, synthetic) | test seeds 100 to 109 | 10 worlds, 300 tasks | `2026-11-15-3d2e19d-test-model2vec.md` |
 

@@ -59,8 +59,9 @@ def test_lme_dates_caps_splits():
     assert longmemeval.STATS.capped == 1 and longmemeval.STATS.capped_gold == 1
     q5 = next(w for w in lme() if w.meta["id"] == "q5")
     assert len(next(n for n in q5.nodes if n.kind == "memory").text) == common.TEXT_CAP
-    assert [w.meta["id"] for w in lme("dev")] == ["q1"]  # first 20% of 5 questions
-    assert [w.meta["id"] for w in lme("test")] == ["q2", "q5"]
+    # ADR-0015: 20% per question type; one or two questions per type round to 0
+    assert [w.meta["id"] for w in lme("dev")] == []
+    assert [w.meta["id"] for w in lme("test")] == ["q1", "q2", "q5"]
     assert lme(limit=1)[0].meta["id"] == "q1"
     with pytest.raises(ValueError):
         lme("nope")
@@ -120,3 +121,19 @@ def test_validate_catches_errors():
 
 def test_deterministic():
     assert lme() == lme() and loc() == loc()
+
+
+def test_lme_dev_split_is_stratified_and_deterministic():
+    data = [
+        {"question_id": f"{t}{i}", "question_type": t}
+        for t in ("a", "b", "c")
+        for i in range({"a": 10, "b": 20, "c": 5}[t])
+    ]
+    dev = longmemeval.dev_ids(data)
+    assert dev == longmemeval.dev_ids(list(reversed(data)))  # order-independent
+    by_type = {t: sum(1 for i in dev if i.startswith(t)) for t in "abc"}
+    assert by_type == {"a": 2, "b": 4, "c": 1}
+    items = list(enumerate(data))
+    dev_ids = {q["question_id"] for _, q in longmemeval._split(items, "dev")}
+    test_ids = {q["question_id"] for _, q in longmemeval._split(items, "test")}
+    assert dev_ids == dev and not dev_ids & test_ids and len(dev_ids | test_ids) == len(data)
