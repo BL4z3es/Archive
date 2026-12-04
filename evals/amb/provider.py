@@ -60,6 +60,10 @@ class _Unit:
     graph: UnitGraph
 
 
+# Configs whose graphs split long turns into parts (ADR-0016); every config from v5 on.
+SPLIT_CONFIGS = frozenset({"v5", "v6", "v7", "v8"})
+
+
 def _when(raw) -> datetime | None:
     """AMB's query_timestamp (datetime or ISO string) as the task's time, else None."""
     if isinstance(raw, datetime):
@@ -161,9 +165,7 @@ class ArchiveMemoryProvider(MemoryProvider):
         old = self._units.pop(key, None)
         if old is not None:
             old.ms.close()
-        graph = build_unit(
-            key or "all", self._docs[key], split=self.config_name in ("v5", "v6", "v7")
-        )
+        graph = build_unit(key or "all", self._docs[key], split=self.config_name in SPLIT_CONFIGS)
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
         ms = MemorySystem.open(

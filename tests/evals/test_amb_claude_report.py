@@ -174,3 +174,17 @@ def test_lenient_generate_caches_replies(monkeypatch, tmp_path):
     monkeypatch.setenv("OMB_REASONING_EFFORT", "m=low")
     run.lenient_generate(_Client, "m", "q", s)
     assert len(calls) == 2 and calls[1]["extra_body"] == {"reasoning_effort": "low"}
+
+
+def test_every_config_from_v5_splits_long_turns():
+    """A config added after v5 must build split graphs (ADR-0016): v8 once shipped
+    without, so its runs silently measured unsplit graphs."""
+    pytest.importorskip("memory_bench")
+    from evals.amb import provider
+
+    for k in range(5, 20):
+        try:
+            provider.limbo_config(f"v{k}")
+        except ValueError:
+            break
+        assert f"v{k}" in provider.SPLIT_CONFIGS
