@@ -189,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     sha = git_sha()
     stem = f"{datetime.now(UTC):%Y-%m-%d}-{sha}-{a.suite}"
     stem += f"-{a.split}" if a.split else ""
-    stem += f"-{a.embedder}" if a.embedder != "hashing" else ""
+    # model ids like "fastembed:org/model" must not become directories in the file name
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in a.embedder)
+    stem += f"-{safe}" if a.embedder != "hashing" else ""
     stem += f"-{a.tag}" if a.tag else ""
     csv_path, md_path = out / f"{stem}.csv", out / f"{stem}.md"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
