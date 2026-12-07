@@ -294,6 +294,11 @@ class LimboConfig:
     # only candidates scoring at least relevance_floor x the best candidate's score,
     # and no backfill, so the memory used follows relevance, not the window.
     relevance_floor: float = 0.0
+    # Research (T-117): maximal marginal relevance when ordering candidates for packing.
+    # Each next candidate maximises score - mmr_lambda * (max cosine to those already
+    # ordered), so near-duplicates sink and the budget covers more distinct facts.
+    # 0 = off (v1-v5 behaviour).
+    mmr_lambda: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

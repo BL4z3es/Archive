@@ -303,6 +303,26 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
+    def _mmr(self, ids: list[str], kept: dict) -> list[str]:
+        """Greedy maximal marginal relevance order of `ids` (scored candidates)."""
+        lam = self.config.mmr_lambda
+        vecs = [self.store.get_vector(n) for n in ids]
+        dim = next((len(v) for v in vecs if v is not None), 0)
+        if not ids or dim == 0:
+            return ids
+        m = np.stack([v if v is not None else np.zeros(dim, np.float32) for v in vecs])
+        score = np.array([kept[n].score for n in ids], dtype=np.float32)
+        near = np.zeros(len(ids), dtype=np.float32)  # max cosine to anything chosen
+        left = np.ones(len(ids), dtype=bool)
+        out: list[str] = []
+        for _ in range(len(ids)):
+            gain = np.where(left, score - lam * near, -np.inf)
+            i = int(np.argmax(gain))
+            out.append(ids[i])
+            left[i] = False
+            near = np.maximum(near, m @ m[i])
+        return out
+
     # ------------------------------------------------------------- packing
     def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
         t0 = time.perf_counter()
@@ -315,6 +335,8 @@ class Limbo:
         pins = [p for p in self._pins if self.store.get_node(p) is not None]
         # pins may be any kind (the model asked for it explicitly)
         order = pins + [n for n in kept if n not in pins]
+        if self.config.mmr_lambda > 0:
+            order = pins + self._mmr([n for n in order if n not in pins], kept)
         prefer = set(kept) | set(pins)
         use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
         backfill = self._backfill(stm, set(order)) if use_backfill else []

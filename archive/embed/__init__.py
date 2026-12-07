@@ -19,6 +19,11 @@ def get_embedder(name: str = "hashing", **kwargs):
                 "model2vec embedder needs the optional extra: pip install -e '.[embed]'"
             ) from exc
         return Model2VecEmbedder(**kwargs)
+    if name.startswith("fastembed"):
+        from archive.embed.onnx import DEFAULT_MODEL, FastEmbedEmbedder
+
+        model = name.partition(":")[2] or DEFAULT_MODEL
+        return FastEmbedEmbedder(model, **kwargs)
     raise ConfigError(f"unknown embedder: {name!r}")
 
 

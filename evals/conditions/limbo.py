@@ -188,3 +188,16 @@ def _v4_gated(floor: float):
 # T-117 experiment: v4 with "fill until relevance drops" instead of "fill the budget"
 for _floor in (0.3, 0.5, 0.7):
     register(f"limbo_v4_rel{int(_floor * 100)}")(_v4_gated(_floor))
+
+
+def _mmr(lam: float):
+    def make_cond(**kw):
+        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+        return LimboCondition(f"limbo_mmr{int(lam * 100)}", **{**cfg, "mmr_lambda": lam, **kw})
+
+    return make_cond
+
+
+# T-117 research: v5 + maximal marginal relevance ordering before packing.
+for _lam in (0.1, 0.2, 0.4):
+    register(f"limbo_mmr{int(_lam * 100)}")(_mmr(_lam))
