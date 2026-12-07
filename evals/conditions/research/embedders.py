@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from archive.limbo.limbo import LOADABLE, Limbo
 from evals.conditions import register
-from evals.conditions.limbo import LimboCondition
+from evals.conditions.limbo import LimboCondition, frozen_config
 
 
 class _QueryPrefixLimbo(Limbo):
@@ -63,5 +63,7 @@ class QueryPrefixLimboCondition(LimboCondition):
 
 @register("r_embed_qp")
 def _r_embed_qp(**kw):
-    """Query-prefix aware Limbo: uses embed_query() for queries when available."""
-    return QueryPrefixLimboCondition("r_embed_qp", **kw)
+    """Query-prefix aware Limbo: uses embed_query() for queries when available.
+    Same frozen config as limbo_v4 (relations=auto, ids=short, v2 backfill)."""
+    cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+    return QueryPrefixLimboCondition("r_embed_qp", **{**cfg, **kw})
