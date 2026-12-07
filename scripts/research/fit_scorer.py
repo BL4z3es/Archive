@@ -340,8 +340,13 @@ def leave_one_suite_out(rows, *, seed: int = 0, mode: str = "rescore") -> dict[s
         if mode == "params":  # score the held-out part, not the training fit
             score = _score_with_values(test, params_scores(test, fit["best"]["params"]))["score"]
             base = fit["grid"][0]
-            fit = {"best_params": fit["best"]["params"], "train_score": fit["best"]["score"],
-                   "test_score_v5_weights": _score_with_values(test, params_scores(test, base))["score"]}
+            fit = {
+                "best_params": fit["best"]["params"],
+                "train_score": fit["best"]["score"],
+                "test_score_v5_weights": _score_with_values(test, params_scores(test, base))[
+                    "score"
+                ],
+            }
         else:
             weights = np.asarray(fit["rescorer"]["weights"], dtype=float)
             score = score_rows(test, weights)["score"]
@@ -363,8 +368,13 @@ def kfold(rows, *, k: int = 5, seed: int = 0, mode: str = "rescore") -> dict[str
         if mode == "params":  # score the held-out part, not the training fit
             score = _score_with_values(test, params_scores(test, fit["best"]["params"]))["score"]
             base = fit["grid"][0]
-            fit = {"best_params": fit["best"]["params"], "train_score": fit["best"]["score"],
-                   "test_score_v5_weights": _score_with_values(test, params_scores(test, base))["score"]}
+            fit = {
+                "best_params": fit["best"]["params"],
+                "train_score": fit["best"]["score"],
+                "test_score_v5_weights": _score_with_values(test, params_scores(test, base))[
+                    "score"
+                ],
+            }
         else:
             weights = np.asarray(fit["rescorer"]["weights"], dtype=float)
             score = score_rows(test, weights)["score"]
