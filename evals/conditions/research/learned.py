@@ -143,6 +143,24 @@ def _ranks(values: Mapping[str, float], ids: Sequence[str]) -> dict[str, float]:
     return {nid: 1.0 - i / n for i, nid in enumerate(order)}
 
 
+def all_rank_features(sc: _Scores, config: LimboConfig) -> dict[str, dict[str, float]]:
+    """Compute all four per-candidate rank features once per load point."""
+    ids = sorted(sc.act)
+    total = {
+        i: config.w_sim * sc.sim.get(i, 0.0)
+        + config.w_graph * sc.act.get(i, 0.0)
+        + config.w_text * sc.txt.get(i, 0.0)
+        + float(i in sc.ref)
+        for i in ids
+    }
+    return {
+        "sim": _ranks(sc.sim, ids),
+        "act": _ranks(sc.act, ids),
+        "txt": _ranks(sc.txt, ids),
+        "total": _ranks(total, ids),
+    }
+
+
 def candidate_features(
     entry: LimboEntry,
     sc: _Scores,
@@ -151,28 +169,22 @@ def candidate_features(
     counter,
     *,
     is_backfill: bool = False,
+    rank_maps: dict[str, dict[str, float]] | None = None,
 ) -> tuple[float, ...]:
     """Features strictly derived from Limbo scoring and public node fields."""
     nid = entry.node_id
-    ids = sorted(sc.act)
     sim = sc.sim.get(nid, 0.0)
     act = sc.act.get(nid, 0.0)
     txt = sc.txt.get(nid, 0.0)
     ref = float(nid in sc.ref)
     reasons = sc.reasons.get(nid, entry.reasons)
     kind = node.kind.value
-    # Rankings are candidate-relative, not query- or world-global statistics.
-    sim_rank = _ranks(sc.sim, ids).get(nid, 0.0)
-    act_rank = _ranks(sc.act, ids).get(nid, 0.0)
-    txt_rank = _ranks(sc.txt, ids).get(nid, 0.0)
-    total = {
-        i: config.w_sim * sc.sim.get(i, 0.0)
-        + config.w_graph * sc.act.get(i, 0.0)
-        + config.w_text * sc.txt.get(i, 0.0)
-        + float(i in sc.ref)
-        for i in ids
-    }
-    total_rank = _ranks(total, ids).get(nid, 0.0)
+    if rank_maps is None:
+        rank_maps = all_rank_features(sc, config)
+    sim_rank = rank_maps["sim"].get(nid, 0.0)
+    act_rank = rank_maps["act"].get(nid, 0.0)
+    txt_rank = rank_maps["txt"].get(nid, 0.0)
+    total_rank = rank_maps["total"].get(nid, 0.0)
     length = len(node.text)
     tokens = counter.count(render_node(node, ()) + "\n")
     values = (

@@ -36,6 +36,7 @@ from evals.conditions.research.learned import (
     FEATURE_NAMES,
     V5,
     ResearchLimbo,
+    all_rank_features,
     candidate_features,
 )
 from evals.run import build_store
@@ -110,6 +111,7 @@ def collect_world(
                 backfill = [nid for nid in order if nid not in sc.act]
                 ordered = (scored + backfill)[:max_candidates]
                 gold = bt.gold if step is None else bt.step_gold.get(step.id, frozenset())
+                ranks = all_rank_features(sc, cfg)
                 for rank, nid in enumerate(ordered):
                     node = nodes.get(nid)
                     if node is None:
@@ -124,6 +126,7 @@ def collect_world(
                         cfg,
                         DEFAULT_COUNTER,
                         is_backfill=nid not in sc.act,
+                        rank_maps=ranks,
                     )
                     block = render_node(node, (), f"#{rank + 1}")
                     rows.append(
