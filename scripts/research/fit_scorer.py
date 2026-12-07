@@ -255,7 +255,8 @@ def _score_with_values(rows, values: np.ndarray) -> dict[str, float]:
 
 def parameter_grid(seed: int, n: int = 48) -> list[dict[str, Any]]:
     rng = random.Random(seed)
-    base = {k: V5[k] for k in PARAM_SPACE}
+    defaults = LimboConfig()  # v5 keeps LimboConfig's score weights (1.0 / 1.0 / 0.3)
+    base = {k: V5.get(k, getattr(defaults, k)) for k in PARAM_SPACE}
     out = [base]
     seen = {tuple(sorted(base.items()))}
     while len(out) < n:
@@ -265,6 +266,16 @@ def parameter_grid(seed: int, n: int = 48) -> list[dict[str, Any]]:
             out.append(candidate)
             seen.add(key)
     return out
+
+
+def params_scores(rows, params) -> np.ndarray:
+    x = np.asarray([r["features"] for r in rows], dtype=float)
+    return (
+        params["w_sim"] * x[:, FEATURE_INDEX["sim"]]
+        + params["w_graph"] * x[:, FEATURE_INDEX["act"]]
+        + params["w_text"] * x[:, FEATURE_INDEX["txt"]]
+        + x[:, FEATURE_INDEX["ref"]]
+    )
 
 
 def fit_params(rows, *, seed: int = 0, n: int = 48) -> dict[str, Any]:
@@ -301,8 +312,9 @@ def fit_linear(rows, *, l2: float = 1.0) -> dict[str, Any]:
     sw = np.sqrt(sample)
     xw = xz * sw[:, None]
     yw = y * sw
+    # no intercept: a ranker only orders candidates within a load point, and an
+    # unregularised column 0 makes the system singular when that feature is constant
     reg = l2 * np.eye(x.shape[1], dtype=float)
-    reg[0, 0] = 0.0
     weights = np.linalg.solve(xw.T @ xw + reg, xw.T @ yw)
     return {
         "mode": "rescore",
@@ -325,8 +337,11 @@ def leave_one_suite_out(rows, *, seed: int = 0, mode: str = "rescore") -> dict[s
         train = [r for r in rows if r["suite"] != held]
         test = [r for r in rows if r["suite"] == held]
         fit = fit_params(train, seed=seed) if mode == "params" else fit_linear(train)
-        if mode == "params":
-            score = fit["best"]["score"]
+        if mode == "params":  # score the held-out part, not the training fit
+            score = _score_with_values(test, params_scores(test, fit["best"]["params"]))["score"]
+            base = fit["grid"][0]
+            fit = {"best_params": fit["best"]["params"], "train_score": fit["best"]["score"],
+                   "test_score_v5_weights": _score_with_values(test, params_scores(test, base))["score"]}
         else:
             weights = np.asarray(fit["rescorer"]["weights"], dtype=float)
             score = score_rows(test, weights)["score"]
@@ -345,8 +360,11 @@ def kfold(rows, *, k: int = 5, seed: int = 0, mode: str = "rescore") -> dict[str
         train = [r for r in rows if (r["world"], r["task"]) not in test_set]
         test = [r for r in rows if (r["world"], r["task"]) in test_set]
         fit = fit_params(train, seed=seed) if mode == "params" else fit_linear(train)
-        if mode == "params":
-            score = fit["best"]["score"]
+        if mode == "params":  # score the held-out part, not the training fit
+            score = _score_with_values(test, params_scores(test, fit["best"]["params"]))["score"]
+            base = fit["grid"][0]
+            fit = {"best_params": fit["best"]["params"], "train_score": fit["best"]["score"],
+                   "test_score_v5_weights": _score_with_values(test, params_scores(test, base))["score"]}
         else:
             weights = np.asarray(fit["rescorer"]["weights"], dtype=float)
             score = score_rows(test, weights)["score"]
