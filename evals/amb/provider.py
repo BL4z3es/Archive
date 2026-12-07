@@ -73,8 +73,8 @@ def _when(raw) -> datetime | None:
 
 
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v8, not {name!r}")
+    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v7, not {name!r}")
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
     # v6 = v5 + further parts of one turn ranked down (T-117 experiment, ADR-0017 draft)
@@ -87,9 +87,7 @@ def limbo_config(name: str) -> LimboConfig:
         "w_time": float(os.environ.get("ARCHIVE_AMB_W_TIME", "0.3")),
         "time_seed_tokens": int(os.environ.get("ARCHIVE_AMB_TIME_PER", "400")),
     }  # fmt: skip
-    # v8 = v7 + one extra query per item of "A and B" questions (T-117, ADR-0017 draft)
-    v8 = {**v7, "w_items": float(os.environ.get("ARCHIVE_AMB_W_ITEMS", "0.8"))}
-    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v6, "v7": v7, "v8": v8}.get(name, {})
+    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v6, "v7": v7}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
 

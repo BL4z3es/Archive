@@ -231,21 +231,3 @@ def _v7s(per: int):
 
 for _per in (200, 400, 800):  # time seeds = max(10, budget // per)
     register(f"limbo_v7_s{_per}")(_v7s(_per))
-
-
-def _v8(w: float, time: bool):
-    def make_cond(**kw):
-        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
-        extra = {"w_items": w}
-        if time:
-            extra |= {"time_seed_k": 10, "w_time": 0.3, "time_seed_tokens": 400}
-        name = f"limbo_v8_i{int(w * 100)}" + ("_t" if time else "")
-        return LimboCondition(name, **{**cfg, **extra, **kw})
-
-    return make_cond
-
-
-# T-117 experiment: one extra query per item of "A and B" questions (with/without v7 time).
-for _w in (0.5, 0.8, 1.0):
-    register(f"limbo_v8_i{int(_w * 100)}")(_v8(_w, False))
-    register(f"limbo_v8_i{int(_w * 100)}_t")(_v8(_w, True))
