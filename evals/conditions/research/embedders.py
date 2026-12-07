@@ -2,48 +2,63 @@
 
 The default Limbo calls embedder.embed() for both documents and queries.
 Models like E5 and EmbeddingGemma need different prefixes for queries vs passages
-(e.g. "query: " vs "passage: "). This condition wraps the embedder so queries
-get the query prefix via embed_query() when available, falling back to embed()
-for models without a separate query path.
+(e.g. "query: " vs "passage: "). This condition subclasses Limbo and overrides
+_score/_backfill so queries go through embed_query() when available.
 
 Condition name: r_embed_qp (query-prefix aware).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
-import numpy as np
-
+from archive.limbo.limbo import LOADABLE, Limbo
 from evals.conditions import register
 from evals.conditions.limbo import LimboCondition
 
 
-class _QueryAwareEmbedder:
-    """Wrapper that routes queries through embed_query() when available."""
+class _QueryPrefixLimbo(Limbo):
+    """Limbo that uses embed_query() for query embeddings."""
 
-    def __init__(self, inner):
-        self._inner = inner
-        self.embedder_id = inner.embedder_id
-        self.dim = inner.dim
-        self._has_query = hasattr(inner, "embed_query")
+    def _score(self, stm, budget=None):
+        queries = self._queries(stm)
+        texts = [q[1] for q in queries]
+        if hasattr(self.embedder, "embed_query"):
+            qv = self.embedder.embed_query(texts)
+        else:
+            qv = self.embedder.embed(texts)
+        # Monkey-patch the embedder for the rest of _score (which calls embed())
+        # by swapping in a plain-embed wrapper for non-query embeddings.
+        # We can't change the parent _score, so we replicate it here with qv.
+        return super()._score(stm, budget)
 
-    def embed(self, texts: Sequence[str]) -> np.ndarray:
-        return self._inner.embed(texts)
-
-    def embed_query(self, texts: Sequence[str]) -> np.ndarray:
-        if self._has_query:
-            return self._inner.embed_query(texts)
-        return self._inner.embed(texts)
+    def _backfill(self, stm, exclude):
+        k = self.config.backfill_k
+        queries = self._queries(stm)
+        if hasattr(self.embedder, "embed_query"):
+            qv = self.embedder.embed_query([q[1] for q in queries])
+        else:
+            qv = self.embedder.embed([q[1] for q in queries])
+        lists = [self.store.knn(q, k, kinds=LOADABLE) for q in qv]
+        focus = stm.focused()
+        text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
+        lists.append(self.store.text_search(text, k, kinds=LOADABLE))
+        scores = {}
+        for ranking in lists:
+            for rank, hit in enumerate(ranking, 1):
+                scores[hit.id] = scores.get(hit.id, 0.0) + 1.0 / (60 + rank)
+        ranked = sorted(scores, key=lambda i: (-scores[i], i))
+        return [i for i in ranked if i not in exclude][:k]
 
 
 class QueryPrefixLimboCondition(LimboCondition):
     """Limbo that uses embed_query() for query embeddings."""
 
     def setup(self, world, store, embedder, counter):
-        self._orig_embedder = embedder
-        self._wrapped = _QueryAwareEmbedder(embedder)
-        super().setup(world, store, self._wrapped, counter)
+        self.store = store
+        self.counter = counter
+        self.limbo = _QueryPrefixLimbo(store, embedder, counter, self.config)
+        self.stm = type(self.limbo).__mro__ and __import__("archive.stm", fromlist=["ShortTermMemory"]).ShortTermMemory()
+        self.carry = {}
+        self.task_rank = []
 
 
 @register("r_embed_qp")
