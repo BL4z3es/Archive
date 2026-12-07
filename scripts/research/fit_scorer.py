@@ -82,13 +82,12 @@ def collect_world(
     index: int,
     *,
     suite: str,
-    embedder_name: str,
+    embedder,
     windows: tuple[int, ...],
     config: dict[str, Any] | None = None,
     max_candidates: int = 400,
 ) -> list[dict[str, Any]]:
     """Collect one world's candidate features; labels attached after ranking."""
-    embedder = get_embedder(embedder_name)
     vectors = embedder.embed([n.embed_text() for n in world.nodes]) if world.nodes else []
     store = build_store(world, embedder, vectors, "memory")
     cfg = LimboConfig(**{**V5, **(config or {})})
@@ -156,14 +155,16 @@ def collect_stream(
 ) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
+    embedder = get_embedder(embedder_name)
     n_rows = 0
     with out.open("w", encoding="utf-8") as f:
         for i, world in enumerate(load_worlds(suite, split, limit)):
+            w0 = time.perf_counter()
             rows = collect_world(
                 world,
                 i,
                 suite=suite,
-                embedder_name=embedder_name,
+                embedder=embedder,
                 windows=windows,
                 max_candidates=max_candidates,
             )
@@ -173,7 +174,7 @@ def collect_stream(
             if i % 10 == 0:
                 print(
                     f"world {i}: +{len(rows)} rows, total={n_rows}, "
-                    f"{time.perf_counter() - t0:.0f}s",
+                    f"world={time.perf_counter() - w0:.1f}s, tot={time.perf_counter() - t0:.0f}s",
                     flush=True,
                 )
     print(f"wrote {out}: {n_rows} rows, {time.perf_counter() - t0:.0f}s")
