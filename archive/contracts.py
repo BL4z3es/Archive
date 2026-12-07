@@ -300,15 +300,6 @@ class LimboConfig:
     # budget spreads over more records instead of filling up with one record's parts.
     # 1.0 = off (v1-v5 behaviour).
     part_decay: float = 1.0
-    # Experiment (T-117, ADR-0017 draft): relative time phrases in the task title
-    # ("four weeks ago", "last Tuesday", "in the past month") are resolved against
-    # Task.created_at into date windows; the time_seed_k nodes in a window (by
-    # Node.attrs["at"]) most similar to the queries join the seeds with activation
-    # sim + w_time. 0 = off (v1-v5 behaviour).
-    time_seed_k: int = 0
-    w_time: float = 0.3
-    # > 0: time seeds = max(time_seed_k, budget // time_seed_tokens), like seed_tokens.
-    time_seed_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)

@@ -88,9 +88,7 @@ class LimboCondition:
     def load(self, bt: BenchTask, step: Step | None, stm_text: str, budget: int) -> LoadResult:
         t0 = time.perf_counter()
         if step is None:
-            task = Task(
-                bt.task.id, bt.task.title, bt.task.instruction, bt.task.refs, bt.task.created_at
-            )
+            task = Task(bt.task.id, bt.task.title, bt.task.instruction, bt.task.refs)
             self.stm.start(task, [replace(s) for s in bt.steps])
             if not self.clear:
                 ranked = self._ranked(self.carry)
@@ -204,30 +202,3 @@ def _v6(decay: float):
 # T-117 experiment: v5 graphs (split turns) + further parts of one turn ranked down.
 for _decay in (0.0, 0.3, 0.6):
     register(f"limbo_v6_pd{int(_decay * 100)}")(_v6(_decay))
-
-
-def _v7(k: int, w: float):
-    def make_cond(**kw):
-        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
-        name = f"limbo_v7_k{k}_w{int(w * 100)}"
-        return LimboCondition(name, **{**cfg, "time_seed_k": k, "w_time": w, **kw})
-
-    return make_cond
-
-
-# T-117 experiment: v5 + seeds from relative time phrases ("four weeks ago").
-for _k, _w in ((5, 0.3), (10, 0.3), (20, 0.3), (10, 0.6)):
-    register(f"limbo_v7_k{_k}_w{int(_w * 100)}")(_v7(_k, _w))
-
-
-def _v7s(per: int):
-    def make_cond(**kw):
-        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
-        extra = {"time_seed_k": 10, "w_time": 0.3, "time_seed_tokens": per}
-        return LimboCondition(f"limbo_v7_s{per}", **{**cfg, **extra, **kw})
-
-    return make_cond
-
-
-for _per in (200, 400, 800):  # time seeds = max(10, budget // per)
-    register(f"limbo_v7_s{_per}")(_v7s(_per))

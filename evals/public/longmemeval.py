@@ -60,14 +60,6 @@ def _split(items: list, split: str | None) -> list:
     raise ValueError(f"split must be dev, test or None, not {split!r}")
 
 
-def _question_time(raw: str | None):
-    """The question's own date (Task.created_at): Limbo resolves "four weeks ago"
-    against it. None if missing or unparsable."""
-    if not raw:
-        return None
-    return parse_date(raw, DATE_FORMATS, None, Stats())
-
-
 def to_world(q: dict, index: int, stats: Stats | None = None) -> World | None:
     stats = STATS if stats is None else stats
     qid = q["question_id"]
@@ -100,12 +92,7 @@ def to_world(q: dict, index: int, stats: Stats | None = None) -> World | None:
         SKIPPED.append(qid)
         return None
     task = BenchTask(
-        task=Task(
-            f"q:{qid}",
-            q["question"],
-            f"Question date: {q.get('question_date', '')}",
-            created_at=_question_time(q.get("question_date")),
-        ),
+        task=Task(f"q:{qid}", q["question"], f"Question date: {q.get('question_date', '')}"),
         steps=(),
         gold=frozenset(gold),
         step_gold={},

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any
 
 from archive.context.assembler import assemble, frame_tokens
@@ -185,10 +184,9 @@ class MemorySystem:
         steps: Sequence[str | Step] = (),
         refs: Sequence[str] = (),
         task_id: str | None = None,
-        created_at: datetime | None = None,
     ) -> PreloadReport:
         self._archive_current()
-        task = Task(task_id or _new_id("t"), title, instruction, tuple(refs), created_at)
+        task = Task(task_id or _new_id("t"), title, instruction, tuple(refs))
         built = [s if isinstance(s, Step) else Step(f"s{i + 1}", s) for i, s in enumerate(steps)]
         self.stm.start(task, built)
         self.limbo.clear()
