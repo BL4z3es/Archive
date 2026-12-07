@@ -246,3 +246,15 @@ env/bin/python -m evals.multi_evidence \
   no-harm check, no evidence of benefit.
 - All numbers are dev only (R8); no test split was touched. No LLM was called; scoring uses
   only the run's own embedder.
+
+## Manager addendum: LongMemEval dev measured (2026-12-07), verdict **drop**
+
+Run on a larger machine with the commands above (`evals/reports/2026-12-07-7d932ff-longmemeval-dev-model2vec-t123.{md,csv}`, `...-longmemeval-retention-t123.{md,csv}`).
+
+| Condition | Recall 4k / 8k / 16k / 32k | Preload ms 4k / 32k | Answer retention 4k / 8k / 16k / 32k |
+|---|---|---|---|
+| limbo_v4 (v5) | 0.737 / 0.840 / 0.940 / 0.954 | 20 / 35 | 1.000 (reference) |
+| c_s2_m300 (best recall) | 0.779 / 0.854 / 0.951 / 0.980 | 198 / 654 | 0.857 / 0.871 / 0.895 / 0.897 |
+| c_s4_m600 / c_f05_m600 (most retention) | 0.758 / 0.845 / 0.949 / 0.964 ; 0.748 / 0.840 / 0.940 / 0.956 | 153 / 565-582 | 0.929 / 0.935 / 0.947 / 0.949 |
+
+Every configuration loses the answer string in 5-14% of eligible questions (guard: at most 2 points), so the node-level recall gain is partly illusory: the node counts as loaded after its answer sentence was cut. Preload also becomes 8-19x slower (153-654 ms vs 20-35 ms), past the 100 ms limit. **Drop**; the code stays as a documented negative result.
