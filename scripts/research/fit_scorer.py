@@ -35,6 +35,7 @@ from evals.conditions.research.learned import (
     FEATURE_INDEX,
     FEATURE_NAMES,
     V5,
+    BackfillFeatures,
     ResearchLimbo,
     all_rank_features,
     candidate_features,
@@ -112,6 +113,9 @@ def collect_world(
                 ordered = (scored + backfill)[:max_candidates]
                 gold = bt.gold if step is None else bt.step_gold.get(step.id, frozenset())
                 ranks = all_rank_features(sc, cfg)
+                queries = limbo._queries(stm)
+                qv = embedder.embed([q[1] for q in queries])
+                bf = BackfillFeatures(store, queries, qv, cfg.backfill_k or 200)
                 for rank, nid in enumerate(ordered):
                     node = nodes.get(nid)
                     if node is None:
@@ -127,6 +131,7 @@ def collect_world(
                         DEFAULT_COUNTER,
                         is_backfill=nid not in sc.act,
                         rank_maps=ranks,
+                        bf=bf,
                     )
                     block = render_node(node, (), f"#{rank + 1}")
                     rows.append(

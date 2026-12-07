@@ -5,6 +5,12 @@ and evaluation code, outside any condition. ``r_learned_params`` accepts a fitte
 JSON object or path; ``r_learned_rescore`` additionally re-ranks Limbo's pool
 with a handful of per-candidate weights. The frozen v5 control shares the same
 entry and pool feature extraction so a fair control can be measured.
+
+Backfill-only candidates (score 0, entering only via Limbo._backfill) are
+included in the ranking pool with their own features (kNN rank, text rank,
+RRF rank, cosine, ``in_scored_pool``). The re-scorer produces one calibrated
+score for every candidate in the pool, so scored and backfill nodes compete
+on the same scale.
 """
 
 from __future__ import annotations
@@ -12,22 +18,22 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from archive.context.render import node_relations, render_node
-from archive.contracts import LimboConfig, LimboEntry, Node, NodeKind
+from archive.contracts import LimboConfig, LimboEntry, Node, NodeKind, Task
 from archive.limbo import Limbo
-from archive.limbo.limbo import MAX_RELATIONS, _Scores
+from archive.limbo.limbo import LOADABLE, MAX_RELATIONS, _Scores
 from archive.stm import ShortTermMemory
 from evals.conditions import register
 from evals.conditions.base import LoadResult
 from evals.conditions.limbo import LimboCondition, _ms, frozen_config
 
-# Limbo's query-specific values, followed by source, kind, size and rank features.
+# Limbo's query-specific values, source, kind, size, rank, and backfill features.
 FEATURE_NAMES = (
     "bias",
     "sim",
@@ -51,7 +57,11 @@ FEATURE_NAMES = (
     "kind_memory",
     "log_text_length",
     "token_count",
-    "is_backfill",
+    "in_scored_pool",
+    "knn_rank",
+    "text_rank",
+    "rrf_score",
+    "cosine_sim",
 )
 FEATURE_INDEX = {name: i for i, name in enumerate(FEATURE_NAMES)}
 V5 = {
@@ -73,15 +83,11 @@ class CandidateRecord:
     budget: int
     node_id: str
     tokens: int
-    block: str
     features: tuple[float, ...]
     label: bool = False
 
     def to_json(self) -> dict[str, Any]:
-        d = asdict(self)
-        d.pop("label", None)
-        d.pop("block", None)
-        return d
+        return asdict(self)
 
 
 class LinearRescorer:
@@ -161,6 +167,36 @@ def all_rank_features(sc: _Scores, config: LimboConfig) -> dict[str, dict[str, f
     }
 
 
+class BackfillFeatures:
+    """Per-load-point kNN / text / RRF features for backfill candidates."""
+
+    def __init__(
+        self, store, queries: list[tuple[str, str, float]], qv: np.ndarray, k: int
+    ) -> None:
+        # kNN ranking
+        knn_lists = [store.knn(q, k, kinds=LOADABLE) for q in qv]
+        # text ranking
+        text = " ".join(q[1] for q in queries)
+        text_list = store.text_search(text, k, kinds=LOADABLE)
+        # RRF fused ranking
+        rrf: dict[str, float] = {}
+        for lst in knn_lists:
+            for rank, hit in enumerate(lst, 1):
+                rrf[hit.id] = rrf.get(hit.id, 0.0) + 1.0 / (60 + rank)
+        for rank, hit in enumerate(text_list, 1):
+            rrf[hit.id] = rrf.get(hit.id, 0.0) + 1.0 / (60 + rank)
+        self.knn_rank: dict[str, float] = {}
+        for lst in knn_lists:
+            for rank, hit in enumerate(lst, 1):
+                self.knn_rank[hit.id] = min(self.knn_rank.get(hit.id, 1e9), rank)
+        self.text_rank: dict[str, float] = {hit.id: rank for rank, hit in enumerate(text_list, 1)}
+        self.rrf_score: dict[str, float] = rrf
+        self.cosine_sim: dict[str, float] = {}
+        for lst in knn_lists:
+            for hit in lst:
+                self.cosine_sim[hit.id] = max(self.cosine_sim.get(hit.id, 0.0), hit.score)
+
+
 def candidate_features(
     entry: LimboEntry,
     sc: _Scores,
@@ -170,6 +206,7 @@ def candidate_features(
     *,
     is_backfill: bool = False,
     rank_maps: dict[str, dict[str, float]] | None = None,
+    bf: BackfillFeatures | None = None,
 ) -> tuple[float, ...]:
     """Features strictly derived from Limbo scoring and public node fields."""
     nid = entry.node_id
@@ -187,6 +224,11 @@ def candidate_features(
     total_rank = rank_maps["total"].get(nid, 0.0)
     length = len(node.text)
     tokens = counter.count(render_node(node, ()) + "\n")
+    in_scored = float(not is_backfill)
+    knn_r = (1.0 / (bf.knn_rank.get(nid, 1e9))) if bf else 0.0
+    text_r = (1.0 / bf.text_rank[nid]) if bf and nid in bf.text_rank else 0.0
+    rrf_s = bf.rrf_score.get(nid, 0.0) if bf else 0.0
+    cos_s = bf.cosine_sim.get(nid, 0.0) if bf else 0.0
     values = (
         1.0,
         sim,
@@ -210,7 +252,11 @@ def candidate_features(
         float(kind == NodeKind.MEMORY.value),
         math.log1p(length),
         float(tokens),
-        float(is_backfill),
+        in_scored,
+        knn_r,
+        text_r,
+        rrf_s,
+        cos_s,
     )
     assert len(values) == len(FEATURE_NAMES)
     return values
@@ -265,11 +311,11 @@ class LearnedCondition(LimboCondition):
         fitted = model.get("rescorer", model.get("model"))
         self.model = LinearRescorer(fitted) if fitted is not None else None
         if rescore and self.model is None:
-            # Zero weights are the explicitly registered untrained control.
             self.model = LinearRescorer(np.zeros(len(FEATURE_NAMES)))
 
     def setup(self, world, store, embedder, counter) -> None:
         super().setup(world, store, embedder, counter)
+        self.embedder = embedder
         self.limbo = ResearchLimbo(store, embedder, counter, self.config)
         self.world_id = getattr(world, "meta", {}).get("id", str(world.seed))
         self.world_suite = world.suite
@@ -314,18 +360,13 @@ class LearnedCondition(LimboCondition):
 
     def load(self, bt, step, stm_text: str, budget: int) -> LoadResult:
         import time
-        from dataclasses import replace as dc_replace
-
-        from archive.contracts import Task
 
         t0 = time.perf_counter()
         if not self.rescore:
-            # Parameter-only and control path: delegate entirely to Limbo so
-            # short-alias state, pins, logging and packing match limbo_v4 exactly.
             return super().load(bt, step, stm_text, budget)
         if step is None:
             task = Task(bt.task.id, bt.task.title, bt.task.instruction, bt.task.refs)
-            self.stm.start(task, [dc_replace(s) for s in bt.steps])
+            self.stm.start(task, [replace(s) for s in bt.steps])
         else:
             self.stm.focus(step.id)
         sc, order, nodes = self.limbo.feature_pool(self.stm, budget)
@@ -341,18 +382,27 @@ class LearnedCondition(LimboCondition):
             >= c.min_score
         ]
         backfill = [nid for nid in order if nid not in sc.act]
+        # Build backfill features for all candidates in the pool.
+        queries = self.limbo._queries(self.stm)
+        qv = self.embedder.embed([q[1] for q in queries])
+        bf = BackfillFeatures(self.store, queries, qv, c.backfill_k or 200)
+        ranks = all_rank_features(sc, c)
         rows = []
-        for nid in scored:
+        for nid in scored + backfill:
             entry = LimboEntry(nid, 0.0, 0, tuple(sc.reasons.get(nid, ())), sc.hops.get(nid, 0))
-            rows.append(
-                (
-                    self.model.score(candidate_features(entry, sc, nodes[nid], c, self.counter)),
-                    nid,
-                )
+            feats = candidate_features(
+                entry,
+                sc,
+                nodes[nid],
+                c,
+                self.counter,
+                is_backfill=nid not in sc.act,
+                rank_maps=ranks,
+                bf=bf,
             )
-        scored = [nid for _, nid in sorted(rows, key=lambda row: (-row[0], row[1]))]
-        order = scored + backfill
-        ids, text = self._pack_order(order, nodes, budget)
+            rows.append((self.model.score(feats), nid))
+        ranked = [nid for _, nid in sorted(rows, key=lambda row: (-row[0], row[1]))]
+        ids, text = self._pack_order(ranked, nodes, budget)
         return LoadResult(tuple(ids), self.counter.count(text), _ms(t0), text)
 
 
