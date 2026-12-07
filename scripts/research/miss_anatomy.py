@@ -25,21 +25,17 @@ import argparse
 import csv
 import gc
 import math
-import re
-import sys
-import time
-from collections import defaultdict, Counter
-from dataclasses import dataclass, field
-from datetime import datetime, UTC, timedelta
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Iterable
 
 import numpy as np
 
-from archive.casefold import fold, tokens
+from archive.casefold import tokens
 from archive.context.assembler import frame_tokens
 from archive.context.budget import compute_budget, profile_for_window
-from archive.context.render import render_node, node_relations
+from archive.context.render import node_relations, render_node
 from archive.embed import get_embedder
 from archive.limbo.limbo import LOADABLE
 from archive.tokens import DEFAULT_COUNTER
@@ -64,9 +60,11 @@ BM25_B = 0.75
 # Output
 REPORT_DIR = Path("evals/reports")
 
+
 @dataclass
 class MissRow:
     """One gold node's miss analysis."""
+
     suite: str
     window: int
     question_id: str
@@ -86,9 +84,11 @@ class MissRow:
     time_distance_days: float | None = None
     gold_text: str = ""
 
+
 @dataclass
 class PerTaskState:
     """Accumulators for one task across windows."""
+
     task_id: str
     question_type: str
     gold: frozenset[str]
@@ -100,6 +100,7 @@ class PerTaskState:
     bm25_ranks: dict[str, int]  # gold_id -> BM25 rank
     query_vec: np.ndarray  # task query embedding
     store_nodes: dict[str, tuple]  # id -> (kind, label, text, lang)
+
 
 def compute_bm25_ranks(store, loadable_ids: list[str], query_text: str) -> dict[str, int]:
     """Return {node_id: rank} for BM25 over loadable nodes."""
@@ -137,8 +138,10 @@ def compute_bm25_ranks(store, loadable_ids: list[str], query_text: str) -> dict[
     ranked = sorted(scores, key=lambda i: (-scores[i], i))
     return {nid: i + 1 for i, nid in enumerate(ranked)}
 
+
 def cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.dot(a, b))
+
 
 def hop_distance(store, seed_ids: set[str], target: str, max_hops: int = 6) -> int | None:
     """Undirected BFS from seeds to target. Returns hops or None if unreachable."""
@@ -161,9 +164,30 @@ def hop_distance(store, seed_ids: set[str], target: str, max_hops: int = 6) -> i
             break
     return None
 
+
 def render_text_only(node) -> str:
     """Minimal render: just text (or label), no header, no relations."""
     return node.text if node.text else node.label
+
+
+def runner_recall_from_csv(csv_path: str | Path, window: int) -> float | None:
+    """Macro recall (mean over tasks) for a window, from an evals.run CSV."""
+    per_task: dict[tuple[str, str], list[float]] = defaultdict(list)
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if int(row["window"]) != int(window):
+                    continue
+                rec = row.get("recall")
+                if rec not in (None, "", "None"):
+                    per_task[(row["world"], row["task"])].append(float(rec))
+    except FileNotFoundError:
+        print(f"WARNING: runner CSV {csv_path} not found")
+        return None
+    if not per_task:
+        return None
+    return sum(sum(v) / len(v) for v in per_task.values()) / len(per_task)
+
 
 def parse_question_date(instruction: str) -> datetime | None:
     """Extract 'Question date: YYYY/MM/DD ...' from instruction."""
@@ -177,7 +201,9 @@ def parse_question_date(instruction: str) -> datetime | None:
                     continue
     return None
 
+
 # ----------------------- main analysis -----------------------
+
 
 def analyze_world(
     world,
@@ -186,8 +212,12 @@ def analyze_world(
     csv_writer,
     examples: list[MissRow],
     condition: str = CONDITION,
-) -> tuple[int, int, float, float, float, float]:
-    """Process one world, write per-gold rows, return (total_gold, hits, oracle_recall, zero_overhead_recall, recall, full_support)."""
+) -> tuple[int, int, float, float, float, float, list, dict]:
+    """Process one world, write per-gold rows.
+    Returns (total_gold, total_hits, oracle_recall, zero_recall, recall,
+    full_support, task_results, type_status_counts) where task_results is
+    [(task_id, recall, full_support), ...] and type_status_counts maps
+    (question_type, status) -> count."""
     # Build store
     vectors = embedder.embed([n.embed_text() for n in world.nodes])
     store = build_store(world, embedder, vectors, "memory")
@@ -204,6 +234,8 @@ def analyze_world(
     total_hits = 0
     total_full = 0
     tasks_done = 0
+    task_results: list[tuple[str, float, float]] = []
+    type_status_counts: dict[tuple[str, str], int] = defaultdict(int)
 
     # For oracle/zero-overhead bounds
     oracle_gold_hits = 0
@@ -228,6 +260,7 @@ def analyze_world(
         total_hits += int(len(bt.gold) * recall)
         total_gold += len(bt.gold)
         total_full += full
+        task_results.append((bt.task.id, recall, full))
 
         # Reconstruct candidate pool exactly as Limbo does
         stm = cond.stm
@@ -257,14 +290,17 @@ def analyze_world(
         # BM25 ranks (compute once per task)
         bm25_ranks = compute_bm25_ranks(store, loadable, task_query)
 
-        # Seeds for hop distance
+        # Seeds for hop distance (same kNN seeds as Limbo._score: embed the query text)
         seed_ids = set(cond.limbo._refs(stm))
-        for name, _, w in cond.limbo._queries(stm):
-            for hit in store.knn(embedder.embed([name])[0], cond.limbo._seed_k(budget), kinds=LOADABLE):
+        queries = cond.limbo._queries(stm)
+        for _, q_text, _w in queries:
+            for hit in store.knn(
+                embedder.embed([q_text])[0], cond.limbo._seed_k(budget), kinds=LOADABLE
+            ):
                 seed_ids.add(hit.id)
         if config.use_text:
             focus = stm.focused()
-            text = cond.limbo._queries(stm)[0][1] + (f" {focus.text}" if focus else "")
+            text = queries[0][1] + (f" {focus.text}" if focus else "")
             hits = store.text_search(text, config.text_seed_k, kinds=LOADABLE)
             if hits and hits[0].score > 0:
                 for hit in hits:
@@ -319,7 +355,7 @@ def analyze_world(
                     status = "min_score"
                 else:
                     status = "pool_rank"
-            else:  # in backfill but not in cands (shouldn't happen as backfill excludes order, but handle)
+            else:  # in backfill but not in cands (backfill excludes order, so rare)
                 status = "pool_rank"
 
             # Diagnostics for misses
@@ -328,20 +364,23 @@ def analyze_world(
                     rank = full_order.index(gold_id) + 1
                 except ValueError:
                     rank = -1
-                score = kept.get(gold_id).score if gold_id in kept else (0.0 if gold_id in backfill else None)
+                score = (
+                    kept[gold_id].score
+                    if gold_id in kept
+                    else (0.0 if gold_id in backfill else None)
+                )
                 # Last packed score
                 if res.node_ids:
                     last_loaded = res.node_ids[-1]
                     last_entry = next((e for e in cands if e.node_id == last_loaded), None)
-                    if last_entry:
-                        last_packed_score = last_entry.score
-                    else:
-                        # Might be from backfill
-                        last_packed_score = 0.0
+                    last_packed_score = last_entry.score if last_entry else 0.0
                 # Token cost
                 if node:
-                    ref = None
-                    block = render_node(node, node_relations(store, gold_id, MAX_RELATIONS, prefer), ref)
+                    block = render_node(
+                        node,
+                        node_relations(store, gold_id, MAX_RELATIONS, prefer),
+                        None,
+                    )
                     tkns = counter.count(block + "\n")
                 # Cosine
                 if node and node.text:
@@ -369,6 +408,7 @@ def analyze_world(
                     time_dist = abs((node_time[gold_id] - q_date).total_seconds()) / 86400.0
 
             # Record row
+            type_status_counts[(q_type, status)] += 1
             row = MissRow(
                 suite=world.suite,
                 window=window,
@@ -389,13 +429,28 @@ def analyze_world(
                 time_distance_days=time_dist,
                 gold_text=gold_text,
             )
-            csv_writer.writerow([
-                row.suite, row.window, row.question_id, row.question_type, row.gold_id,
-                row.status, row.rank, row.score, row.last_packed_score, row.tokens,
-                row.cosine_to_query, row.bm25_rank, row.lexical_overlap,
-                row.hop_distance, row.role, row.is_split_part,
-                row.time_distance_days, row.gold_text
-            ])
+            csv_writer.writerow(
+                [
+                    row.suite,
+                    row.window,
+                    row.question_id,
+                    row.question_type,
+                    row.gold_id,
+                    row.status,
+                    row.rank,
+                    row.score,
+                    row.last_packed_score,
+                    row.tokens,
+                    row.cosine_to_query,
+                    row.bm25_rank,
+                    row.lexical_overlap,
+                    row.hop_distance,
+                    row.role,
+                    row.is_split_part,
+                    row.time_distance_days,
+                    row.gold_text,
+                ]
+            )
 
             # Collect examples
             if status != "hit" and len(examples) < 10:
@@ -444,13 +499,27 @@ def analyze_world(
         zero_overhead_gold_total += len(bt.gold)
 
     store.close()
+    del store, cond
+    gc.collect()
 
     recall = total_hits / total_gold if total_gold else 0.0
     full_support = total_full / tasks_done if tasks_done else 0.0
     oracle_recall = oracle_gold_hits / oracle_gold_total if oracle_gold_total else 0.0
-    zero_recall = zero_overhead_gold_hits / zero_overhead_gold_total if zero_overhead_gold_total else 0.0
+    zero_recall = (
+        zero_overhead_gold_hits / zero_overhead_gold_total if zero_overhead_gold_total else 0.0
+    )
 
-    return total_gold, total_hits, oracle_recall, zero_recall, recall, full_support
+    return (
+        total_gold,
+        total_hits,
+        oracle_recall,
+        zero_recall,
+        recall,
+        full_support,
+        task_results,
+        dict(type_status_counts),
+    )
+
 
 def run_suite(
     suite: str,
@@ -460,6 +529,7 @@ def run_suite(
     split: str = SPLIT,
     embedder_name: str = EMBEDDER_NAME,
     condition: str = CONDITION,
+    runner_csv: str | None = None,
 ):
     """Run diagnosis for one suite."""
     embedder = get_embedder(embedder_name)
@@ -468,7 +538,11 @@ def run_suite(
     sha = "nogit"
     try:
         import subprocess
-        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+        )
+        sha = out.stdout.strip()
     except Exception:
         pass
     stem = f"{ts}-{sha}-{suite}-{split}-{embedder_name}-{condition}{'-' + tag if tag else ''}"
@@ -480,18 +554,36 @@ def run_suite(
     # CSV header
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow([
-            "suite", "window", "question_id", "question_type", "gold_id",
-            "status", "rank", "score", "last_packed_score", "tokens",
-            "cosine_to_query", "bm25_rank", "lexical_overlap",
-            "hop_distance", "role", "is_split_part",
-            "time_distance_days", "gold_text"
-        ])
+        writer.writerow(
+            [
+                "suite",
+                "window",
+                "question_id",
+                "question_type",
+                "gold_id",
+                "status",
+                "rank",
+                "score",
+                "last_packed_score",
+                "tokens",
+                "cosine_to_query",
+                "bm25_rank",
+                "lexical_overlap",
+                "hop_distance",
+                "role",
+                "is_split_part",
+                "time_distance_days",
+                "gold_text",
+            ]
+        )
 
     # Summary accumulators
-    window_stats = {w: {"gold": 0, "hits": 0, "oracle": 0.0, "zero": 0.0, "recall": 0.0, "full": 0.0} for w in windows}
-    type_stats: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    miss_type_by_window: dict[int, Counter] = defaultdict(Counter)
+    window_stats = {
+        w: {"gold": 0, "hits": 0, "oracle": 0.0, "zero": 0.0, "recall": 0.0, "full": 0.0}
+        for w in windows
+    }
+    # (window, question_type, status) -> count
+    miss_counts: dict[tuple[int, str, str], int] = defaultdict(int)
     examples: list[MissRow] = []
 
     for window in windows:
@@ -502,43 +594,63 @@ def run_suite(
         total_hits = 0
         total_oracle = 0.0
         total_zero = 0.0
-        total_recall = 0.0
-        total_full = 0.0
+        all_task_results: list[tuple[str, float, float]] = []
         world_count = 0
 
-        for world in world_iter:
-            world_count += 1
+        for world_count, world in enumerate(world_iter, start=1):
             if world_count % 10 == 0:
                 print(f"  world {world_count}...")
 
             with csv_path.open("a", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
-                g, h, o, z, r, fl = analyze_world(world, embedder, window, writer, examples, condition)
+                g, h, o, z, _r, _fl, tr, tsc = analyze_world(
+                    world, embedder, window, writer, examples, condition
+                )
 
             total_gold += g
             total_hits += h
             total_oracle += o * g
             total_zero += z * g
-            total_recall += r * g
-            total_full += fl
+            all_task_results.extend(tr)
+            for (q_type, status), cnt in tsc.items():
+                miss_counts[(window, q_type, status)] += cnt
 
-            # Per-type miss counts
-            # (We'd need to accumulate per world; for simplicity, skip here)
-
-            # Free memory
-            del world
+            # Free memory aggressively
+            del world, g, h, o, z, _r, _fl, tr, tsc
             gc.collect()
+
+        # Macro recall/full_support over tasks (matches evals.run)
+        macro_recall = (
+            sum(t[1] for t in all_task_results) / len(all_task_results) if all_task_results else 0.0
+        )
+        macro_full = (
+            sum(t[2] for t in all_task_results) / len(all_task_results) if all_task_results else 0.0
+        )
 
         # Weighted averages
         window_stats[window]["gold"] = total_gold
         window_stats[window]["hits"] = total_hits
         window_stats[window]["oracle"] = total_oracle / total_gold if total_gold else 0.0
         window_stats[window]["zero"] = total_zero / total_gold if total_gold else 0.0
-        window_stats[window]["recall"] = total_recall / total_gold if total_gold else 0.0
-        window_stats[window]["full"] = total_full / world_count if world_count else 0.0
+        window_stats[window]["recall"] = macro_recall
+        window_stats[window]["full"] = macro_full
 
-        print(f"  recall={window_stats[window]['recall']:.3f}, full={window_stats[window]['full']:.3f}, "
-              f"oracle={window_stats[window]['oracle']:.3f}, zero_overhead={window_stats[window]['zero']:.3f}")
+        # Cross-check: read the runner CSV if given, compute macro recall per window
+        if runner_csv:
+            runner_recall = runner_recall_from_csv(runner_csv, window)
+            if runner_recall is not None:
+                window_stats[window]["runner_recall"] = runner_recall
+                diff = abs(window_stats[window]["recall"] - runner_recall)
+                print(f"  runner recall={runner_recall:.4f}, diff={diff:.4f}")
+                if diff > 0.005:
+                    print(f"  WARNING: recall differs from runner by {diff:.4f}")
+
+        print(
+            f"  recall={window_stats[window]['recall']:.3f}, "
+            f"full={window_stats[window]['full']:.3f}, "
+            f"oracle={window_stats[window]['oracle']:.3f}, "
+            f"zero_overhead={window_stats[window]['zero']:.3f}"
+        )
 
     # Write markdown report
     with md_path.open("w", encoding="utf-8") as f:
@@ -546,19 +658,69 @@ def run_suite(
         f.write(f"Git: {sha}\n")
         f.write(f"Windows: {windows}\n\n")
 
-        # Table 1: Recall & bounds
+        # Table 1: Recall & bounds (with runner cross-check)
         f.write("## Recall & Upper Bounds per Window\n\n")
-        f.write("| Window | Gold | Loaded | Recall | Full Support | Oracle Recall | Zero-Overhead Recall |\n")
-        f.write("|---|---:|---:|---:|---:|---:|---:|\n")
+        header = (
+            "| Window | Gold | Loaded | Recall (mine) | Runner Recall | Δ | "
+            "Full Support | Oracle Recall | Zero-Overhead Recall |"
+        )
+        f.write(header + "\n")
+        f.write("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
         for w in windows:
             s = window_stats[w]
-            f.write(f"| {w} | {s['gold']} | {s['hits']} | {s['recall']:.3f} | {s['full']:.3f} | {s['oracle']:.3f} | {s['zero']:.3f} |\n")
+            runner_recall = s.get("runner_recall", None)
+            if runner_recall is not None:
+                delta = s["recall"] - runner_recall
+                delta_str = f"{delta:+.3f}"
+                runner_str = f"{runner_recall:.3f}"
+            else:
+                delta_str = "n/a"
+                runner_str = "n/a"
+            line = (
+                f"| {w} | {s['gold']} | {s['hits']} | {s['recall']:.3f} | "
+                f"{runner_str} | {delta_str} | {s['full']:.3f} | "
+                f"{s['oracle']:.3f} | {s['zero']:.3f} |"
+            )
+            f.write(line + "\n")
         f.write("\n")
 
-        # Table 2: Miss classification shares (need to re-read CSV or accumulate during run)
-        # For now, note that we have per-row CSV
-        f.write("## Miss Classification (from CSV)\n\n")
-        f.write("See CSV for per-gold rows. Summary:\n\n")
+        # Table 2: Miss classification shares per window
+        f.write("## Miss Classification per Window\n\n")
+        f.write("| Window | hit | pool_rank | no_pool | min_score | total |\n")
+        f.write("|---|---:|---:|---:|---:|---:|\n")
+        for w in windows:
+            counts = Counter()
+            for (ww, _qt, st), cnt in miss_counts.items():
+                if ww == w:
+                    counts[st] += cnt
+            total = sum(counts.values())
+            line = (
+                f"| {w} | {counts['hit']} | {counts['pool_rank']} | "
+                f"{counts['no_pool']} | {counts['min_score']} | {total} |"
+            )
+            f.write(line + "\n")
+        f.write("\n")
+
+        # Table 3: misses by question type per window (share of misses of each kind)
+        f.write("## Miss Kind Share by Question Type\n\n")
+        f.write("Miss counts (pool_rank / no_pool / min_score), per question type.\n\n")
+        q_types = sorted({qt for (_w, qt, _s) in miss_counts})
+        f.write("| Window | Question type | misses | pool_rank | no_pool | min_score |\n")
+        f.write("|---|---|---:|---:|---:|---:|\n")
+        for w in windows:
+            for qt in q_types:
+                c = Counter(
+                    {st: n for (ww, q, st), n in miss_counts.items() if ww == w and q == qt}
+                )
+                total = sum(c.values())
+                if total == 0:
+                    continue
+                line = (
+                    f"| {w} | {qt} | {total} | {c['pool_rank']} | "
+                    f"{c['no_pool']} | {c['min_score']} |"
+                )
+                f.write(line + "\n")
+        f.write("\n")
 
         # 10 Examples
         f.write("## 10 Concrete Miss Examples\n\n")
@@ -588,10 +750,14 @@ def run_suite(
             f.write("\n")
 
         f.write("\n## Conclusion\n\n")
-        f.write("The remaining misses are mostly **X**; methods of kind **Y** could recover at most **Z** points.\n")
+        f.write(
+            "The remaining misses are mostly **X**; methods of kind **Y** "
+            "could recover at most **Z** points.\n"
+        )
 
     print(f"Wrote {csv_path} and {md_path}")
     return window_stats, md_path
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -602,6 +768,9 @@ def main():
     parser.add_argument("--condition", default=CONDITION)
     parser.add_argument("--tag", default="")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of worlds (debug)")
+    parser.add_argument(
+        "--runner-csv", default=None, help="evals.run CSV to compare recall against"
+    )
     args = parser.parse_args()
 
     windows = [int(w) for w in args.windows.split(",")]
@@ -613,7 +782,9 @@ def main():
         split=args.split,
         embedder_name=args.embedder,
         condition=args.condition,
+        runner_csv=args.runner_csv,
     )
+
 
 if __name__ == "__main__":
     main()
