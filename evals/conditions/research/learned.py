@@ -307,6 +307,10 @@ class LearnedCondition(LimboCondition):
         from archive.contracts import Task
 
         t0 = time.perf_counter()
+        if not self.rescore:
+            # Parameter-only and control path: delegate entirely to Limbo so
+            # short-alias state, pins, logging and packing match limbo_v4 exactly.
+            return super().load(bt, step, stm_text, budget)
         if step is None:
             task = Task(bt.task.id, bt.task.title, bt.task.instruction, bt.task.refs)
             self.stm.start(task, [dc_replace(s) for s in bt.steps])
@@ -325,21 +329,17 @@ class LearnedCondition(LimboCondition):
             >= c.min_score
         ]
         backfill = [nid for nid in order if nid not in sc.act]
-        order = scored + backfill
-        if self.rescore:
-            rows = []
-            for _i, nid in enumerate(scored):
-                entry = LimboEntry(nid, 0.0, 0, tuple(sc.reasons.get(nid, ())), sc.hops.get(nid, 0))
-                rows.append(
-                    (
-                        self.model.score(
-                            candidate_features(entry, sc, nodes[nid], c, self.counter)
-                        ),
-                        nid,
-                    )
+        rows = []
+        for nid in scored:
+            entry = LimboEntry(nid, 0.0, 0, tuple(sc.reasons.get(nid, ())), sc.hops.get(nid, 0))
+            rows.append(
+                (
+                    self.model.score(candidate_features(entry, sc, nodes[nid], c, self.counter)),
+                    nid,
                 )
-            scored = [nid for _, nid in sorted(rows, key=lambda row: (-row[0], row[1]))]
-            order = scored + backfill
+            )
+        scored = [nid for _, nid in sorted(rows, key=lambda row: (-row[0], row[1]))]
+        order = scored + backfill
         ids, text = self._pack_order(order, nodes, budget)
         return LoadResult(tuple(ids), self.counter.count(text), _ms(t0), text)
 
