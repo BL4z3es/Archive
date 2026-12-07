@@ -64,11 +64,11 @@ def gold_and_answer(world):
     return out
 
 
-def run_suite(suite: str, embedder_name: str, windows) -> list[dict]:
+def run_suite(suite: str, embedder_name: str, windows, limit: int | None = None) -> list[dict]:
     embedder = get_embedder(embedder_name)
     counter = DEFAULT_COUNTER
     rows: list[dict] = []
-    for world in load_worlds(suite, "dev"):
+    for world in load_worlds(suite, "dev", limit=limit):
         vectors = embedder.embed([n.embed_text() for n in world.nodes])
         store = build_store(world, embedder, vectors, "memory")
         from evals.conditions import make
@@ -158,11 +158,12 @@ def main(argv=None) -> int:
     ap.add_argument("--suite", required=True, choices=["longmemeval", "locomo"])
     ap.add_argument("--embedder", default="model2vec")
     ap.add_argument("--windows", default=",".join(map(str, WINDOWS)))
+    ap.add_argument("--limit", type=int, default=None, help="debug: first N worlds")
     ap.add_argument("--out-dir", default="evals/reports")
     ap.add_argument("--tag", default="t123")
     a = ap.parse_args(argv)
     windows = [int(x) for x in a.windows.split(",")]
-    rows = run_suite(a.suite, a.embedder, windows)
+    rows = run_suite(a.suite, a.embedder, windows, a.limit)
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stem = f"{date.today()}-{sha()}-{a.suite}-retention-{a.tag}"
