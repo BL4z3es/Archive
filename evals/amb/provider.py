@@ -60,14 +60,11 @@ class _Unit:
 
 
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5", "v6"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v6, not {name!r}")
+    if name not in ("v1", "v2", "v3", "v4", "v5"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v5, not {name!r}")
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
-    # v6 = v5 + further parts of one turn ranked down (T-117 experiment, ADR-0017 draft)
-    decay = float(os.environ.get("ARCHIVE_AMB_PART_DECAY", "0.3"))
-    v6 = {**v4, "part_decay": decay}
-    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v6}.get(name, {})
+    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
 
@@ -139,7 +136,7 @@ class ArchiveMemoryProvider(MemoryProvider):
         old = self._units.pop(key, None)
         if old is not None:
             old.ms.close()
-        graph = build_unit(key or "all", self._docs[key], split=self.config_name in ("v5", "v6"))
+        graph = build_unit(key or "all", self._docs[key], split=self.config_name == "v5")
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
         ms = MemorySystem.open(

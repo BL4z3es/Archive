@@ -146,8 +146,7 @@ def build_world(
                 label = f"{t.speaker} @ {s.when:%Y-%m-%d}"
                 if len(ids) > 1:
                     label += f" (part {k}/{len(ids)})"
-                attrs = {"part_of": t.node_id} if len(ids) > 1 else {}
-                nodes[nid] = Node(nid, NodeKind.MEMORY, label, text, "en", attrs)
+                nodes[nid] = Node(nid, NodeKind.MEMORY, label, text, "en")
                 edge(nid, "in session", s.node_id, 0.5)
                 if prev is not None:
                     edge(prev, "next", nid, 0.5)

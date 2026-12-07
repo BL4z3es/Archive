@@ -303,39 +303,6 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
-    def _spread_parts(self, order: list[str], kept: dict, pins: set[str]) -> list[str]:
-        """Re-rank so that further parts of one record (same attrs["part_of"]) sink.
-
-        Scored candidates: score x part_decay^k, k = parts of the same group ranked
-        above. Backfill (unscored): a repeat of an already present group goes last.
-        """
-        decay = self.config.part_decay
-        group: dict[str, str | None] = {}
-        for nid in order:
-            node = self.store.get_node(nid)
-            group[nid] = node.attrs.get("part_of") if node is not None else None
-        seen: dict[str, int] = {}
-
-        def bump(nid: str) -> int:
-            g = group[nid]
-            if g is None:
-                return 0
-            seen[g] = seen.get(g, 0) + 1
-            return seen[g] - 1
-
-        head = [n for n in order if n in pins]
-        for n in head:
-            bump(n)
-        ranked = [n for n in order if n in kept and n not in pins]
-        scored = [(-(kept[n].score * decay ** bump(n)), i, n) for i, n in enumerate(ranked)]
-        ranked = [n for *_, n in sorted(scored)]
-        first: list[str] = []
-        later: list[str] = []
-        for n in (n for n in order if n not in kept and n not in pins):
-            (later if group[n] is not None and seen.get(group[n], 0) else first).append(n)
-            bump(n)
-        return head + ranked + first + later
-
     # ------------------------------------------------------------- packing
     def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
         t0 = time.perf_counter()
@@ -352,8 +319,6 @@ class Limbo:
         use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
         backfill = self._backfill(stm, set(order)) if use_backfill else []
         order += backfill
-        if self.config.part_decay < 1.0:
-            order = self._spread_parts(order, kept, set(pins))
 
         before = self.node_ids
         entries: list[LimboEntry] = []
