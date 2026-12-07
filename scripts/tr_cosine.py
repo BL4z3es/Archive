@@ -37,7 +37,7 @@ def main(names: list[str]) -> None:
         en = [p[1] for p in PARAPHRASE] + [p[1] for p in UNRELATED]
         V = emb.embed(tr + en)
         n = len(PARAPHRASE)
-        sims = np.diag(V[: 2 * n] @ V[2 * n:].T)
+        sims = np.diag(V[: 2 * n] @ V[2 * n :].T)
         para = float(np.mean(sims[:n]))
         unre = float(np.mean(sims[n:]))
         print(f"{name}: paraphrase={para:.3f} unrelated={unre:.3f} gap={para - unre:.3f}")

@@ -6,7 +6,6 @@ Uses a mock to avoid downloading models.
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import pytest
 
 from archive.embed.onnx import MODEL_PREFIXES, FastEmbedEmbedder
 

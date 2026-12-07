@@ -44,6 +44,7 @@ def _register_custom_models():
     except Exception:
         pass
 
+
 # Model card defaults (query_prefix, passage_prefix)
 # Empty string means no prefix needed.
 MODEL_PREFIXES: dict[str, tuple[str, str]] = {
@@ -56,19 +57,43 @@ MODEL_PREFIXES: dict[str, tuple[str, str]] = {
     "intfloat/multilingual-e5-small": ("query: ", "passage: "),
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": ("", ""),
     "sentence-transformers/paraphrase-multilingual-mpnet-base-v2": ("", ""),
-    "BAAI/bge-small-en-v1.5": ("Represent this sentence for searching relevant passages: ", ""),
-    "BAAI/bge-base-en-v1.5": ("Represent this sentence for searching relevant passages: ", ""),
-    "BAAI/bge-large-en-v1.5": ("Represent this sentence for searching relevant passages: ", ""),
+    "BAAI/bge-small-en-v1.5": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    "BAAI/bge-base-en-v1.5": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    "BAAI/bge-large-en-v1.5": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
     "BAAI/bge-m3": ("", ""),
     "nomic-ai/nomic-embed-text-v1.5": ("search_query: ", "search_document: "),
-    "snowflake/snowflake-arctic-embed-xs": ("Represent this sentence for searching relevant passages: ", ""),
-    "snowflake/snowflake-arctic-embed-s": ("Represent this sentence for searching relevant passages: ", ""),
-    "snowflake/snowflake-arctic-embed-m": ("Represent this sentence for searching relevant passages: ", ""),
-    "snowflake/snowflake-arctic-embed-l": ("Represent this sentence for searching relevant passages: ", ""),
+    "snowflake/snowflake-arctic-embed-xs": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    "snowflake/snowflake-arctic-embed-s": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    "snowflake/snowflake-arctic-embed-m": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    "snowflake/snowflake-arctic-embed-l": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
     "jinaai/jina-embeddings-v2-small-en": ("", ""),
     "jinaai/jina-embeddings-v2-base-en": ("", ""),
     "jinaai/jina-embeddings-v3": ("", ""),
-    "mixedbread-ai/mxbai-embed-large-v1": ("Represent this sentence for searching relevant passages: ", ""),
+    "mixedbread-ai/mxbai-embed-large-v1": (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
     "thenlper/gte-base": ("", ""),
     "thenlper/gte-large": ("", ""),
 }

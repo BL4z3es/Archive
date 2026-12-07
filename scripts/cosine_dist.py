@@ -55,28 +55,36 @@ def main(names: list[str]) -> None:
         for tag, bt in picked.items():
             task = bt.task
             qtexts[tag] = f"{task.title}\n{task.instruction}".strip()
-        qvecs = emb.embed_query(qtexts.values()) if hasattr(emb, "embed_query") else emb.embed(qtexts.values())
-        for (tag, qtext), qv in zip(qtexts.items(), qvecs, strict=True):
+        if hasattr(emb, "embed_query"):
+            qvecs = emb.embed_query(list(qtexts.values()))
+        else:
+            qvecs = emb.embed(list(qtexts.values()))
+        for (tag, _qtext), qv in zip(qtexts.items(), qvecs, strict=True):
             sims = vecs @ qv
             order = np.argsort(-sims, kind="stable")
             top20 = sims[order[:20]]
-            gold = [
-                sims[i] for i, n in enumerate(w.nodes) if n.id in picked[tag].gold
+            gold = [sims[i] for i, n in enumerate(w.nodes) if n.id in picked[tag].gold]
+            gold_ranks = [
+                int(np.where(order == i)[0][0]) + 1
+                for i in range(len(w.nodes))
+                if w.nodes[i].id in picked[tag].gold
             ]
-            rows.append({
-                "embedder": name,
-                "tag": tag,
-                "all_mean": float(sims.mean()),
-                "all_std": float(sims.std()),
-                "top20_mean": float(top20.mean()),
-                "top20_std": float(top20.std()),
-                "top1": float(sims[order[0]]),
-                "median_all": float(np.median(sims)),
-                "top1_minus_median": float(sims[order[0]] - np.median(sims)),
-                "gold_mean": float(np.mean(gold)),
-                "gold_min": float(np.min(gold)),
-                "gold_rank_median": float(np.median([int(np.where(order == i)[0][0]) + 1 for i in range(len(w.nodes)) if w.nodes[i].id in picked[tag].gold])),
-            })
+            rows.append(
+                {
+                    "embedder": name,
+                    "tag": tag,
+                    "all_mean": float(sims.mean()),
+                    "all_std": float(sims.std()),
+                    "top20_mean": float(top20.mean()),
+                    "top20_std": float(top20.std()),
+                    "top1": float(sims[order[0]]),
+                    "median_all": float(np.median(sims)),
+                    "top1_minus_median": float(sims[order[0]] - np.median(sims)),
+                    "gold_mean": float(np.mean(gold)),
+                    "gold_min": float(np.min(gold)),
+                    "gold_rank_median": float(np.median(gold_ranks)),
+                }
+            )
     print(json.dumps(rows, indent=2))
 
 
