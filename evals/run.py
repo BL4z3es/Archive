@@ -44,7 +44,12 @@ _EMBEDDERS: dict[str, object] = {}
 
 def _embedder(name: str):
     if name not in _EMBEDDERS:
-        _EMBEDDERS[name] = get_embedder(name)
+        if name.startswith("cache:"):  # resumable runs (evals/embed_cache.py)
+            from evals.embed_cache import CachedEmbedder
+
+            _EMBEDDERS[name] = CachedEmbedder(name.removeprefix("cache:"))
+        else:
+            _EMBEDDERS[name] = get_embedder(name)
     return _EMBEDDERS[name]
 
 
