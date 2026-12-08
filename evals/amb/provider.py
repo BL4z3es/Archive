@@ -13,9 +13,12 @@ gets the loaded chat turns as separate documents, best first, for id scoring.
 
 Choices fixed before the scored AMB run (none were tuned on AMB answers):
   window    ARCHIVE_AMB_WINDOW, default 8192 -> a ~4,790-token Limbo budget
-  config    the frozen dev-tuned v1 LimboConfig (evals/configs/frozen.json);
-            ARCHIVE_AMB_CONFIG=v2 adds seed_tokens=250, backfill_k=200 (ADR-0011)
-  embedder  ARCHIVE_AMB_EMBEDDER, default model2vec
+  config    ARCHIVE_AMB_CONFIG, default v6: the frozen dev-tuned v1 LimboConfig
+            (evals/configs/frozen.json) plus v2 to v5 (ADR-0011, -0013, -0014, -0016);
+            v6 = v5 with EmbeddingGemma (ADR-0017)
+  embedder  ARCHIVE_AMB_EMBEDDER, default gemma for v6, model2vec for v1 to v5
+  rerank    ARCHIVE_AMB_RERANK, default off: two-stage mode, e.g. ARCHIVE_AMB_EMBEDDER=
+            model2vec ARCHIVE_AMB_RERANK=gemma (ADR-0017)
 Tasks are not archived between questions (archive_tasks=False), so one
 question never changes the graph the next one sees.
 
@@ -60,11 +63,12 @@ class _Unit:
 
 
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v5, not {name!r}")
+    if name not in ("v1", "v2", "v3", "v4", "v5", "v6"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v6, not {name!r}")
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
-    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4}.get(name, {})
+    # v6 = v5 + EmbeddingGemma (ADR-0017, the embedder default below)
+    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v4}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
 
@@ -77,16 +81,20 @@ class ArchiveMemoryProvider(MemoryProvider):
 
     def __init__(self) -> None:
         self.window = int(os.environ.get("ARCHIVE_AMB_WINDOW", "8192"))
-        self.config_name = os.environ.get("ARCHIVE_AMB_CONFIG", "v1")
+        self.config_name = os.environ.get("ARCHIVE_AMB_CONFIG", "v6")
         self.config = limbo_config(self.config_name)
-        self.embedder_name = os.environ.get("ARCHIVE_AMB_EMBEDDER", "model2vec")
+        default = "gemma" if self.config_name == "v6" else "model2vec"
+        self.embedder_name = os.environ.get("ARCHIVE_AMB_EMBEDDER", default)
+        self.rerank_name = os.environ.get("ARCHIVE_AMB_RERANK", "")
         self.description = (
             f"Archive three-tier memory: Limbo preload ({self.config_name}, frozen dev config) "
-            f"over a heuristic chat graph in SQLite, {self.embedder_name} embeddings, "
+            f"over a heuristic chat graph in SQLite, {self.embedder_name} embeddings"
+            f"{f' reranked by {self.rerank_name}' if self.rerank_name else ''}, "
             f"budget from a {self.window}-token window."
         )
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="archive")
         self._embedder = None
+        self._reranker = None
         self._dir: Path | None = None
         self._docs: dict[str, list[Document]] = defaultdict(list)
         self._units: dict[str, _Unit] = {}
@@ -122,6 +130,8 @@ class ArchiveMemoryProvider(MemoryProvider):
     def _ingest(self, documents: list[Document]) -> None:
         if self._embedder is None:
             self._embedder = get_embedder(self.embedder_name)
+            if self.rerank_name:
+                self._reranker = get_embedder(self.rerank_name)
         if self._dir is None:
             self.prepare(Path(os.environ.get("ARCHIVE_AMB_DIR", ".archive-amb")))
         touched = []
@@ -136,12 +146,12 @@ class ArchiveMemoryProvider(MemoryProvider):
         old = self._units.pop(key, None)
         if old is not None:
             old.ms.close()
-        graph = build_unit(key or "all", self._docs[key], split=self.config_name == "v5")
+        graph = build_unit(key or "all", self._docs[key], split=self.config_name in ("v5", "v6"))
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
         ms = MemorySystem.open(
             str(path), self._embedder, profile_for_window(self.window),
-            limbo_config=self.config, archive_tasks=False,
+            limbo_config=self.config, archive_tasks=False, rerank=self._reranker,
         )  # fmt: skip
         vectors = self._embedder.embed([n.embed_text() for n in world.nodes])
         for node, vec in zip(world.nodes, vectors, strict=True):

@@ -6,7 +6,7 @@
 |---|---|---|
 | `archive/contracts.py`, `errors.py` | Types and protocols (frozen) | T-101 |
 | `archive/casefold.py`, `tokens.py` | Turkish-aware folding, token counting | T-101 |
-| `archive/embed/` | `HashingEmbedder` (T-101), `Model2VecEmbedder` (T-102), `get_embedder` | T-101, T-102 |
+| `archive/embed/` | `HashingEmbedder` (T-101), `Model2VecEmbedder` (T-102), `GemmaEmbedder` (default, T-124), `get_embedder` | T-101, T-102, T-124 |
 | `archive/ltm/` | `InMemoryLTM` reference (T-101), `SQLiteLTM` persistent (T-102) | T-101, T-102 |
 | `archive/stm/` | `ShortTermMemory` | T-103 |
 | `archive/limbo/` | `Limbo`: preload, refocus, pins, render | T-103 |
@@ -49,7 +49,9 @@ Archived `task` nodes are history: preload never seeds, traverses or loads them 
 | `focus` | focused step text (if any) | `C.focus_boost` |
 | `step` | each other open step (`todo`, `doing`, `blocked`), first 5 in plan order | 0.5 |
 
-All query texts are embedded in one `embedder.embed` call. Done steps are not queries.
+All query texts are embedded in one call, with the embedder's query mode when it has one (`embed_queries`, ADR-0017). Done steps are not queries.
+
+Two-stage mode (optional, off by default, ADR-0017): with a `reranker`, the scored candidates plus the first backfill batch are re-ordered by the reranker's weighted cosine to the queries (max over queries, weights as above) before packing, and all of that pool is packable (no `min_score` cut).
 
 ### 2.2 Candidate scores
 

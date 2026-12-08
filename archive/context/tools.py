@@ -19,6 +19,7 @@ from archive.contracts import (
     ScoredId,
     TokenCounter,
 )
+from archive.embed import embed_queries
 from archive.errors import ArchiveError
 from archive.tokens import DEFAULT_COUNTER
 
@@ -119,7 +120,7 @@ class LTMTools:
     ) -> list[ScoredId]:
         if not query.strip() or k <= 0:
             return []
-        qv = self.embedder.embed([query])[0]
+        qv = embed_queries(self.embedder, [query])[0]
         vec = self.store.knn(qv, 2 * k, kinds=kinds)
         txt = self.store.text_search(query, 2 * k, kinds=kinds)
         return rrf(vec, txt)[:k]

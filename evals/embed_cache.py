@@ -33,9 +33,18 @@ class CachedEmbedder:
         return hashlib.sha256(f"{self.embedder_id}\0{text}".encode()).hexdigest()
 
     def embed(self, texts: Sequence[str]) -> np.ndarray:
+        return self._cached(texts, "", self._inner.embed)
+
+    def __getattr__(self, name: str):
+        # query mode only when the wrapped embedder has one (archive.embed.embed_queries)
+        if name == "embed_query" and hasattr(self._inner, "embed_query"):
+            return lambda texts: self._cached(texts, "query\0", self._inner.embed_query)
+        raise AttributeError(name)
+
+    def _cached(self, texts: Sequence[str], mode: str, fn) -> np.ndarray:
         if not texts:
             return np.zeros((0, self.dim), dtype=np.float32)
-        keys = [self._key(t) for t in texts]
+        keys = [self._key(mode + t) for t in texts]
         found: dict[str, np.ndarray] = {}
         for i in range(0, len(keys), 500):
             chunk = keys[i : i + 500]
@@ -44,7 +53,7 @@ class CachedEmbedder:
                 found[k] = np.frombuffer(v, dtype=np.float32)
         missing = [i for i, k in enumerate(keys) if k not in found]
         if missing:
-            new = self._inner.embed([texts[i] for i in missing])
+            new = fn([texts[i] for i in missing])
             rows = [(keys[i], new[j].astype(np.float32).tobytes()) for j, i in enumerate(missing)]
             self._db.executemany("INSERT OR REPLACE INTO vec VALUES (?, ?)", rows)
             self._db.commit()

@@ -1,16 +1,35 @@
 """Embedders. Archive owns its embedding model (R10).
 
-get_embedder(name): "hashing" (default, no deps) or "model2vec" (optional
-extra `embed`, implemented in archive.embed.model2vec). Names starting with
+get_embedder(name): "gemma" (DEFAULT_EMBEDDER since v6, ADR-0017: EmbeddingGemma-300m,
+archive.embed.gemma, optional extra `embed`), "hashing" (no deps, deterministic, for
+tests and demos) or "model2vec" (optional extra `embed`, v1-v5). Names starting with
 "sif"/"idf" give frequency-weighted model2vec pooling (archive.embed.weighted,
 T-121); "idf" additionally needs reference_texts=<fixed reference corpus>.
 """
+
+from collections.abc import Sequence
+
+import numpy as np
 
 from archive.embed.hashing import HashingEmbedder
 from archive.errors import ConfigError
 
 
-def get_embedder(name: str = "hashing", **kwargs):
+def embed_queries(embedder, texts: Sequence[str]) -> np.ndarray:
+    """Vectors for search text. Embedders with separate query and document prompts
+    (EmbeddingGemma) expose `embed_query`; for the others queries embed like memories."""
+    fn = getattr(embedder, "embed_query", None)
+    return fn(texts) if fn is not None else embedder.embed(texts)
+
+
+DEFAULT_EMBEDDER = "gemma"
+
+
+def get_embedder(name: str = DEFAULT_EMBEDDER, **kwargs):
+    if name == "gemma":
+        from archive.embed.gemma import GemmaEmbedder
+
+        return GemmaEmbedder(**kwargs)
     if name == "hashing":
         return HashingEmbedder(**kwargs)
     if name == "model2vec":
@@ -37,4 +56,4 @@ def get_embedder(name: str = "hashing", **kwargs):
     raise ConfigError(f"unknown embedder: {name!r}")
 
 
-__all__ = ["HashingEmbedder", "get_embedder"]
+__all__ = ["DEFAULT_EMBEDDER", "HashingEmbedder", "embed_queries", "get_embedder"]

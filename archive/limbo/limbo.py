@@ -7,6 +7,9 @@ Implements context/ARCHITECTURE.md §2 exactly:
       1/sqrt(degree) damping (a fan-effect analogue), embedding expansion
   2.4 first-fit greedy packing into the token budget, pins first
   2.5 preload clears; refocus keeps pins; access is logged
+Search text is embedded with the embedder's query mode when it has one (ADR-0017).
+Optional rerank (ADR-0017, off by default): a second, stronger embedder re-orders the
+whole candidate pool (scored + backfill) by its cosine to the queries before packing.
 Deterministic: every set is iterated sorted, ties broken by node id.
 """
 
@@ -31,6 +34,7 @@ from archive.contracts import (
     StepStatus,
     TokenCounter,
 )
+from archive.embed import embed_queries
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
@@ -71,6 +75,8 @@ class Limbo:
         embedder: Embedder,
         counter: TokenCounter = DEFAULT_COUNTER,
         config: LimboConfig | None = None,
+        *,
+        reranker: Embedder | None = None,
     ) -> None:
         if store.embedder_id != embedder.embedder_id:
             raise EmbedderMismatch(f"store {store.embedder_id} vs embedder {embedder.embedder_id}")
@@ -78,6 +84,10 @@ class Limbo:
         self.embedder = embedder
         self.counter = counter
         self.config = config or LimboConfig()
+        # Two-stage mode (ADR-0017): the store keeps the cheap embedder's vectors; the
+        # reranker's vectors are computed on first use and kept for the process.
+        self.reranker = reranker
+        self._rerank_vecs: dict[tuple[str, str], np.ndarray] = {}
         if self.config.ids not in ID_MODES:
             raise ValueError(f"LimboConfig.ids must be one of {ID_MODES}, not {self.config.ids!r}")
         if self.config.relations not in RELATION_MODES:
@@ -218,7 +228,7 @@ class Limbo:
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
         queries = self._queries(stm)
-        qv = self.embedder.embed([q[1] for q in queries])
+        qv = embed_queries(self.embedder, [q[1] for q in queries])
         qw = np.array([q[2] for q in queries], dtype=np.float32)
         cache: dict[str, np.ndarray | None] = {}
 
@@ -284,6 +294,35 @@ class Limbo:
             for n in sc.act
         ]
         out.sort(key=lambda e: (-e.score, e.node_id))
+        if self.reranker is not None:
+            out = self._rerank(stm, out)
+        return out
+
+    def _rerank(self, stm: ShortTermMemory, base: list[LimboEntry]) -> list[LimboEntry]:
+        """Two-stage mode: the pool is every scored candidate plus the first backfill
+        batch; its score becomes the reranker's max weighted cosine to the queries."""
+        have = {e.node_id for e in base}
+        nodes = self.store.get_nodes([e.node_id for e in base] + self._backfill(stm, have))
+        if not nodes:
+            return base
+        queries = self._queries(stm)
+        qv = embed_queries(self.reranker, [q[1] for q in queries])
+        qw = np.array([q[2] for q in queries], dtype=np.float32)
+        keys = [(n.id, n.embed_text()) for n in nodes]
+        todo = [k for k in keys if k not in self._rerank_vecs]
+        if todo:
+            vecs = self.reranker.embed([k[1] for k in todo])
+            self._rerank_vecs.update(zip(todo, vecs, strict=True))
+        nv = np.stack([self._rerank_vecs[k] for k in keys])
+        sims = np.max(qw[:, None] * np.maximum(0.0, qv @ nv.T), axis=0)
+        info = {e.node_id: e for e in base}
+        out = [
+            LimboEntry(n.id, float(sim), 0,
+                       info[n.id].reasons if n.id in info else ("backfill",),
+                       info[n.id].hops if n.id in info else 0)
+            for n, sim in zip(nodes, sims, strict=True)
+        ]  # fmt: skip
+        out.sort(key=lambda e: (-e.score, e.node_id))
         return out
 
     def _backfill(self, stm: ShortTermMemory, exclude: set[str]) -> list[str]:
@@ -291,7 +330,7 @@ class Limbo:
         scored candidates (ADR-0011). Lets the loaded amount grow with the window."""
         k = self.config.backfill_k
         queries = self._queries(stm)
-        qv = self.embedder.embed([q[1] for q in queries])
+        qv = embed_queries(self.embedder, [q[1] for q in queries])
         lists = [self.store.knn(q, k, kinds=LOADABLE) for q in qv]
         focus = stm.focused()
         text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
@@ -328,7 +367,8 @@ class Limbo:
         t0 = time.perf_counter()
         budget = max(0, int(budget))
         cands = self.candidates(stm, budget)
-        floor = self.config.min_score
+        # a reranked pool is already the shortlist: all of it is packable, in its order
+        floor = self.config.min_score if self.reranker is None else -math.inf
         if self.config.relevance_floor > 0 and cands:  # fill until relevance drops
             floor = max(floor, self.config.relevance_floor * cands[0].score)
         kept = {e.node_id: e for e in cands if e.score >= floor}

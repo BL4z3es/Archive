@@ -21,6 +21,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
 | [T-116](T-116-limbo-v3-relations.md) | Limbo v3: relation lines only if room (ADR-0013) | manager | T-114 | in_progress |
 | [T-117](T-117-improve-answers.md) | Raise AMB answer accuracy: dev-only diagnosis and fixes | manager | T-116 | in_progress |
+| [T-124](T-124-embeddinggemma-default.md) | Embedder comparison; Archive v6 = EmbeddingGemma default, optional two-stage rerank (ADR-0017) | manager | T-120 | review |
 
 ## Approvals log
 
@@ -33,6 +34,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-11-23 | ADR-0012: AMB as an external harness (own environment, never an Archive dependency) | Accepted | manager, on Unal's instruction |
 | 2026-11-30 | ADR-0013: Limbo v3, relation lines only if room, option to force links | Accepted | Unal |
 | 2026-12-04 | Archive v4 locked for the held-out AMB runs at 4k/8k/16k/32k; ADR-0015 LongMemEval split | Accepted | Unal |
+| 2026-12-08 | ADR-0017: Archive v6, EmbeddingGemma default embedder, two-stage rerank as an opt-in flag | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed

@@ -17,13 +17,13 @@ You are working on **Archive**, a research proof of concept of a three-tier memo
 ```
 Archive/
 ├── CLAUDE.md / AGENTS.md / README.md
-├── pyproject.toml             deps (numpy; extras: embed = model2vec, dev = pytest, ruff), ruff + pytest config
+├── pyproject.toml             deps (numpy; extras: embed = model2vec + onnxruntime/tokenizers/huggingface_hub for EmbeddingGemma, dev = pytest, ruff), ruff + pytest config
 ├── context/                   RULES, CONTEXT, ARCHITECTURE, API, DATA_MODEL, GLOSSARY, decisions/ (ADRs), research/
 ├── tasks/                     BOARD.md + T-1XX task files; _v1/ = parked production plan
 ├── archive/                   the package
 │   ├── contracts.py, errors.py   frozen types and protocols
 │   ├── casefold.py, tokens.py    Turkish-aware folding, token counting
-│   ├── embed/                 HashingEmbedder, Model2VecEmbedder, get_embedder
+│   ├── embed/                 GemmaEmbedder (default), HashingEmbedder, Model2VecEmbedder, get_embedder
 │   ├── ltm/                   InMemoryLTM (reference), SQLiteLTM (persistent)
 │   ├── stm/                   ShortTermMemory
 │   ├── limbo/                 Limbo preloader
