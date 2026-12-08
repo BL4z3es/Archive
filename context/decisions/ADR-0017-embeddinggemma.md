@@ -11,13 +11,13 @@ T-119 showed that most retrieval misses are ranking failures inside Limbo's cand
 |---|---|---|---|
 | model2vec potion-multilingual-128M (v5) | 0.737 / 0.840 / 0.940 / 0.954 | 0.543 / 0.719 / 0.903 / 0.919 | 0.742 / 0.866 / 0.947 / 0.999 |
 | EmbeddingGemma-300m, query prompt (v6) | 0.840 / 0.926 / 0.966 / 0.989 | - | 0.869 / 0.957 / 0.992 / 0.999 |
-| model2vec writes, Gemma reranks the pool (two-stage) | running | - | 0.843 / 0.925 / 0.980 / 0.999 |
+| model2vec writes, Gemma reranks the pool (two-stage) | 0.883 / 0.956 / 0.981 / 0.992 | - | 0.843 / 0.925 / 0.980 / 0.999 |
 | granite-embedding-107m-multilingual | - | 0.747 / 0.814 / 0.872 / 0.889 | 0.796 / 0.938 / 0.983 / 1.000 |
 | granite-embedding-278m-multilingual | - | 0.689 / 0.749 / 0.836 / 0.883 | 0.823 / 0.943 / 0.982 / 1.000 |
 | snowflake-arctic-embed-m-v2.0, query prefix | - | running | 0.779 / 0.898 / 0.975 / 1.000 |
 | static retrieval models (potion-retrieval-32M, static-retrieval-mrl-en, static-similarity-mrl-multilingual) | 0.77 / 0.87 / 0.92 / 0.95 at best | - | 0.73 / 0.88 / 0.96 / 1.00 at best |
 
-The two-stage rows use Gemma's query prompt for the reranker's queries too; T-124's first two-stage runs embedded queries as documents and scored lower (LoCoMo 0.765 / 0.888 / 0.979 / 1.000, LongMemEval 0.868 / 0.941 / 0.982 / 0.995). EmbeddingGemma with its model-card query prompt is the best single embedder on both suites. The Granite models are strong on short LoCoMo conversations but fall behind model2vec at 16k and 32k on long LongMemEval histories, so they are not usable as a cheap "writer". The English static retrieval models also break Turkish (R10). Turkish/English paraphrase separation (T-120): Gemma 0.698 vs 0.309 unrelated, model2vec 0.388 vs 0.064.
+The two-stage rows use Gemma's query prompt for the reranker's queries too; T-124's first two-stage runs embedded queries as documents and scored lower (LoCoMo 0.765 / 0.888 / 0.979 / 1.000, LongMemEval 0.868 / 0.941 / 0.982 / 0.995). Two-stage is best on LongMemEval (+4.3 / +3.0 points over standalone Gemma at 4k / 8k), standalone Gemma is best on LoCoMo (+2.6 / +3.2); Unal chose standalone Gemma as the default and two-stage as an opt-in flag. EmbeddingGemma with its model-card query prompt is the best single embedder on both suites. The Granite models are strong on short LoCoMo conversations but fall behind model2vec at 16k and 32k on long LongMemEval histories, so they are not usable as a cheap "writer". The English static retrieval models also break Turkish (R10). Turkish/English paraphrase separation (T-120): Gemma 0.698 vs 0.309 unrelated, model2vec 0.388 vs 0.064.
 
 ## Decision
 
