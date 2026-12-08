@@ -88,6 +88,7 @@ class Limbo:
         # reranker's vectors are computed on first use and kept for the process.
         self.reranker = reranker
         self._rerank_vecs: dict[tuple[str, str], np.ndarray] = {}
+        self._qmemo: tuple[tuple[str, ...], np.ndarray] | None = None
         if self.config.ids not in ID_MODES:
             raise ValueError(f"LimboConfig.ids must be one of {ID_MODES}, not {self.config.ids!r}")
         if self.config.relations not in RELATION_MODES:
@@ -184,6 +185,14 @@ class Limbo:
         out.extend(("step", s.text, STEP_WEIGHT) for s in others[:MAX_STEP_QUERIES])
         return out
 
+    def _query_vectors(self, texts: list[str]) -> np.ndarray:
+        """Query vectors, embedded once per distinct query set: scoring and backfill
+        of one load search with the same texts."""
+        key = tuple(texts)
+        if self._qmemo is None or self._qmemo[0] != key:
+            self._qmemo = (key, embed_queries(self.embedder, texts))
+        return self._qmemo[1]
+
     def _refs(self, stm: ShortTermMemory) -> list[str]:
         ids = list(stm.task.refs)
         for s in stm.open_steps():
@@ -228,7 +237,7 @@ class Limbo:
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
         queries = self._queries(stm)
-        qv = embed_queries(self.embedder, [q[1] for q in queries])
+        qv = self._query_vectors([q[1] for q in queries])
         qw = np.array([q[2] for q in queries], dtype=np.float32)
         cache: dict[str, np.ndarray | None] = {}
 
@@ -330,7 +339,7 @@ class Limbo:
         scored candidates (ADR-0011). Lets the loaded amount grow with the window."""
         k = self.config.backfill_k
         queries = self._queries(stm)
-        qv = embed_queries(self.embedder, [q[1] for q in queries])
+        qv = self._query_vectors([q[1] for q in queries])
         lists = [self.store.knn(q, k, kinds=LOADABLE) for q in qv]
         focus = stm.focused()
         text = queries[0][1] + (f" {focus.text}" if focus is not None else "")

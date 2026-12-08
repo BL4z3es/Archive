@@ -17,6 +17,9 @@ Choices fixed before the scored AMB run (none were tuned on AMB answers):
             (evals/configs/frozen.json) plus v2 to v5 (ADR-0011, -0013, -0014, -0016);
             v6 = v5 with EmbeddingGemma (ADR-0017)
   embedder  ARCHIVE_AMB_EMBEDDER, default gemma for v6, model2vec for v1 to v5
+  cache     ARCHIVE_AMB_EMBED_CACHE, optional: SQLite file of memory vectors keyed by
+            embedder id and text (evals/embed_cache.py), shared by every window's run
+            and filled ahead of time by `python -m evals.amb.warm`
   rerank    ARCHIVE_AMB_RERANK, default off: two-stage mode, e.g. ARCHIVE_AMB_EMBEDDER=
             model2vec ARCHIVE_AMB_RERANK=gemma (ADR-0017)
 Tasks are not archived between questions (archive_tasks=False), so one
@@ -54,6 +57,15 @@ from memory_bench.memory.base import MemoryProvider  # noqa: E402
 from memory_bench.models import Document  # noqa: E402
 
 V2 = {"seed_tokens": 250, "backfill_k": 200}
+
+
+def _embedder(name: str):
+    path = os.environ.get("ARCHIVE_AMB_EMBED_CACHE", "")
+    if not path:
+        return get_embedder(name)
+    from evals.embed_cache import CachedEmbedder
+
+    return CachedEmbedder(name, path)
 
 
 @dataclass
@@ -129,7 +141,7 @@ class ArchiveMemoryProvider(MemoryProvider):
 
     def _ingest(self, documents: list[Document]) -> None:
         if self._embedder is None:
-            self._embedder = get_embedder(self.embedder_name)
+            self._embedder = _embedder(self.embedder_name)
             if self.rerank_name:
                 self._reranker = get_embedder(self.rerank_name)
         if self._dir is None:

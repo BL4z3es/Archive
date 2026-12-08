@@ -1,6 +1,6 @@
 # ADR-0017: Archive v6, EmbeddingGemma as the default embedder, optional two-stage rerank
 
-Status: Accepted (Unal, 2026-12-08)
+Status: Accepted (Unal, 2026-12-08). Locked for the held-out AMB runs (Unal, 2026-12-08: "Lock in gemma, no need to switch later")
 Date: 2026-12-08
 
 ## Context
@@ -32,4 +32,5 @@ The two-stage rows use Gemma's query prompt for the reranker's queries too; T-12
 - Cost: a 1.2 GB model download on first use; on the 4-core dev container a query embeds in about 30 ms (model2vec 0.1 ms) and ingest costs about 8 ms per short turn and 50 to 70 ms per long turn. Limbo's scoring weights were tuned with model2vec and are unchanged; v6 adds no new rule or parameter.
 - Stores record `embedder_id = embeddinggemma-300m@5090578:768`; a store written by model2vec cannot be opened with Gemma (`EmbedderMismatch`, R7). Moving an existing store means re-embedding.
 - `hashing` stays the deterministic no-download embedder for tests and the demo.
+- Held-out AMB runs embed once: `ARCHIVE_AMB_EMBED_CACHE` (a vector cache shared by every window's run) filled ahead by `python -m evals.amb.warm`. Limbo embeds a load's query texts once (scoring and backfill share them); results are unchanged.
 - Eval reports (R11): `evals/reports/2026-12-08-*-v6.*` (Gemma) and `*-v6rr.*` (two-stage) against the v5 baseline reports on the same dev splits. Held-out runs only after v6 is locked.

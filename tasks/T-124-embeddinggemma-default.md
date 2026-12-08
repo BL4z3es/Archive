@@ -3,7 +3,7 @@ id: T-124
 title: Embedder comparison and Archive v6 (EmbeddingGemma default, optional two-stage rerank)
 executor: manager
 depends_on: [T-120]
-status: review
+status: done
 ---
 # T-124: Embedder comparison and Archive v6
 
