@@ -182,3 +182,21 @@ env/bin/python -m evals.run --suite longmemeval --split dev \
 - `scripts/cosine_dist.py`, `scripts/tr_cosine.py`: analysis scripts
 - `tests/unit/test_onnx.py`: unit tests
 - `evals/reports/*t120*`: raw CSVs and MDs
+
+## Manager addendum (2026-12-08): LongMemEval dev, verdict for EmbeddingGemma-300m: **adopt (candidate for v9)**
+
+LongMemEval runs were made on a larger machine (`limbo_v4`, 94 worlds, `--embedder cache:fastembed:google/embeddinggemma-300m`, document prefix on both sides; report `evals/reports/2026-12-08-0b04fcb-longmemeval-dev-cache_fastembed_google_embeddinggemma-300m-t120_gemma.{md,csv}`). MiniLM-L12 LongMemEval: `evals/reports/2026-12-07-5f126f7-longmemeval-dev-...-t120_minilm_lme.*`.
+
+| LongMemEval dev | 4k | 8k | 16k | 32k |
+|---|---|---|---|---|
+| model2vec (v5) recall / full support | 0.737 / 0.649 | 0.840 / 0.766 | 0.940 / 0.883 | 0.954 / 0.915 |
+| MiniLM-L12 recall | 0.671 | 0.799 | 0.896 | 0.923 |
+| **EmbeddingGemma recall / full support** | **0.838 / 0.723** | **0.925 / 0.862** | **0.968 / 0.926** | **0.995 / 0.979** |
+| Gemma - model2vec recall, 95% paired CI | +0.101 [+0.029, +0.177] | +0.085 [+0.035, +0.145] | +0.027 [-0.013, +0.069] | +0.041 [+0.011, +0.080] |
+| questions better / worse (recall) | 22 / 8 | 16 / 4 | 9 / 4 | 7 / 0 |
+
+LoCoMo dev (manager run): 0.821 / 0.909 / 0.988 / 1.000 vs model2vec 0.742 / 0.866 / 0.947 / 0.999.
+
+Cost, single process on the 4-core cloud VM: query embedding median 32 ms (model2vec 0.1 ms); preload 18-76 ms per question; ingest ~8 ms per short turn in batches, ~50-70 ms per long turn; model 1.2 GB on disk, ~2 GB resident while embedding. Turkish/English paraphrase cosine 0.698 vs unrelated 0.309 (model2vec 0.388 vs 0.064): clearer separation.
+
+MiniLM fails on LongMemEval (128-token input limit truncates long turns). EmbeddingGemma (2,048 tokens) is the only embedder that improves both suites at every window. Remaining before adoption: answer-level dev runs, a query/document prompt split (needs Limbo to embed queries separately; a contract change), and a decision on the ingest cost.
