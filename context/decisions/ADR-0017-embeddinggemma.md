@@ -10,7 +10,7 @@ T-119 showed that most retrieval misses are ranking failures inside Limbo's cand
 | embedder (Limbo v5 otherwise unchanged) | LongMemEval dev, 94 | LongMemEval dev, first 30 | LoCoMo dev, 231 q |
 |---|---|---|---|
 | model2vec potion-multilingual-128M (v5) | 0.737 / 0.840 / 0.940 / 0.954 | 0.543 / 0.719 / 0.903 / 0.919 | 0.742 / 0.866 / 0.947 / 0.999 |
-| EmbeddingGemma-300m, query prompt (v6) | running | - | 0.869 / 0.957 / 0.992 / 0.999 |
+| EmbeddingGemma-300m, query prompt (v6) | 0.840 / 0.926 / 0.966 / 0.989 | - | 0.869 / 0.957 / 0.992 / 0.999 |
 | model2vec writes, Gemma reranks the pool (two-stage) | running | - | 0.843 / 0.925 / 0.980 / 0.999 |
 | granite-embedding-107m-multilingual | - | 0.747 / 0.814 / 0.872 / 0.889 | 0.796 / 0.938 / 0.983 / 1.000 |
 | granite-embedding-278m-multilingual | - | 0.689 / 0.749 / 0.836 / 0.883 | 0.823 / 0.943 / 0.982 / 1.000 |
