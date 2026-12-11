@@ -187,7 +187,15 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
                 # keep the provider's reason: one unexplained 400 stopped a whole run
                 if log := os.environ.get("AMB_ERROR_LOG"):
                     with open(log, "a", encoding="utf-8") as f:
-                        row = {"model": model, "error": str(e)[:2000], "chars": len(prompt)}
+                        resp = getattr(e, "response", None)
+                        row = {
+                            "model": model,
+                            "error": str(e)[:2000],
+                            "chars": len(prompt),
+                            "body": (resp.text if resp is not None else "")[:2000],
+                            "prompt_head": prompt[:300],
+                            "prompt_tail": prompt[-600:],
+                        }
                         f.write(json.dumps(row) + "\n")
                 status = getattr(e, "status_code", None)
                 if status == 400 and attempt < 2:  # NIM returns sporadic 400s under load
