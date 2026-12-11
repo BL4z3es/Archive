@@ -161,7 +161,7 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
     if (hit := _cache_get(key)) is not None:
         return hit
     delay, last = 5.0, None
-    for _ in range(attempts):
+    for attempt in range(attempts):
         _throttle(rpm)
         try:
             r = client.chat.completions.create(
@@ -184,6 +184,15 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
         except Exception as e:  # classify below, re-raise the rest
             last = e
             if not any(t in str(e).lower() for t in _TRANSIENT):
+                # keep the provider's reason: one unexplained 400 stopped a whole run
+                if log := os.environ.get("AMB_ERROR_LOG"):
+                    with open(log, "a", encoding="utf-8") as f:
+                        row = {"model": model, "error": str(e)[:2000], "chars": len(prompt)}
+                        f.write(json.dumps(row) + "\n")
+                status = getattr(e, "status_code", None)
+                if status == 400 and attempt < 2:  # NIM returns sporadic 400s under load
+                    time.sleep(delay)
+                    continue
                 raise
             resp = getattr(e, "response", None)
             wait = resp.headers.get("retry-after") if resp is not None else None
