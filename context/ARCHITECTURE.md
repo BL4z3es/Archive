@@ -6,7 +6,7 @@
 |---|---|---|
 | `archive/contracts.py`, `errors.py` | Types and protocols (frozen) | T-101 |
 | `archive/casefold.py`, `tokens.py` | Turkish-aware folding, token counting | T-101 |
-| `archive/embed/` | `HashingEmbedder` (T-101), `Model2VecEmbedder` (T-102), `get_embedder` | T-101, T-102 |
+| `archive/embed/` | `HashingEmbedder` (T-101), `Model2VecEmbedder` (T-102), `GemmaEmbedder` (default, T-124), `get_embedder` | T-101, T-102, T-124 |
 | `archive/ltm/` | `InMemoryLTM` reference (T-101), `SQLiteLTM` persistent (T-102) | T-101, T-102 |
 | `archive/stm/` | `ShortTermMemory` | T-103 |
 | `archive/limbo/` | `Limbo`: preload, refocus, pins, render | T-103 |
@@ -49,7 +49,9 @@ Archived `task` nodes are history: preload never seeds, traverses or loads them 
 | `focus` | focused step text (if any) | `C.focus_boost` |
 | `step` | each other open step (`todo`, `doing`, `blocked`), first 5 in plan order | 0.5 |
 
-All query texts are embedded in one `embedder.embed` call. Done steps are not queries.
+All query texts are embedded in one call, with the embedder's query mode when it has one (`embed_queries`, ADR-0017). Done steps are not queries.
+
+Two-stage mode (optional, off by default, ADR-0017): with a `reranker`, the scored candidates plus the first backfill batch are re-ordered by the reranker's weighted cosine to the queries (max over queries, weights as above) before packing, and all of that pool is packable (no `min_score` cut).
 
 ### 2.2 Candidate scores
 
@@ -78,7 +80,13 @@ For a node `n` with vector `v_n` (0 if none):
 ### 2.4 Packing
 
 1. Drop candidates with `score < C.min_score`. Order: pinned first (in pin order), then `score` descending, ties by id.
-2. `prefer` = ids of all kept candidates. Each block = `render_node(node, node_relations(store, id, 4, prefer))`; `entry.tokens = counter.count(block + "\n")`.
+2. `prefer` = ids of all kept candidates. Relation lines follow `C.relations` (ADR-0013):
+   - `"always"` (v1, v2; "force links"): each block = `render_node(node, node_relations(store, id, 4, prefer))` while packing.
+   - `"never"`: each block = `render_node(node)` (header and text only).
+   - `"auto"` (default, v3; "links only if room"): pack with `"never"` blocks, then walk the loaded entries in pack order and swap in the block with relations whenever the swap still fits the budget. Links never displace a node, so `"auto"` loads exactly the `"never"` set.
+
+   `entry.tokens = counter.count(block + "\n")` of the final block.
+   Header references follow `C.ids` (ADR-0014): `"short"` (default, v4) renders `(#n)`, a per-task alias assigned in pack order, committed only when the node is packed, kept across `refocus` and `pin`, reset by `preload`; `Limbo.resolve` and the tools map it back to the node id. `"full"` (v1-v3) renders `(id=<node id>)`.
 3. First-fit greedy: walk the order, add a block if `used + tokens <= budget`, otherwise skip it and keep walking (a smaller block later may still fit). Pins come first in the walk, so they win any contest for space; a pin that does not fit at all stays pinned but is not loaded (and is listed in `evicted` if it was loaded before).
 4. v2 (ADR-0011): if `C.backfill_k > 0`, the walk continues after the scored candidates through the top `backfill_k` nodes of a hybrid ranking (RRF of kNN for every query and full text on task plus focus), skipping nodes already ranked, with the same `prefer` set. Backfill only uses budget the scored candidates left, so v1 entries never change.
 5. `render()` = blocks joined by `"\n"` in pack order. Invariant: `counter.count(render()) <= budget` for `CharTokenCounter`.

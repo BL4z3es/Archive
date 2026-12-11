@@ -44,7 +44,12 @@ _EMBEDDERS: dict[str, object] = {}
 
 def _embedder(name: str):
     if name not in _EMBEDDERS:
-        _EMBEDDERS[name] = get_embedder(name)
+        if name.startswith("cache:"):  # resumable runs (evals/embed_cache.py)
+            from evals.embed_cache import CachedEmbedder
+
+            _EMBEDDERS[name] = CachedEmbedder(name.removeprefix("cache:"))
+        else:
+            _EMBEDDERS[name] = get_embedder(name)
     return _EMBEDDERS[name]
 
 
@@ -76,8 +81,10 @@ def run_world(
     windows: Iterable[int],
     embedder_name: str,
     store_kind: str = "memory",
+    rerank_name: str = "",
 ) -> list[dict]:
     embedder = _embedder(embedder_name)
+    reranker = _embedder(rerank_name) if rerank_name else None
     counter = DEFAULT_COUNTER
     texts = [n.embed_text() for n in world.nodes]
     vectors = embedder.embed(texts) if texts else []
@@ -94,6 +101,8 @@ def run_world(
             cond = make(cname, **overrides.get(cname, {}))
             store = build_store(world, embedder, vectors, store_kind)
             cond.setup(world, store, embedder, counter)
+            if reranker is not None and hasattr(cond, "limbo"):
+                cond.limbo.reranker = reranker  # two-stage mode (ADR-0017)
             prev_gold = None
             for bt in world.tasks:
                 given = bt if cname == "oracle" else blind(bt)
@@ -153,6 +162,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--windows", default=",".join(map(str, DEFAULT_WINDOWS)))
     p.add_argument("--embedder", default="hashing")
+    p.add_argument(
+        "--rerank", default="", help="two-stage mode: embedder that re-orders Limbo's pool"
+    )
     p.add_argument("--conditions", default=None, help="comma list; default: all registered")
     p.add_argument("--set", dest="sets", action="append", default=[])
     p.add_argument("--out-dir", default="evals/reports")
@@ -172,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
 
     t0 = time.perf_counter()
     worlds = load_worlds(a.suite, a.split, a.limit, seeds)
-    jobs = ((w, i, conditions, overrides, windows, a.embedder, a.store)
+    jobs = ((w, i, conditions, overrides, windows, a.embedder, a.store, a.rerank)
             for i, w in enumerate(worlds))  # fmt: skip
     rows: list[dict] = []
     if a.jobs > 1:
@@ -189,7 +201,11 @@ def main(argv: list[str] | None = None) -> int:
     sha = git_sha()
     stem = f"{datetime.now(UTC):%Y-%m-%d}-{sha}-{a.suite}"
     stem += f"-{a.split}" if a.split else ""
-    stem += f"-{a.embedder}" if a.embedder != "hashing" else ""
+    # model ids like "fastembed:org/model" must not become directories in the file name
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in a.embedder)
+    stem += f"-{safe}" if a.embedder != "hashing" else ""
+    if a.rerank:
+        stem += "-rerank_" + "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in a.rerank)
     stem += f"-{a.tag}" if a.tag else ""
     csv_path, md_path = out / f"{stem}.csv", out / f"{stem}.md"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
@@ -200,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
             w.writerows(rows)
     config = {
         "suite": a.suite, "split": a.split, "seeds": seeds, "limit": a.limit,
-        "windows": windows, "embedder": a.embedder, "store": a.store,
+        "windows": windows, "embedder": a.embedder, "rerank": a.rerank, "store": a.store,
         "conditions": conditions, "set": overrides, "git": sha, "system": a.system,
         "elapsed_s": round(elapsed, 1), "rows": len(rows), "python": sys.version.split()[0],
         "cpu_count": os.cpu_count(),

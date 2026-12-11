@@ -18,6 +18,10 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-112](T-112-research-query.md) | Research: query side (expansion, feedback, decomposition, fusion) | worker | T-111 | in_progress |
 | [T-113](T-113-research-graph.md) | Research: graph and structure (PPR, hubs, sessions, windows) | worker | T-111 | in_progress |
 | [T-114](T-114-research-packing.md) | Research: selection and packing (rendering cost, diversity, coverage) | worker | T-111 | in_progress |
+| [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
+| [T-116](T-116-limbo-v3-relations.md) | Limbo v3: relation lines only if room (ADR-0013) | manager | T-114 | in_progress |
+| [T-117](T-117-improve-answers.md) | Raise AMB answer accuracy: dev-only diagnosis and fixes | manager | T-116 | in_progress |
+| [T-124](T-124-embeddinggemma-default.md) | Embedder comparison; Archive v6 = EmbeddingGemma default, optional two-stage rerank (ADR-0017) | manager | T-120 | done |
 
 ## Approvals log
 
@@ -28,6 +32,10 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-11-15 | Frozen v1 config (`evals/configs/frozen.json`, `dc03913`) before any test run | Accepted | manager |
 | 2026-11-15 | ADR-0011: Limbo v2 budget backfill, post-hoc, evaluated on a fresh TaskWorld split | Accepted | manager |
 | 2026-11-23 | ADR-0012: AMB as an external harness (own environment, never an Archive dependency) | Accepted | manager, on Unal's instruction |
+| 2026-11-30 | ADR-0013: Limbo v3, relation lines only if room, option to force links | Accepted | Unal |
+| 2026-12-04 | Archive v4 locked for the held-out AMB runs at 4k/8k/16k/32k; ADR-0015 LongMemEval split | Accepted | Unal |
+| 2026-12-08 | ADR-0017: Archive v6, EmbeddingGemma default embedder, two-stage rerank as an opt-in flag | Accepted | Unal |
+| 2026-12-08 | Archive v6 (standalone Gemma) locked for the held-out AMB runs at 4k/8k/16k/32k | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
@@ -35,7 +43,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | Proposed by | Description | Decision |
 |---|---|---|
 | manager | End-to-end QA accuracy with an LLM judge on LongMemEval once an API endpoint is available | Superseded by T-109 (AMB); first run on LoCoMo conv-41 |
-| manager | AMB run with the leaderboard models (Gemini 3.1 Pro answers, 2.5 Flash-Lite judges) via OpenRouter, all held-out LoCoMo conversations (3-10) and LongMemEval test | Needs OpenRouter credit (account returned 402 on 2026-11-23); est. ~$10 per 150 LoCoMo questions |
+| manager | AMB run with the leaderboard models (Gemini 3.1 Pro answers, 2.5 Flash-Lite judges) via OpenRouter, all held-out LoCoMo conversations (3-10) and LongMemEval test | Needs OpenRouter credit (account returned 402 on 2026-11-23); est. ~$10 per 150 LoCoMo questions; held-out runs with Claude models taken as T-115 on Unal's instruction (2026-11-25) |
 | manager | Index episodes for `InMemoryLTM.episode_search` like `text_search` (still re-tokenises per call; off the preload path) | Proposed |
 | manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |

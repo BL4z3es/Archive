@@ -15,10 +15,11 @@ Library only (HTTP parked, ADR-0010). Types are in `archive/contracts.py`. Behav
 
 | Name | Class | `embedder_id` |
 |---|---|---|
+| `gemma` (default, ADR-0017) | `archive.embed.gemma.GemmaEmbedder(model_dir=None, *, batch_size=16, threads=None)` | `embeddinggemma-300m@5090578:768` |
 | `hashing` | `archive.embed.HashingEmbedder(dim=256)` | `hashing@v1:256` |
 | `model2vec` | `archive.embed.model2vec.Model2VecEmbedder(model="minishlab/potion-multilingual-128M")` | `model2vec@<model>:<dim>` |
 
-`get_embedder(name, **kwargs)`. `embed(texts)` returns float32 `(n, dim)`, rows L2-normalised, `embed([])` returns shape `(0, dim)`.
+`get_embedder(name=DEFAULT_EMBEDDER, **kwargs)`, `DEFAULT_EMBEDDER = "gemma"`. `embed(texts)` returns float32 `(n, dim)`, rows L2-normalised, `embed([])` returns shape `(0, dim)`. Optional `embed_query(texts)` (same shape) encodes search text; `embed_queries(embedder, texts)` uses it when present, else `embed` (ADR-0017).
 
 ## 3. Short-term memory: `archive.stm.ShortTermMemory`
 
@@ -65,7 +66,8 @@ Notes:
 ```python
 class Limbo:
     def __init__(self, store: LongTermStore, embedder: Embedder,
-                 counter: TokenCounter = DEFAULT_COUNTER, config: LimboConfig = LimboConfig()) -> None
+                 counter: TokenCounter = DEFAULT_COUNTER, config: LimboConfig = LimboConfig(),
+                 *, reranker: Embedder | None = None) -> None   # reranker: two-stage mode, ADR-0017
     entries: tuple[LimboEntry, ...]          # property, render order
     node_ids: tuple[str, ...]                # property
     used_tokens: int                         # property
@@ -115,10 +117,11 @@ class LTMTools:
 ```python
 class MemorySystem:
     @classmethod
-    def open(cls, path: str | None = None, embedder: str | Embedder = "hashing",
+    def open(cls, path: str | None = None, embedder: str | Embedder = DEFAULT_EMBEDDER,
              profile: str | ModelProfile = "small-8k", *, limbo_config: LimboConfig = LimboConfig(),
              counter: TokenCounter = DEFAULT_COUNTER, clock: Clock = utcnow,
-             archive_tasks: bool = True) -> "MemorySystem"     # path None -> InMemoryLTM
+             archive_tasks: bool = True,
+             rerank: str | Embedder | None = None) -> "MemorySystem"  # path None -> InMemoryLTM
     store; stm; limbo; tools; embedder; profile              # attributes
     # long-term writes (embed automatically)
     def remember(self, label, text="", kind=NodeKind.CONCEPT, *, node_id=None, lang="und", attrs=None) -> Node

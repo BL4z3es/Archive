@@ -1,10 +1,14 @@
 """MemorySystem: the facade that ties the three tiers together.
 
-    ms = MemorySystem.open("brain.sqlite3", embedder="model2vec", profile="small-8k")
+    ms = MemorySystem.open("brain.sqlite3", profile="small-8k")   # EmbeddingGemma (ADR-0017)
     ms.remember("pytest", "Python test runner", NodeKind.ENTITY, node_id="pytest")
     ms.start_task("Fix the failing CI", steps=["Reproduce locally", "Patch the test"])
     pack = ms.context()          # STM + Limbo, sized to the model's window
     ms.tools.call("ltm_search", {"query": "flaky test"})
+
+Embedder: `embedder` (default "gemma") writes and searches. Optional two-stage mode,
+off by default: `open(..., embedder="model2vec", rerank="gemma")` writes cheap vectors
+and lets the reranker re-order Limbo's candidate pool (ADR-0017).
 
 Lifecycle and budget rules: context/ARCHITECTURE.md §5, RULES R4 and R5.
 """
@@ -37,7 +41,7 @@ from archive.contracts import (
     TokenCounter,
     utcnow,
 )
-from archive.embed import get_embedder
+from archive.embed import DEFAULT_EMBEDDER, get_embedder
 from archive.errors import NoActiveTask
 from archive.limbo import Limbo
 from archive.ltm import InMemoryLTM
@@ -62,6 +66,7 @@ class MemorySystem:
         counter: TokenCounter = DEFAULT_COUNTER,
         clock: Clock = utcnow,
         archive_tasks: bool = True,
+        reranker: Embedder | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -69,7 +74,7 @@ class MemorySystem:
         self.counter = counter
         self.archive_tasks = archive_tasks
         self.stm = ShortTermMemory(clock=clock)
-        self.limbo = Limbo(store, embedder, counter, limbo_config)
+        self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
         self._budget: ContextBudget | None = None
 
@@ -77,15 +82,17 @@ class MemorySystem:
     def open(
         cls,
         path: str | None = None,
-        embedder: str | Embedder = "hashing",
+        embedder: str | Embedder = DEFAULT_EMBEDDER,
         profile: str | ModelProfile = "small-8k",
         *,
         limbo_config: LimboConfig = DEFAULT_LIMBO,
         counter: TokenCounter = DEFAULT_COUNTER,
         clock: Clock = utcnow,
         archive_tasks: bool = True,
+        rerank: str | Embedder | None = None,
     ) -> MemorySystem:
         emb = get_embedder(embedder) if isinstance(embedder, str) else embedder
+        rr = get_embedder(rerank) if isinstance(rerank, str) else rerank
         prof = PROFILES[profile] if isinstance(profile, str) else profile
         if path is None:
             store: LongTermStore = InMemoryLTM(emb.embedder_id, clock)
@@ -101,6 +108,7 @@ class MemorySystem:
             counter=counter,
             clock=clock,
             archive_tasks=archive_tasks,
+            reranker=rr,
         )
 
     # ------------------------------------------------------- long-term writes

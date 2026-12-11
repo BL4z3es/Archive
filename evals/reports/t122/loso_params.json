@@ -1,0 +1,45 @@
+{
+  "mode": "params",
+  "seed": 0,
+  "folds": [
+    {
+      "held_out": "dev",
+      "fit": {
+        "best_params": {
+          "w_sim": 1.0,
+          "w_graph": 1.0,
+          "w_text": 0.3
+        },
+        "train_score": 1.7340384615384616,
+        "test_score_v5_weights": 1.9688541666666666
+      },
+      "test_score": 1.9688541666666666
+    },
+    {
+      "held_out": "locomo",
+      "fit": {
+        "best_params": {
+          "w_sim": 1.0,
+          "w_graph": 1.0,
+          "w_text": 0.3
+        },
+        "train_score": 1.865825648907104,
+        "test_score_v5_weights": 1.7473124098124098
+      },
+      "test_score": 1.7473124098124098
+    },
+    {
+      "held_out": "longmemeval",
+      "fit": {
+        "best_params": {
+          "w_sim": 1.0,
+          "w_graph": 2.0,
+          "w_text": 0.0
+        },
+        "train_score": 1.8422353455818021,
+        "test_score_v5_weights": 1.7014184397163121
+      },
+      "test_score": 1.6651595744680852
+    }
+  ]
+}

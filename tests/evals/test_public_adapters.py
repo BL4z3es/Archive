@@ -58,9 +58,13 @@ def test_lme_dates_caps_splits():
     assert longmemeval.STATS.bad_dates == 1
     assert longmemeval.STATS.capped == 1 and longmemeval.STATS.capped_gold == 1
     q5 = next(w for w in lme() if w.meta["id"] == "q5")
-    assert len(next(n for n in q5.nodes if n.kind == "memory").text) == common.TEXT_CAP
-    assert [w.meta["id"] for w in lme("dev")] == ["q1"]  # first 20% of 5 questions
-    assert [w.meta["id"] for w in lme("test")] == ["q2", "q5"]
+    parts = sorted((n for n in q5.nodes if n.kind == "memory"), key=lambda n: n.id)
+    assert len(parts) > 1 and all(len(n.text) <= common.TEXT_CAP for n in parts)  # v5: split
+    assert parts[0].label.endswith(f"(part 1/{len(parts)})")
+    assert q5.tasks[0].gold == {n.id for n in parts}  # a split gold turn needs all parts
+    # ADR-0015: 20% per question type; one or two questions per type round to 0
+    assert [w.meta["id"] for w in lme("dev")] == []
+    assert [w.meta["id"] for w in lme("test")] == ["q1", "q2", "q5"]
     assert lme(limit=1)[0].meta["id"] == "q1"
     with pytest.raises(ValueError):
         lme("nope")
@@ -120,3 +124,29 @@ def test_validate_catches_errors():
 
 def test_deterministic():
     assert lme() == lme() and loc() == loc()
+
+
+def test_lme_dev_split_is_stratified_and_deterministic():
+    data = [
+        {"question_id": f"{t}{i}", "question_type": t}
+        for t in ("a", "b", "c")
+        for i in range({"a": 10, "b": 20, "c": 5}[t])
+    ]
+    dev = longmemeval.dev_ids(data)
+    assert dev == longmemeval.dev_ids(list(reversed(data)))  # order-independent
+    by_type = {t: sum(1 for i in dev if i.startswith(t)) for t in "abc"}
+    assert by_type == {"a": 2, "b": 4, "c": 1}
+    items = list(enumerate(data))
+    dev_ids = {q["question_id"] for _, q in longmemeval._split(items, "dev")}
+    test_ids = {q["question_id"] for _, q in longmemeval._split(items, "test")}
+    assert dev_ids == dev and not dev_ids & test_ids and len(dev_ids | test_ids) == len(data)
+
+
+def test_split_text_and_legacy_truncation():
+    text = "A" * 1000 + ". " + "B" * 1000 + ".\n\n" + "C" * 400
+    parts = common.split_text(text)
+    assert all(len(p) <= common.TEXT_CAP for p in parts) and len(parts) == 2
+    squash = str.maketrans("", "", " \n")
+    assert "".join(parts).translate(squash) == text.translate(squash)  # nothing lost
+    assert common.split_text("short") == ["short"]
+    assert common.split_text("x" * 3200) == ["x" * 1500, "x" * 1500, "x" * 200]

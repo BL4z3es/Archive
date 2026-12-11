@@ -19,11 +19,15 @@ from archive.contracts import (
     ScoredId,
     TokenCounter,
 )
+from archive.embed import embed_queries
 from archive.errors import ArchiveError
 from archive.tokens import DEFAULT_COUNTER
 
 RRF_K = 60
 KINDS = [k.value for k in NodeKind]
+
+
+NODE_REF = "A node id, or a short reference like #3 shown in the loaded memory."
 
 
 def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -51,13 +55,13 @@ TOOL_SPECS: list[dict] = [
     _fn(
         "ltm_node",
         "Read one long-term node with its relations.",
-        {"node_id": {"type": "string"}},
+        {"node_id": {"type": "string", "description": NODE_REF}},
         ["node_id"],
     ),
     _fn(
         "ltm_history",
         "A node's versions and when it was read before (historical reference).",
-        {"node_id": {"type": "string"}},
+        {"node_id": {"type": "string", "description": NODE_REF}},
         ["node_id"],
     ),
     _fn(
@@ -73,7 +77,7 @@ TOOL_SPECS: list[dict] = [
     _fn(
         "limbo_pin",
         "Keep a node in Limbo for the rest of this task.",
-        {"node_id": {"type": "string"}},
+        {"node_id": {"type": "string", "description": NODE_REF}},
         ["node_id"],
     ),
 ]
@@ -116,7 +120,7 @@ class LTMTools:
     ) -> list[ScoredId]:
         if not query.strip() or k <= 0:
             return []
-        qv = self.embedder.embed([query])[0]
+        qv = embed_queries(self.embedder, [query])[0]
         vec = self.store.knn(qv, 2 * k, kinds=kinds)
         txt = self.store.text_search(query, 2 * k, kinds=kinds)
         return rrf(vec, txt)[:k]
@@ -161,7 +165,12 @@ class LTMTools:
         self.store.log_access([h.id for h in hits], AccessReason.SEARCH, self.task_id())
         return "\n".join(b for h in hits if (b := self._block(h.id)) is not None)
 
+    def _id(self, node_id) -> str:
+        """Full node id for a full id or a short Limbo reference like "#3" (ADR-0014)."""
+        return self.limbo.resolve(str(node_id)) if self.limbo is not None else str(node_id)
+
     def _t_node(self, node_id: str) -> str:
+        node_id = self._id(node_id)
         block = self._block(str(node_id), max_relations=8)
         if block is None:
             return f"not found: {node_id}"
@@ -172,6 +181,7 @@ class LTMTools:
         return f"{block}\n  versions: {versions}; last read: {last}"
 
     def _t_history(self, node_id: str) -> str:
+        node_id = self._id(node_id)
         versions = self.store.node_history(str(node_id))
         if not versions:
             return f"not found: {node_id}"
@@ -201,6 +211,7 @@ class LTMTools:
         return "\n".join(f"[{e.occurred_at.isoformat()}] {e.role}: {e.content}" for e in eps)
 
     def _t_pin(self, node_id: str) -> str:
+        node_id = self._id(node_id)
         rep = self.limbo.pin(str(node_id))
         state = "loaded" if node_id in rep.loaded else "pinned (does not fit the budget)"
         return f"ok: {node_id} {state}"

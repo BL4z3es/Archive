@@ -9,6 +9,7 @@ questions with empty gold. Split: dev = first 20% of questions in file order, te
 from __future__ import annotations
 
 import json
+import random
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -28,14 +29,34 @@ def _true(v) -> bool:
     return v is True or str(v).strip().lower() == "true"
 
 
+SPLIT_SEED = "archive-lme-2026-12-04"  # ADR-0015
+
+
+def dev_ids(data: list[dict]) -> set[str]:
+    """ADR-0015: dev = DEV_SHARE of each question type, drawn with a fixed seed.
+
+    The first 20% by file order (the split before ADR-0015) held only two of the
+    six question types, so tuning never saw temporal reasoning, knowledge updates,
+    assistant-side or preference questions."""
+    by_type: dict[str, list[str]] = {}
+    for q in data:
+        by_type.setdefault(str(q.get("question_type", "?")), []).append(str(q["question_id"]))
+    out: set[str] = set()
+    for qtype, ids in sorted(by_type.items()):
+        k = round(len(ids) * DEV_SHARE)
+        out.update(random.Random(f"{SPLIT_SEED}:{qtype}").sample(sorted(ids), k))
+    return out
+
+
 def _split(items: list, split: str | None) -> list:
-    cut = int(len(items) * DEV_SHARE)
+    """`items` are (index, question) pairs over the whole file."""
     if split is None:
         return items
+    dev = dev_ids([q for _, q in items])
     if split == "dev":
-        return items[:cut]
+        return [(i, q) for i, q in items if q["question_id"] in dev]
     if split == "test":
-        return items[cut:]
+        return [(i, q) for i, q in items if q["question_id"] not in dev]
     raise ValueError(f"split must be dev, test or None, not {split!r}")
 
 

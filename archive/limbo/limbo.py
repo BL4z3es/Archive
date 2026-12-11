@@ -7,6 +7,9 @@ Implements context/ARCHITECTURE.md §2 exactly:
       1/sqrt(degree) damping (a fan-effect analogue), embedding expansion
   2.4 first-fit greedy packing into the token budget, pins first
   2.5 preload clears; refocus keeps pins; access is logged
+Search text is embedded with the embedder's query mode when it has one (ADR-0017).
+Optional rerank (ADR-0017, off by default): a second, stronger embedder re-orders the
+whole candidate pool (scored + backfill) by its cosine to the queries before packing.
 Deterministic: every set is iterated sorted, ties broken by node id.
 """
 
@@ -15,7 +18,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -31,6 +34,7 @@ from archive.contracts import (
     StepStatus,
     TokenCounter,
 )
+from archive.embed import embed_queries
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
@@ -41,6 +45,9 @@ STEP_WEIGHT = 0.5
 # Archived TASK nodes are history: reachable through tools, never preloaded,
 # seeded or traversed (they link to everything a past task used).
 LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
+RELATION_MODES = ("auto", "always", "never")  # LimboConfig.relations (ADR-0013)
+MAX_RELATIONS = 4
+ID_MODES = ("short", "full")  # LimboConfig.ids (ADR-0014)
 
 
 @dataclass
@@ -68,6 +75,8 @@ class Limbo:
         embedder: Embedder,
         counter: TokenCounter = DEFAULT_COUNTER,
         config: LimboConfig | None = None,
+        *,
+        reranker: Embedder | None = None,
     ) -> None:
         if store.embedder_id != embedder.embedder_id:
             raise EmbedderMismatch(f"store {store.embedder_id} vs embedder {embedder.embedder_id}")
@@ -75,6 +84,18 @@ class Limbo:
         self.embedder = embedder
         self.counter = counter
         self.config = config or LimboConfig()
+        # Two-stage mode (ADR-0017): the store keeps the cheap embedder's vectors; the
+        # reranker's vectors are computed on first use and kept for the process.
+        self.reranker = reranker
+        self._rerank_vecs: dict[tuple[str, str], np.ndarray] = {}
+        self._qmemo: tuple[tuple[str, ...], np.ndarray] | None = None
+        if self.config.ids not in ID_MODES:
+            raise ValueError(f"LimboConfig.ids must be one of {ID_MODES}, not {self.config.ids!r}")
+        if self.config.relations not in RELATION_MODES:
+            raise ValueError(
+                f"LimboConfig.relations must be one of {RELATION_MODES}, "
+                f"not {self.config.relations!r}"
+            )
         self.clear()
 
     # ---------------------------------------------------------- properties
@@ -106,6 +127,8 @@ class Limbo:
         self._entries: list[LimboEntry] = []
         self._blocks: dict[str, str] = {}
         self._pins: list[str] = []
+        self._aliases: dict[str, str] = {}  # node id -> "#n" (ADR-0014), per task
+        self._by_alias: dict[str, str] = {}
         self._task_id: str | None = None
         self._last_stm: ShortTermMemory | None = None
         self._last_budget = 0
@@ -125,6 +148,7 @@ class Limbo:
         return self._pack(stm, budget_tokens, refocus=True)
 
     def pin(self, node_id: str) -> PreloadReport:
+        node_id = self.resolve(node_id)
         if self.store.get_node(node_id) is None:
             raise NotFound(node_id)
         if self._last_stm is None:
@@ -132,6 +156,19 @@ class Limbo:
         if node_id not in self._pins:
             self._pins.append(node_id)
         return self._pack(self._last_stm, self._last_budget, refocus=True)
+
+    def resolve(self, ref: str) -> str:
+        """Node id for a short reference ("#3" or "3") given in this task, else `ref`."""
+        key = ref.strip()
+        key = key if key.startswith("#") else f"#{key}"
+        return self._by_alias.get(key, ref)
+
+    def _ref(self, node_id: str) -> str | None:
+        """Header reference: the node's short alias (existing or next free), or
+        None for full ids. A new alias is committed only when the node is packed."""
+        if self.config.ids != "short":
+            return None
+        return self._aliases.get(node_id) or f"#{len(self._aliases) + 1}"
 
     def unpin(self, node_id: str) -> None:
         if node_id in self._pins:
@@ -147,6 +184,14 @@ class Limbo:
         others = [s for s in stm.open_steps() if focus is None or s.id != focus.id]
         out.extend(("step", s.text, STEP_WEIGHT) for s in others[:MAX_STEP_QUERIES])
         return out
+
+    def _query_vectors(self, texts: list[str]) -> np.ndarray:
+        """Query vectors, embedded once per distinct query set: scoring and backfill
+        of one load search with the same texts."""
+        key = tuple(texts)
+        if self._qmemo is None or self._qmemo[0] != key:
+            self._qmemo = (key, embed_queries(self.embedder, texts))
+        return self._qmemo[1]
 
     def _refs(self, stm: ShortTermMemory) -> list[str]:
         ids = list(stm.task.refs)
@@ -192,7 +237,7 @@ class Limbo:
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
         queries = self._queries(stm)
-        qv = self.embedder.embed([q[1] for q in queries])
+        qv = self._query_vectors([q[1] for q in queries])
         qw = np.array([q[2] for q in queries], dtype=np.float32)
         cache: dict[str, np.ndarray | None] = {}
 
@@ -258,6 +303,35 @@ class Limbo:
             for n in sc.act
         ]
         out.sort(key=lambda e: (-e.score, e.node_id))
+        if self.reranker is not None:
+            out = self._rerank(stm, out)
+        return out
+
+    def _rerank(self, stm: ShortTermMemory, base: list[LimboEntry]) -> list[LimboEntry]:
+        """Two-stage mode: the pool is every scored candidate plus the first backfill
+        batch; its score becomes the reranker's max weighted cosine to the queries."""
+        have = {e.node_id for e in base}
+        nodes = self.store.get_nodes([e.node_id for e in base] + self._backfill(stm, have))
+        if not nodes:
+            return base
+        queries = self._queries(stm)
+        qv = embed_queries(self.reranker, [q[1] for q in queries])
+        qw = np.array([q[2] for q in queries], dtype=np.float32)
+        keys = [(n.id, n.embed_text()) for n in nodes]
+        todo = [k for k in keys if k not in self._rerank_vecs]
+        if todo:
+            vecs = self.reranker.embed([k[1] for k in todo])
+            self._rerank_vecs.update(zip(todo, vecs, strict=True))
+        nv = np.stack([self._rerank_vecs[k] for k in keys])
+        sims = np.max(qw[:, None] * np.maximum(0.0, qv @ nv.T), axis=0)
+        info = {e.node_id: e for e in base}
+        out = [
+            LimboEntry(n.id, float(sim), 0,
+                       info[n.id].reasons if n.id in info else ("backfill",),
+                       info[n.id].hops if n.id in info else 0)
+            for n, sim in zip(nodes, sims, strict=True)
+        ]  # fmt: skip
+        out.sort(key=lambda e: (-e.score, e.node_id))
         return out
 
     def _backfill(self, stm: ShortTermMemory, exclude: set[str]) -> list[str]:
@@ -265,7 +339,7 @@ class Limbo:
         scored candidates (ADR-0011). Lets the loaded amount grow with the window."""
         k = self.config.backfill_k
         queries = self._queries(stm)
-        qv = self.embedder.embed([q[1] for q in queries])
+        qv = self._query_vectors([q[1] for q in queries])
         lists = [self.store.knn(q, k, kinds=LOADABLE) for q in qv]
         focus = stm.focused()
         text = queries[0][1] + (f" {focus.text}" if focus is not None else "")
@@ -277,23 +351,52 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
+    def _mmr(self, ids: list[str], kept: dict) -> list[str]:
+        """Greedy maximal marginal relevance order of `ids` (scored candidates)."""
+        lam = self.config.mmr_lambda
+        vecs = [self.store.get_vector(n) for n in ids]
+        dim = next((len(v) for v in vecs if v is not None), 0)
+        if not ids or dim == 0:
+            return ids
+        m = np.stack([v if v is not None else np.zeros(dim, np.float32) for v in vecs])
+        score = np.array([kept[n].score for n in ids], dtype=np.float32)
+        near = np.zeros(len(ids), dtype=np.float32)  # max cosine to anything chosen
+        left = np.ones(len(ids), dtype=bool)
+        out: list[str] = []
+        for _ in range(len(ids)):
+            gain = np.where(left, score - lam * near, -np.inf)
+            i = int(np.argmax(gain))
+            out.append(ids[i])
+            left[i] = False
+            near = np.maximum(near, m @ m[i])
+        return out
+
     # ------------------------------------------------------------- packing
     def _pack(self, stm: ShortTermMemory, budget: int, *, refocus: bool) -> PreloadReport:
         t0 = time.perf_counter()
         budget = max(0, int(budget))
         cands = self.candidates(stm, budget)
-        kept = {e.node_id: e for e in cands if e.score >= self.config.min_score}
+        # a reranked pool is already the shortlist: all of it is packable, in its order
+        floor = self.config.min_score if self.reranker is None else -math.inf
+        if self.config.relevance_floor > 0 and cands:  # fill until relevance drops
+            floor = max(floor, self.config.relevance_floor * cands[0].score)
+        kept = {e.node_id: e for e in cands if e.score >= floor}
         pins = [p for p in self._pins if self.store.get_node(p) is not None]
         # pins may be any kind (the model asked for it explicitly)
         order = pins + [n for n in kept if n not in pins]
+        if self.config.mmr_lambda > 0:
+            order = pins + self._mmr([n for n in order if n not in pins], kept)
         prefer = set(kept) | set(pins)
-        backfill = self._backfill(stm, set(order)) if self.config.backfill_k > 0 else []
+        use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
+        backfill = self._backfill(stm, set(order)) if use_backfill else []
         order += backfill
 
         before = self.node_ids
         entries: list[LimboEntry] = []
         blocks: dict[str, str] = {}
+        nodes = {}
         used = 0
+        mode = self.config.relations
         # A rendered block is never shorter than its header and text lines, and the
         # char counter is monotone in length, so a node whose bound already overflows
         # is skipped before its relations are fetched. Same result, far fewer renders.
@@ -302,9 +405,14 @@ class Limbo:
             node = self.store.get_node(nid)
             if node is None:
                 continue
-            if bound and used + self.counter.count(render_node(node) + "\n") > budget:
-                continue
-            block = render_node(node, node_relations(self.store, nid, 4, prefer))
+            ref = self._ref(nid)
+            if mode == "always":
+                if bound and used + self.counter.count(render_node(node, (), ref) + "\n") > budget:
+                    continue
+                rels = node_relations(self.store, nid, MAX_RELATIONS, prefer)
+                block = render_node(node, rels, ref)
+            else:  # auto, never: nodes first, header and text only
+                block = render_node(node, (), ref)
             tokens = self.counter.count(block + "\n")
             if used + tokens > budget:
                 continue
@@ -317,7 +425,27 @@ class Limbo:
                            base.hops if base else 0)
             )  # fmt: skip
             blocks[nid] = block
+            nodes[nid] = node
             used += tokens
+            if ref is not None and nid not in self._aliases:  # commit the alias
+                self._aliases[nid] = ref
+                self._by_alias[ref] = nid
+
+        if mode == "auto":  # links only if room: add relations back, in load order
+            for i, entry in enumerate(entries):
+                if used >= budget:
+                    break
+                nid = entry.node_id
+                rels = node_relations(self.store, nid, MAX_RELATIONS, prefer)
+                if not rels:
+                    continue
+                block = render_node(nodes[nid], rels, self._aliases.get(nid))
+                tokens = self.counter.count(block + "\n")
+                if used - entry.tokens + tokens > budget:
+                    continue
+                used += tokens - entry.tokens
+                blocks[nid] = block
+                entries[i] = replace(entry, tokens=tokens)
 
         self._entries, self._blocks = entries, blocks
         self._last_stm, self._last_budget = stm, budget

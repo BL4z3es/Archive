@@ -71,7 +71,7 @@ def turns_of(content: str) -> list[tuple[str, str]]:
     return [("document", c) for c in _chunks(content or "")]
 
 
-def build_unit(unit: str, docs: list[AMBDocument]) -> UnitGraph:
+def build_unit(unit: str, docs: list[AMBDocument], split: bool = True) -> UnitGraph:
     sessions: list[Session] = []
     doc_of: dict[str, str] = {}
     when_of: dict[str, datetime] = {}
@@ -83,5 +83,5 @@ def build_unit(unit: str, docs: list[AMBDocument]) -> UnitGraph:
             s.turns.append(Turn(nid, speaker, text))
             doc_of[nid], when_of[nid] = doc.id, when
         sessions.append(s)
-    world = build_world("amb", 0, sessions, [], {"id": unit}, Stats())
+    world = build_world("amb", 0, sessions, [], {"id": unit}, Stats(), split=split)
     return UnitGraph(world, doc_of, when_of)

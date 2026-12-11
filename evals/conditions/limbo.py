@@ -31,10 +31,19 @@ FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
 
 
 def frozen_config(key: str = "limbo_config") -> dict:
-    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json)."""
+    """A LimboConfig frozen after dev tuning (evals/configs/frozen.json).
+
+    The v1 and v2 configs were frozen before ADR-0013 made `relations="auto"` and
+    ADR-0014 made `ids="short"` the defaults, so they pin the rendering they were
+    tuned and tested with ("always", "full"); their published numbers reproduce
+    exactly. v3 (built on the v2 config) therefore keeps full ids too."""
+    cfg = {}
     if FROZEN_PATH.exists():
-        return dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
-    return {}
+        cfg = dict(json.loads(FROZEN_PATH.read_text(encoding="utf-8")).get(key, {}))
+    if key in ("limbo_config", "limbo_v2_config"):
+        cfg.setdefault("relations", "always")
+        cfg.setdefault("ids", "full")  # ADR-0014: frozen before short ids
+    return cfg
 
 
 class LimboCondition:
@@ -143,3 +152,52 @@ def _v2(**kw):
     """Post-hoc v2 (ADR-0011): v1 plus budget backfill. Designed after the v1
     test results at 32k+ windows; see docs/RESULTS.md section 6."""
     return LimboCondition("limbo_v2", **{**frozen_config("limbo_v2_config"), **kw})
+
+
+@register("limbo_v3")
+def _v3(**kw):
+    """v3 (ADR-0013): frozen v2 with relation lines only if room (`relations="auto"`).
+    Designed after the T-114 dev results (render0, which was built on v2)."""
+    return LimboCondition(
+        "limbo_v3", **{**frozen_config("limbo_v2_config"), "relations": "auto", **kw}
+    )
+
+
+@register("limbo_v1_auto")
+def _v1_auto(**kw):
+    """Ablation for v3: frozen v1 (no backfill) with relations="auto"."""
+    return LimboCondition("limbo_v1_auto", **{**frozen_config(), "relations": "auto", **kw})
+
+
+@register("limbo_v4")
+def _v4(**kw):
+    """v4 (ADR-0014): v3 with short node references ("#3") in block headers."""
+    cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+    return LimboCondition("limbo_v4", **{**cfg, **kw})
+
+
+def _v4_gated(floor: float):
+    def make_cond(**kw):
+        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+        name = f"limbo_v4_rel{int(floor * 100)}"
+        return LimboCondition(name, **{**cfg, "relevance_floor": floor, **kw})
+
+    return make_cond
+
+
+# T-117 experiment: v4 with "fill until relevance drops" instead of "fill the budget"
+for _floor in (0.3, 0.5, 0.7):
+    register(f"limbo_v4_rel{int(_floor * 100)}")(_v4_gated(_floor))
+
+
+def _mmr(lam: float):
+    def make_cond(**kw):
+        cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+        return LimboCondition(f"limbo_mmr{int(lam * 100)}", **{**cfg, "mmr_lambda": lam, **kw})
+
+    return make_cond
+
+
+# T-117 research: v5 + maximal marginal relevance ordering before packing.
+for _lam in (0.1, 0.2, 0.4):
+    register(f"limbo_mmr{int(_lam * 100)}")(_mmr(_lam))

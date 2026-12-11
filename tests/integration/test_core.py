@@ -36,7 +36,7 @@ def ms(request, tmp_path, clock):
     if request.param == "sqlite":
         pytest.importorskip("archive.ltm.sqlite_store")
         path = str(tmp_path / "brain.sqlite3")
-    m = MemorySystem.open(path, profile="small-8k", clock=clock, archive_tasks=False)
+    m = MemorySystem.open(path, "hashing", profile="small-8k", clock=clock, archive_tasks=False)
     _world(m)
     yield m
     m.close()
@@ -103,7 +103,7 @@ def test_episodes_logged_with_task(ms):
 
 
 def test_archive_tasks_keeps_history(tmp_path, clock):
-    m = MemorySystem.open(None, clock=clock, archive_tasks=True)
+    m = MemorySystem.open(None, "hashing", clock=clock, archive_tasks=True)
     _world(m)
     m.start_task("Fix the Orion rover lidar drift", task_id="t1")
     used = set(m.limbo.node_ids)
