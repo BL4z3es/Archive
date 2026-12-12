@@ -357,6 +357,17 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
+    def _by_density(self, ids: list[str], kept: dict) -> list[str]:
+        """Order by score per estimated token (cost_alpha, T-125); stable on ties."""
+        a = self.config.cost_alpha
+
+        def density(nid: str) -> float:
+            node = self.store.get_node(nid)
+            est = 12 + (len(node.label) + len(node.text)) / 4 if node is not None else 12
+            return kept[nid].score / max(1.0, est / 100.0) ** a
+
+        return sorted(ids, key=lambda n: -density(n))
+
     def _mmr(self, ids: list[str], kept: dict) -> list[str]:
         """Greedy maximal marginal relevance order of `ids` (scored candidates)."""
         lam = self.config.mmr_lambda
@@ -392,6 +403,8 @@ class Limbo:
         order = pins + [n for n in kept if n not in pins]
         if self.config.mmr_lambda > 0:
             order = pins + self._mmr([n for n in order if n not in pins], kept)
+        if self.config.cost_alpha > 0:
+            order = pins + self._by_density([n for n in order if n not in pins], kept)
         prefer = set(kept) | set(pins)
         use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
         backfill = self._backfill(stm, set(order)) if use_backfill else []

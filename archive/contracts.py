@@ -303,6 +303,10 @@ class LimboConfig:
     # (hops > 0) by their own query similarity: the bonus is scaled by
     # min(1, sim / (graph_gate x best sim)). 0 = off (v1-v6 behaviour).
     graph_gate: float = 0.0
+    # Experiment (T-125): > 0 packs by value per token: candidates are ordered by
+    # score / max(1, est_tokens / 100) ** cost_alpha, so a long node must score
+    # higher to take its room. 0 = off (pack by score, v1-v6 behaviour).
+    cost_alpha: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
