@@ -267,6 +267,10 @@ def main() -> None:
     from evals.amb.provider import ArchiveMemoryProvider
 
     MEMORY["archive"] = ArchiveMemoryProvider
+    from evals.amb.baselines import UnitSafeBM25, UnitSafeHybridSearch
+
+    # stock scoring, safe with OMB_UNIT_CONCURRENCY > 1 (evals/amb/baselines.py)
+    MEMORY["bm25"], MEMORY["qdrant"] = UnitSafeBM25, UnitSafeHybridSearch
     if n := os.environ.get("OMB_CONCURRENCY"):
         # Queries in flight per provider (AMB default 4). Slow reasoning models need
         # more in flight for the OMB_RPM throttle, not latency, to set the pace.
