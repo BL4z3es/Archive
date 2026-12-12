@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Archive (LinkedIn cut)</title>
+<style>
+@font-face{font-family:'SS4';src:url(../fonts/ss-400.ttf);font-weight:400}
+@font-face{font-family:'SS4';src:url(../fonts/ss-600.ttf);font-weight:600}
+:root{
+  --ink:#15171C; --ink2:#2B2F38; --muted:#5E6472; --faint:#8A909C; --line:#E3E5EA;
+  --tint:#F4F5F7; --tint2:#EEF0F3;
+  --stm:#257de0; --stm-t:#EAF2FC;
+  --limbo:#f47230; --limbo-l:#F8A97F; --limbo-t:#FEF0E8;
+  --ltm:#00b894; --ltm-t:#E3F6F0;
+  --base:#B3B8C1; --slate:#4A5160; --violet:#6a4ce2;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1350px;overflow:hidden;background:#15171C;font-family:Inter,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+.scene{position:absolute;inset:0;background:#fff;visibility:hidden;overflow:hidden}
+.scene.dark{background:#15171C;color:#fff}
+.head{position:absolute;left:84px;top:110px;width:912px}
+.t{font:600 76px/1.08 SS4,serif;letter-spacing:-0.015em;color:var(--ink)}
+.dark .t{color:#fff}
+.sub{font:400 34px/1.35 Inter;color:var(--muted);margin-top:22px}
+.abs{position:absolute}
+.card{position:absolute;border-radius:28px;background:var(--tint)}
+.lab{font:600 26px/1 Inter;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dot{display:inline-block;width:20px;height:20px;border-radius:50%;vertical-align:middle;margin-right:14px;position:relative;top:-3px}
+.h3{font:600 48px/1.15 SS4,serif;color:var(--ink)}
+.p{font:400 36px/1.38 Inter;color:var(--ink2)}
+.pm{font:400 28px/1.4 Inter;color:var(--muted)}
+.foot{position:absolute;left:84px;width:912px;font:400 24px/1.45 Inter;color:var(--faint)}
+.callout{position:absolute;background:var(--ink);color:#fff;border-radius:22px;padding:26px 34px;font:500 34px/1.35 Inter}
+svg text{font-family:Inter,sans-serif}
+</style></head>
+<body>
+
+<!-- 1 HOOK (0 to 6 s). Frame 0 is the thumbnail: the claim is on screen from the first frame. -->
+<section class="scene dark" id="hook">
+  <div class="head" data-at="-1">
+    <div class="t" style="font-size:96px;line-height:1.04">AI agents remember more than they can read.</div>
+  </div>
+  <div class="abs" style="left:84px;top:470px;width:912px;font:400 40px/1.35 Inter;color:#B9BEC8" data-at="1.6">Memory keeps growing. The context window stays the same size.</div>
+  <svg id="hook-svg" class="abs" style="left:0;top:0" width="1080" height="1350"></svg>
+</section>
+
+<!-- 2 PROBLEM (6 to 12 s) -->
+<section class="scene" id="problem">
+  <div class="head" data-at="0"><div class="t">Two common fixes miss what the task needs</div></div>
+  <div class="card" style="left:84px;top:350px;width:912px;height:390px" data-at="0.5">
+    <div class="h3 abs" style="left:44px;top:40px">Keep only the recent chat</div>
+    <svg id="prob-a" class="abs" style="left:44px;top:126px" width="824" height="150"></svg>
+    <div class="p abs" style="left:44px;top:290px;width:830px">The fact the task needs has fallen out.</div>
+  </div>
+  <div class="card" style="left:84px;top:770px;width:912px;height:430px" data-at="2.6">
+    <div class="h3 abs" style="left:44px;top:40px">Search for every question</div>
+    <svg id="prob-b" class="abs" style="left:44px;top:126px" width="824" height="150"></svg>
+    <div class="p abs" style="left:44px;top:288px;width:830px">Similar text comes back. What the task depends on does not.</div>
+  </div>
+</section>
+
+<!-- 3 TIERS (12 to 22 s) -->
+<section class="scene" id="tiers">
+  <div class="head" data-at="0"><div class="t">Archive gives each task its own working memory</div></div>
+  <div class="abs" style="left:84px;top:326px" data-at="0.2"><span class="lab" style="color:var(--ink)">Context window</span></div>
+  <div class="abs" style="left:84px;top:366px;width:912px;height:500px;border:3px solid var(--ink);border-radius:30px" data-at="0.2"></div>
+  <div class="card" style="left:110px;top:392px;width:860px;height:196px;background:var(--stm-t)" data-at="0.7">
+    <div class="abs" style="left:36px;top:34px"><span class="dot" style="background:var(--stm)"></span><span class="h3" style="font-size:44px">Short-term memory</span></div>
+    <div class="p abs" style="left:36px;top:104px;width:790px">The task and its plan. Always in context.</div>
+  </div>
+  <div class="card" style="left:110px;top:612px;width:860px;height:228px;background:var(--limbo-t)" data-at="4.2">
+    <div class="abs" style="left:36px;top:34px"><span class="dot" style="background:var(--limbo)"></span><span class="h3" style="font-size:44px">Limbo</span></div>
+    <div class="p abs" style="left:36px;top:104px;width:790px">What this task needs. Filled when the task starts, cleared when it changes.</div>
+  </div>
+  <div class="card" style="left:84px;top:920px;width:912px;height:250px;background:var(--ltm-t)" data-at="2.4">
+    <div class="abs" style="left:40px;top:34px"><span class="dot" style="background:var(--ltm)"></span><span class="h3" style="font-size:44px">Long-term memory</span></div>
+    <div class="p abs" style="left:40px;top:104px;width:540px">Everything, as a graph. Nothing is deleted.</div>
+    <svg id="ltm-graph" class="abs" style="left:610px;top:30px" width="270" height="190"></svg>
+  </div>
+  <svg id="tiers-svg" class="abs" style="left:0;top:0;pointer-events:none" width="1080" height="1350"></svg>
+  <div class="abs" style="left:84px;top:1200px;font:500 30px/1.3 Inter;color:var(--muted)" data-at="5.6">Preloaded at task start, with no language model call</div>
+</section>
+
+<!-- 4 DEMO (22 to 36 s) -->
+<section class="scene" id="demo">
+  <div class="head" data-at="0"><div class="t">Change the task, and Limbo changes with it</div></div>
+  <div class="abs pm" style="left:84px;top:292px" data-at="0">Real run of the repository demo</div>
+  <div class="card" style="left:84px;top:350px;width:912px;height:178px;background:var(--stm-t)" data-at="0.2">
+    <div class="abs" style="left:36px;top:30px"><span class="lab">Task</span></div>
+    <div id="task1" class="abs" style="left:36px;top:70px;width:840px">
+      <div class="h3" style="font-size:46px">Fix the rover's lidar drift</div>
+      <div class="pm" style="margin-top:4px">Written in Turkish: Orion rover lidar kayması</div>
+    </div>
+    <div id="task2" class="abs" style="left:36px;top:70px;width:840px;opacity:0">
+      <div class="h3" style="font-size:46px">Prepare the science fair poster</div>
+      <div class="pm" style="margin-top:4px">Second task, written in English</div>
+    </div>
+  </div>
+  <div class="abs" style="left:84px;top:568px;width:912px" data-at="0.4">
+    <span class="dot" style="background:var(--limbo)"></span><span class="lab" style="color:var(--ink)">Limbo, ranked by score</span>
+    <span style="float:right;font:500 24px/1 Inter;color:var(--muted);margin-top:2px"><span class="dot" style="background:var(--slate);width:16px;height:16px;margin-right:8px"></span>rover&nbsp;&nbsp;&nbsp;<span class="dot" style="background:var(--violet);width:16px;height:16px;margin-right:8px"></span>poster</span>
+  </div>
+  <svg id="demo-svg" class="abs" style="left:84px;top:612px" width="912" height="480"></svg>
+  <div id="demo-state" class="abs" style="left:84px;top:836px;width:912px;text-align:center;font:600 40px/1.2 SS4,serif;color:var(--ink);opacity:0">Task changed: Limbo clears</div>
+  <div class="callout" style="left:84px;top:1108px;width:912px" data-at="11.0">No language model call. Same input, same Limbo.</div>
+  <div class="foot" style="top:1236px" data-at="0.4">The demo store holds 8 memories, so all of them fit in the budget: the order is the result. Embedder: EmbeddingGemma.</div>
+</section>
+
+<!-- 5 PROOF (36 to 48 s) -->
+<section class="scene" id="proof">
+  <div class="head" data-at="0">
+    <div class="t">End to end:<br>91% to 95% correct</div>
+    <div class="sub">Agent Memory Benchmark, held-out, 16k window</div>
+  </div>
+  <div class="card" style="left:84px;top:400px;width:444px;height:330px;background:var(--limbo-t)" data-at="0.6">
+    <div class="abs lab" style="left:36px;top:36px">LoCoMo</div>
+    <div class="abs" style="left:32px;top:76px;font:600 124px/1 SS4,serif;color:var(--ink)">91.3%</div>
+    <div class="abs pm" style="left:36px;top:214px;color:var(--ink2)">1,193 of 1,307 correct</div>
+    <div class="abs pm" style="left:36px;top:256px">median context 10.3k tokens</div>
+  </div>
+  <div class="card" style="left:552px;top:400px;width:444px;height:330px;background:var(--limbo-t)" data-at="1.3">
+    <div class="abs lab" style="left:36px;top:36px">LongMemEval</div>
+    <div class="abs" style="left:32px;top:76px;font:600 124px/1 SS4,serif;color:var(--ink)">95.0%</div>
+    <div class="abs pm" style="left:36px;top:214px;color:var(--ink2)">379 of 399 correct</div>
+    <div class="abs pm" style="left:36px;top:256px">median context 8.8k tokens</div>
+  </div>
+  <div class="abs h3" style="left:84px;top:790px;font-size:42px" data-at="5.0">Same models, same 8k window, LoCoMo</div>
+  <svg id="proof-svg" class="abs" style="left:84px;top:860px" width="912" height="250" data-at="5.0"></svg>
+  <div class="foot" style="top:1150px" data-at="0.6">Answer model: Kimi K3.1 Pro. Judge: Mistral Large 4. Top: Archive v6. Bottom: Archive v3 and the benchmark's BM25 baseline. Source: docs/RESULTS.md §10.</div>
+</section>
+
+<!-- 6 WEAK (48 to 54 s) -->
+<section class="scene" id="weak">
+  <div class="head" data-at="0"><div class="t">Not solved yet: questions about time</div></div>
+  <svg id="weak-svg" class="abs" style="left:84px;top:360px" width="912" height="330"></svg>
+  <div class="card" style="left:84px;top:740px;width:912px;height:300px" data-at="2.6">
+    <div class="abs lab" style="left:40px;top:40px">Next version</div>
+    <div class="abs p" style="left:40px;top:90px;width:830px">Rule-based date handling, in English and Turkish. Tuned on development data only, then one held-out run.</div>
+  </div>
+  <div class="foot" style="top:1080px" data-at="0.6">Archive v6, LoCoMo held-out, 16k window; 258 temporal questions. Source: docs/RESULTS.md §10.</div>
+</section>
+
+<!-- 7 END (54 to 60 s) -->
+<section class="scene dark" id="end">
+  <svg class="abs" width="1080" height="1350" style="left:0;top:0">
+    <g data-at="0" data-scale="1"><circle cx="880" cy="1160" r="430" fill="#00b894"/></g>
+    <g data-at="0.25" data-scale="1"><circle cx="520" cy="930" r="215" fill="#f47230"/></g>
+    <g data-at="0.5" data-scale="1"><circle cx="340" cy="800" r="104" fill="#257de0"/></g>
+  </svg>
+  <div class="abs" style="left:84px;top:170px;font:600 150px/1 SS4,serif;letter-spacing:-0.02em;color:#fff" data-at="0">Archive</div>
+  <div class="abs" style="left:88px;top:360px;width:900px;font:400 50px/1.25 Inter;color:#D3D6DD" data-at="0.4">Task-scoped memory for LLM agents</div>
+  <div class="abs" style="left:88px;top:520px;width:900px;font:400 38px/1.4 Inter;color:#8A909C" data-at="1.0">Paper in progress. Feedback welcome.</div>
+</section>
+
+<script>
+/* Timeline: every cut sits on a 2-second grid (one 4/4 bar at 120 BPM), so a 120 BPM track lines up. */
+const TL = { total: 60, scenes: [
+  { id: 'hook', start: 0, end: 6 }, { id: 'problem', start: 6, end: 12 }, { id: 'tiers', start: 12, end: 22 },
+  { id: 'demo', start: 22, end: 36 }, { id: 'proof', start: 36, end: 48 }, { id: 'weak', start: 48, end: 54 },
+  { id: 'end', start: 54, end: 60 } ] };
+const NS = 'http://www.w3.org/2000/svg';
+const FADE = 0.5;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = p => { p = clamp(p); return 1 - Math.pow(1 - p, 3); };
+const inout = p => { p = clamp(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const lerp = (a, b, p) => a + (b - a) * p;
+const S = {}; TL.scenes.forEach(s => S[s.id] = s);
+const C = { ink: '#15171C', ink2: '#2B2F38', muted: '#5E6472', faint: '#8A909C', line: '#E3E5EA', tint: '#F4F5F7',
+  stm: '#257de0', limbo: '#f47230', limboL: '#F8A97F', ltm: '#00b894', base: '#B3B8C1', slate: '#4A5160', violet: '#6a4ce2' };
+function el(tag, attrs = {}, parent = null, text = null) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const updaters = {};
+const P = (T, t0, d = 0.6) => ease((T - t0) / d);
+
+function animateCues(root, s, T) {
+  root.querySelectorAll('[data-at]').forEach(e => {
+    const at = parseFloat(e.dataset.at);
+    if (at < 0) { e.style.opacity = 1; return; }
+    const t0 = s.start + at;
+    const p = ease((T - t0) / FADE);
+    e.style.opacity = p;
+    if (e.dataset.scale) {
+      const k = lerp(0.86, 1, ease((T - t0) / 1.1));
+      e.style.transformBox = 'fill-box'; e.style.transformOrigin = 'center';
+      e.style.transform = `scale(${k})`;
+    } else if (!(e instanceof SVGElement)) {
+      e.style.transform = `translateY(${(1 - p) * 16}px)`;
+    }
+  });
+}
+function seek(T) {
+  const XF = 0.3;
+  TL.scenes.forEach((s, i) => {
+    const root = document.getElementById(s.id);
+    const last = i === TL.scenes.length - 1;
+    const a = i === 0 ? -1 : s.start - XF, b = last ? Infinity : s.end + XF;
+    let o = 0;
+    if (T >= a && T <= b) {
+      const fin = i === 0 ? 1 : ease((T - a) / (2 * XF));
+      const fout = last ? 1 : 1 - ease((T - (s.end - XF)) / (2 * XF));
+      o = Math.min(fin, fout);
+    }
+    root.style.opacity = o;
+    root.style.visibility = o > 0.001 ? 'visible' : 'hidden';
+    if (o > 0.001) { animateCues(root, s, T); if (updaters[s.id]) updaters[s.id](T, s); }
+  });
+}
+
+/* ---------- 1 HOOK: memory grows, the window does not ---------- */
+(function () {
+  const G = document.getElementById('hook-svg');
+  const base = 1090, slat = 17, gap = 5, step = slat + gap;
+  const colX = 150, colW = 320, winX = 610, winW = 320;
+  el('line', { x1: 84, x2: 996, y1: base + 2, y2: base + 2, stroke: '#3A3F4A', 'stroke-width': 2 }, G);
+  const N = 22, slats = [];
+  const tones = ['#8A909C', '#A3A9B4', '#7A808C', '#B3B8C1'];
+  for (let i = 0; i < N; i++) slats.push(el('rect', { x: colX, y: base - (i + 1) * step, width: colW, height: slat, rx: 5, fill: tones[i % 4] }, G));
+  const winH = 8 * step + 10;
+  el('rect', { x: winX, y: base - winH, width: winW, height: winH, rx: 12, fill: 'none', stroke: '#fff', 'stroke-width': 4 }, G);
+  for (let i = 0; i < 7; i++) el('rect', { x: winX + 18, y: base - 6 - (i + 1) * step + 2, width: winW - 36, height: slat, rx: 5, fill: C.stm }, G);
+  const fit = el('line', { x1: 84, x2: 996, y1: base - winH, y2: base - winH, stroke: '#8A909C', 'stroke-width': 2, 'stroke-dasharray': '8 6' }, G);
+  el('text', { x: colX + colW / 2, y: base + 54, 'text-anchor': 'middle', 'font-size': 36, 'font-weight': 600, fill: '#fff' }, G, 'Memory');
+  el('text', { x: winX + winW / 2, y: base + 54, 'text-anchor': 'middle', 'font-size': 36, 'font-weight': 600, fill: '#fff' }, G, 'Context window');
+  // bracket: the part of memory that does not fit
+  const br = el('g', {}, G);
+  const bx = colX - 26;
+  const brPath = el('path', { fill: 'none', stroke: C.limboL, 'stroke-width': 4, 'stroke-linecap': 'round' }, br);
+  const brText = el('text', { x: colX + colW + 24, 'font-size': 32, 'font-weight': 600, fill: C.limboL }, br, 'Does not fit');
+  updaters.hook = (T) => {
+    const shown = 12 + (N - 12) * inout((T - 0.2) / 4.6);
+    slats.forEach((r, i) => { r.setAttribute('opacity', clamp(shown - i)); });
+    const top = base - Math.min(N, shown) * step;
+    const bot = base - winH - 8;
+    const k = P(T, 2.6, 0.5) * (bot - top > 40 ? 1 : 0);
+    brPath.setAttribute('d', `M${bx + 14},${top + 2} L${bx},${top + 2} L${bx},${bot} L${bx + 14},${bot}`);
+    br.setAttribute('opacity', k);
+    brText.setAttribute('y', (top + bot) / 2 + 11);
+    fit.setAttribute('opacity', 1);
+  };
+})();
+
+/* ---------- 2 PROBLEM ---------- */
+(function () {
+  const A = document.getElementById('prob-a');
+  const n = 10, w = 70, g = 12, y = 40, h = 60, fitFrom = 6;
+  el('text', { x: 0, y: 22, 'font-size': 24, fill: C.muted }, A, 'older');
+  el('text', { x: n * (w + g) - g, y: 22, 'text-anchor': 'end', 'font-size': 24, fill: C.muted }, A, 'newest');
+  for (let i = 0; i < n; i++) {
+    const r = el('rect', { x: i * (w + g), y, width: w, height: h, rx: 8, fill: i >= fitFrom ? C.stm : '#DADDE3' }, A);
+    if (i === 1) { r.setAttribute('fill', '#fff'); r.setAttribute('stroke', C.limbo); r.setAttribute('stroke-width', 5); }
+  }
+  const bx0 = fitFrom * (w + g) - 8, bx1 = n * (w + g) - g + 8;
+  el('rect', { x: bx0, y: y - 14, width: bx1 - bx0, height: h + 28, rx: 14, fill: 'none', stroke: C.ink, 'stroke-width': 4 }, A);
+  el('text', { x: 1 * (w + g) + w / 2, y: y + h + 46, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.limbo }, A, 'needed');
+  el('text', { x: (bx0 + bx1) / 2, y: y + h + 46, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.ink }, A, 'in the window');
+
+  const B = document.getElementById('prob-b');
+  el('rect', { x: 0, y: 40, width: 170, height: 60, rx: 30, fill: C.ink }, B);
+  el('text', { x: 85, y: 79, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: '#fff' }, B, 'question');
+  el('path', { d: 'M186,70 L246,70 M234,58 L248,70 L234,82', fill: 'none', stroke: C.muted, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, B);
+  for (let i = 0; i < 3; i++) el('rect', { x: 270 + i * 112, y: 40, width: 96, height: 60, rx: 8, fill: '#DADDE3' }, B);
+  el('text', { x: 270 + 158, y: 146, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.muted }, B, 'similar');
+  el('rect', { x: 690, y: 40, width: 96, height: 60, rx: 8, fill: '#fff', stroke: C.limbo, 'stroke-width': 5, 'stroke-dasharray': '10 7' }, B);
+  el('text', { x: 738, y: 146, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.limbo }, B, 'needed');
+})();
+
+/* ---------- 3 TIERS: preload from long-term memory into Limbo ---------- */
+(function () {
+  const L = document.getElementById('ltm-graph');
+  const pts = [[30, 40], [100, 20], [180, 50], [250, 25], [60, 110], [140, 95], [220, 120], [30, 170], [110, 165], [200, 175], [255, 160]];
+  const edges = [[0, 1], [1, 2], [2, 3], [0, 4], [1, 5], [2, 6], [3, 6], [4, 5], [5, 6], [4, 7], [5, 8], [6, 9], [9, 10], [7, 8], [8, 9], [6, 10]];
+  edges.forEach(([a, b]) => el('line', { x1: pts[a][0], y1: pts[a][1], x2: pts[b][0], y2: pts[b][1], stroke: C.ltm, 'stroke-width': 2.5, opacity: .55 }, L));
+  pts.forEach(([x, y]) => el('circle', { cx: x, cy: y, r: 9, fill: C.ltm }, L));
+  const G = document.getElementById('tiers-svg');
+  const fly = [[0, 790, 1100], [1, 860, 1050], [5, 740, 1125], [6, 830, 1160], [9, 900, 1180]].map(([k, x, y], i) => ({
+    x0: 610 + 84 + pts[k][0], y0: 920 + 30 + pts[k][1], x1: 440 + i * 100, y1: 664,
+    c: el('circle', { r: 11, fill: C.limbo, opacity: 0 }, G) }));
+  updaters.tiers = (T, s) => {
+    fly.forEach((f, i) => {
+      const t0 = s.start + 5.0 + i * 0.35;
+      const p = inout((T - t0) / 1.4);
+      const on = T > t0 ? 1 : 0;
+      const x = lerp(f.x0, f.x1, p), y = lerp(f.y0, f.y1, p) - Math.sin(p * Math.PI) * 120;
+      f.c.setAttribute('cx', x); f.c.setAttribute('cy', y);
+      f.c.setAttribute('opacity', on);
+      f.c.setAttribute('fill', p < 0.5 ? C.ltm : C.limbo);
+    });
+  };
+})();
+
+/* ---------- 4 DEMO: real scores from the repository demo (EmbeddingGemma) ---------- */
+(function () {
+  const G = document.getElementById('demo-svg');
+  const meta = { orion: ['Orion project', 'rover'], lidar_cal: ['Lidar calibration (skill)', 'rover'], elif: ['Elif, software lead', 'rover'],
+    lidar_script: ['lidar_cal.py', 'rover'], ros2: ['ROS 2 Humble', 'rover'], canva: ['Canva', 'poster'],
+    poster: ['Science fair poster', 'poster'], poster_layout: ['Poster layout (skill)', 'poster'] };
+  const S1 = { orion: 1.804, lidar_cal: 1.714, elif: 1.320, lidar_script: 0.883, ros2: 0.645, canva: 0.215, poster: 0.199, poster_layout: 0.157 };
+  const S2 = { poster: 1.955, poster_layout: 1.021, canva: 0.834, orion: 0.340, ros2: 0.252, lidar_cal: 0.243, lidar_script: 0.172, elif: 0.115 };
+  const RH = 58, BX = 520, BW = 300, MAX = 2.0;
+  function build(scores) {
+    return Object.entries(scores).sort((a, b) => b[1] - a[1]).map(([k, v], i) => {
+      const g = el('g', { opacity: 0 }, G);
+      const y = i * RH;
+      const col = meta[k][1] === 'rover' ? C.slate : C.violet;
+      el('text', { x: 0, y: y + 38, 'font-size': 28, fill: C.faint, 'font-weight': 600 }, g, String(i + 1));
+      el('text', { x: 44, y: y + 38, 'font-size': 32, fill: C.ink, 'font-weight': 600 }, g, meta[k][0]);
+      const bar = el('rect', { x: BX, y: y + 14, width: 0, height: 30, rx: 6, fill: col }, g);
+      const val = el('text', { x: BX, y: y + 39, 'font-size': 26, fill: C.ink2, 'font-weight': 600 }, g, v.toFixed(2));
+      return { g, bar, val, w: Math.max(4, BW * v / MAX) };
+    });
+  }
+  const R1 = build(S1), R2 = build(S2);
+  const t1 = document.getElementById('task1'), t2 = document.getElementById('task2'), st = document.getElementById('demo-state');
+  updaters.demo = (T, s) => {
+    const sw = s.start + 7.5;
+    const out = 1 - P(T, sw, 0.5);
+    R1.forEach((r, i) => {
+      const t0 = s.start + 0.8 + i * 0.28, p = P(T, t0, 0.5);
+      r.g.setAttribute('opacity', p * out);
+      const w = r.w * ease((T - t0 - 0.1) / 0.7);
+      r.bar.setAttribute('width', w); r.val.setAttribute('x', BX + w + 12);
+    });
+    R2.forEach((r, i) => {
+      const t0 = sw + 1.4 + i * 0.28, p = P(T, t0, 0.5);
+      r.g.setAttribute('opacity', p);
+      const w = r.w * ease((T - t0 - 0.1) / 0.7);
+      r.bar.setAttribute('width', w); r.val.setAttribute('x', BX + w + 12);
+    });
+    t1.style.opacity = 1 - P(T, sw, 0.4);
+    t2.style.opacity = P(T, sw + 0.3, 0.5);
+    st.style.opacity = P(T, sw + 0.2, 0.3) * (1 - P(T, sw + 1.3, 0.3));
+  };
+})();
+
+/* ---------- 5 PROOF: same models, same 8k window ---------- */
+(function () {
+  const G = document.getElementById('proof-svg');
+  const rows = [['BM25 baseline', 65.7, C.base], ['Archive v3', 84.3, C.limbo]];
+  const W = 912, RH = 116;
+  const R = rows.map(([name, v, col], i) => {
+    const y = i * RH;
+    el('text', { x: 0, y: y + 30, 'font-size': 32, fill: C.ink, 'font-weight': 600 }, G, name);
+    el('rect', { x: 0, y: y + 48, width: W, height: 40, rx: 6, fill: '#F1F2F4' }, G);
+    const bar = el('rect', { x: 0, y: y + 48, width: 0, height: 40, rx: 6, fill: col }, G);
+    const val = el('text', { x: 0, y: y + 79, 'font-size': 30, 'font-weight': 600, fill: C.ink }, G, v.toFixed(1) + '%');
+    return { bar, val, w: W * v / 100 };
+  });
+  updaters.proof = (T, s) => {
+    R.forEach((r, i) => {
+      const w = r.w * inout((T - (s.start + 5.4 + i * 0.4)) / 1.0);
+      r.bar.setAttribute('width', w);
+      r.val.setAttribute('x', Math.max(w - 118, 14));
+      r.val.setAttribute('fill', w > 140 ? (i ? '#fff' : C.ink) : C.ink);
+      r.val.setAttribute('opacity', clamp((w - 100) / 40));
+    });
+  };
+})();
+
+/* ---------- 6 WEAK ---------- */
+(function () {
+  const G = document.getElementById('weak-svg');
+  const rows = [['All LoCoMo questions', 91.3, C.limboL], ['Questions about time', 85.3, C.limbo]];
+  const W = 912, RH = 140;
+  const R = rows.map(([name, v, col], i) => {
+    const y = i * RH;
+    el('text', { x: 0, y: y + 34, 'font-size': 36, fill: C.ink, 'font-weight': 600 }, G, name);
+    el('rect', { x: 0, y: y + 54, width: W, height: 48, rx: 6, fill: '#F1F2F4' }, G);
+    const bar = el('rect', { x: 0, y: y + 54, width: 0, height: 48, rx: 6, fill: col }, G);
+    const val = el('text', { x: 0, y: y + 90, 'font-size': 32, 'font-weight': 600, fill: '#fff' }, G, v.toFixed(1) + '%');
+    return { bar, val, w: W * v / 100, i };
+  });
+  updaters.weak = (T, s) => {
+    R.forEach(r => {
+      const w = r.w * inout((T - (s.start + 0.6 + r.i * 0.4)) / 1.0);
+      r.bar.setAttribute('width', w);
+      r.val.setAttribute('x', Math.max(w - 128, 14));
+      r.val.setAttribute('fill', r.i ? '#fff' : C.ink);
+      r.val.setAttribute('opacity', clamp((w - 100) / 40));
+    });
+  };
+})();
+
+seek(0);
+</script>
+</body></html>
