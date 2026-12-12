@@ -299,6 +299,10 @@ class LimboConfig:
     # ordered), so near-duplicates sink and the budget covers more distinct facts.
     # 0 = off (v1-v5 behaviour).
     mmr_lambda: float = 0.0
+    # Experiment (T-125): > 0 gates the graph bonus of nodes reached only over edges
+    # (hops > 0) by their own query similarity: the bonus is scaled by
+    # min(1, sim / (graph_gate x best sim)). 0 = off (v1-v6 behaviour).
+    graph_gate: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

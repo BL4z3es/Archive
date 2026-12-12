@@ -58,6 +58,7 @@ class _Scores:
     act: dict[str, float] = field(default_factory=dict)
     hops: dict[str, int] = field(default_factory=dict)
     reasons: dict[str, list[str]] = field(default_factory=dict)
+    top: float = 0.0  # best query similarity among candidates (graph_gate)
 
     def bump(self, node_id: str, a: float, reason: str, hops: int) -> bool:
         if a <= self.act.get(node_id, 0.0):
@@ -219,9 +220,12 @@ class Limbo:
 
     def _total(self, sc: _Scores, nid: str) -> float:
         c = self.config
+        act = sc.act.get(nid, 0.0)
+        if c.graph_gate > 0 and sc.top > 0 and sc.hops.get(nid, 0) > 0:
+            act *= min(1.0, sc.sim.get(nid, 0.0) / (c.graph_gate * sc.top))
         return (
             c.w_sim * sc.sim.get(nid, 0.0)
-            + c.w_graph * sc.act.get(nid, 0.0)
+            + c.w_graph * act
             + c.w_text * sc.txt.get(nid, 0.0)
             + (1.0 if nid in sc.ref else 0.0)
         )
@@ -277,6 +281,7 @@ class Limbo:
 
         # 2.3.3 embedding expansion around the current best nodes
         self._sim(sc, qv, qw, cache, sorted(sc.act))
+        sc.top = max(sc.sim.values(), default=0.0)
         if c.use_expand:
             ranked = sorted(sc.act, key=lambda n: (-self._total(sc, n), n))
             for u in ranked[: c.expand_top]:
@@ -289,6 +294,7 @@ class Limbo:
                         hops = sc.hops.get(u, 0) + 1
                         sc.bump(hit.id, base * hit.score * c.expand_decay, f"near:{u}", hops)
             self._sim(sc, qv, qw, cache, sorted(sc.act))
+            sc.top = max(sc.sim.values(), default=0.0)
         return sc
 
     def candidates(self, stm: ShortTermMemory, budget: int | None = None) -> list[LimboEntry]:
