@@ -1,0 +1,9 @@
+fonts/
+tts-model/
+segments/
+shots/
+out/
+narration.wav
+timeline.json
+render.html
+script.json

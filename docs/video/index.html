@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Archive</title>
+<style>
+@font-face{font-family:'SS4';src:url(fonts/ss-400.ttf);font-weight:400}
+@font-face{font-family:'SS4';src:url(fonts/ss-600.ttf);font-weight:600}
+@font-face{font-family:'SS4';src:url(fonts/ss-italic.ttf);font-style:italic;font-weight:400}
+:root{
+  --ink:#15171C; --ink2:#2B2F38; --muted:#5E6472; --faint:#8A909C; --line:#E3E5EA; --grid:#ECEEF1;
+  --tint:#F4F5F7; --tint2:#EEF0F3;
+  --stm:#257de0; --stm-t:#EAF2FC;
+  --limbo:#f47230; --limbo-l:#F8A97F; --limbo-t:#FEF0E8;
+  --ltm:#00b894; --ltm-t:#E3F6F0;
+  --base:#B3B8C1; --slate:#4A5160; --violet:#6a4ce2;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#15171C;font-family:Inter,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+.scene{position:absolute;inset:0;background:#fff;visibility:hidden;overflow:hidden}
+.scene.dark{background:#15171C;color:#fff}
+.t{position:absolute;left:120px;top:84px;font:600 56px/1.12 SS4,serif;letter-spacing:-0.012em;max-width:1680px;color:var(--ink)}
+.sub{position:absolute;left:120px;top:160px;font:400 25px/1.4 Inter;color:var(--muted);max-width:1680px}
+.foot{position:absolute;left:120px;bottom:40px;font:400 18px/1.45 Inter;color:var(--faint);max-width:1680px}
+.abs{position:absolute}
+.card{position:absolute;border-radius:22px;background:var(--tint)}
+.lab{font:600 18px/1 Inter;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:middle;margin-right:10px;position:relative;top:-2px}
+.h3{font:600 34px/1.2 SS4,serif;color:var(--ink)}
+.p{font:400 26px/1.45 Inter;color:var(--ink2)}
+.pm{font:400 24px/1.45 Inter;color:var(--muted)}
+.mono{font-family:'JetBrains Mono',monospace}
+.chip{display:inline-block;padding:9px 18px;border-radius:999px;background:var(--tint);font:500 24px/1.2 Inter;color:var(--ink2);margin:0 10px 12px 0}
+.badge{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;font:600 22px/1 Inter;background:var(--tint2);color:var(--muted)}
+svg text{font-family:Inter,sans-serif}
+.callout{position:absolute;background:var(--ink);color:#fff;border-radius:18px;padding:26px 36px;font:500 28px/1.4 Inter}
+</style></head>
+<body>
+
+<!-- ============ 1 TITLE ============ -->
+<section class="scene dark" id="title">
+  <svg class="abs" width="1920" height="1080" style="left:0;top:0">
+    <g data-cue="0" data-scale="1"><circle cx="1690" cy="660" r="470" fill="#00b894"/></g>
+    <g data-cue="0+0.25" data-scale="1"><circle cx="1365" cy="455" r="235" fill="#f47230"/></g>
+    <g data-cue="0+0.5" data-scale="1"><circle cx="1185" cy="330" r="112" fill="#257de0"/></g>
+  </svg>
+  <div class="abs" style="left:120px;top:300px" data-cue="0">
+    <div style="font:600 150px/1 SS4,serif;letter-spacing:-0.02em;color:#fff">Archive</div>
+  </div>
+  <div class="abs" style="left:126px;top:490px;font:400 44px/1.3 Inter;color:#D3D6DD" data-cue="0+0.5">Task-scoped memory for LLM agents</div>
+  <div class="abs" style="left:126px;top:590px;font:400 26px/1.6 Inter;color:#8A909C" data-cue="1">Research proof of concept<br>TÜBİTAK 2204-A project, December 2026</div>
+  <div class="abs" style="left:126px;bottom:70px;font:400 22px/1.5 Inter;color:#6F7582" data-cue="1+0.6">
+    <span class="dot" style="background:#257de0"></span>Short-term memory&nbsp;&nbsp;&nbsp;
+    <span class="dot" style="background:#f47230"></span>Limbo&nbsp;&nbsp;&nbsp;
+    <span class="dot" style="background:#00b894"></span>Long-term memory</div>
+</section>
+
+<!-- ============ 2 PROBLEM ============ -->
+<section class="scene" id="problem">
+  <div class="t" data-cue="0">Memory grows. The context window does not.</div>
+  <svg id="prob-left" class="abs" style="left:120px;top:230px" width="720" height="760"></svg>
+  <div class="card" style="left:900px;top:240px;width:900px;height:350px" data-cue="2">
+    <div class="h3" style="position:absolute;left:40px;top:34px">Keep the recent chat</div>
+    <svg id="prob-a" class="abs" style="left:40px;top:100px" width="820" height="230"></svg>
+  </div>
+  <div class="card" style="left:900px;top:620px;width:900px;height:370px" data-cue="3">
+    <div class="h3" style="position:absolute;left:40px;top:34px">Search for each question</div>
+    <svg id="prob-b" class="abs" style="left:40px;top:96px" width="820" height="260"></svg>
+  </div>
+</section>
+
+<!-- ============ 3 TIERS ============ -->
+<section class="scene" id="tiers">
+  <div class="t" data-cue="0">Three tiers: the task, what it needs, and everything else</div>
+  <svg id="tiers-svg" class="abs" style="left:0;top:0;z-index:5;pointer-events:none" width="1920" height="1080"></svg>
+  <div class="abs" style="left:150px;top:262px;z-index:6" data-cue="0"><span class="lab">Context window</span></div>
+  <div class="card" style="left:150px;top:310px;width:740px;height:220px;background:var(--stm-t)" data-cue="1">
+    <div class="abs" style="left:34px;top:30px"><span class="dot" style="background:var(--stm)"></span><span class="h3">Short-term memory</span></div>
+    <div class="abs p" style="left:34px;top:92px;width:680px">The current task: instruction, plan, steps</div>
+    <div class="abs pm" style="left:34px;top:140px">Always in context, in full</div>
+  </div>
+  <div class="card" style="left:150px;top:556px;width:740px;height:380px;background:var(--limbo-t)" data-cue="3">
+    <div class="abs" style="left:34px;top:30px"><span class="dot" style="background:var(--limbo)"></span><span class="h3">Limbo</span></div>
+    <div class="abs p" style="left:34px;top:92px;width:680px">Long-term knowledge this task needs</div>
+    <div class="abs pm" style="left:34px;top:142px;width:420px;line-height:1.6">Filled when a task starts<br>Cleared when the task changes<br>Packed to a token budget</div>
+  </div>
+  <div class="card" style="left:1030px;top:245px;width:770px;height:721px;background:var(--ltm-t)" data-cue="2">
+    <div class="abs" style="left:34px;top:30px"><span class="dot" style="background:var(--ltm)"></span><span class="h3">Long-term memory</span></div>
+    <div class="abs p" style="left:34px;top:92px;width:700px">Everything, kept forever</div>
+    <div class="abs" style="left:34px;top:592px;width:720px">
+      <span class="chip" style="background:#fff;font-size:21px;padding:8px 15px">Graph + embeddings</span><span class="chip" style="background:#fff;font-size:21px;padding:8px 15px">Every chat</span><span class="chip" style="background:#fff;font-size:21px;padding:8px 15px">Every version</span><span class="chip" style="background:#fff;font-size:21px;padding:8px 15px">Every read</span>
+    </div>
+  </div>
+  <div class="abs" style="left:120px;top:992px;font:500 23px/1.3 Inter;color:var(--muted)" data-cue="4">Not in Limbo? The model can still reach it with tools:
+    <span class="mono" style="color:var(--ink2)">ltm_search · ltm_node · ltm_history</span></div>
+</section>
+
+<!-- ============ 4 BUDGET ============ -->
+<section class="scene" id="budget">
+  <div class="t" data-cue="0">Limbo gets what the window has left</div>
+  <svg id="budget-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="foot" data-cue="1">Values from <span class="mono">archive/context/budget.py</span> (<span class="mono">compute_budget</span>) for a 100-token task, with the repository's 4k, 8k and 128k model profiles.</div>
+</section>
+
+<!-- ============ 5 ALGORITHM ============ -->
+<section class="scene" id="algorithm">
+  <div class="t" data-cue="0">How Limbo is filled</div>
+  <div id="alg-steps" class="abs" style="left:120px;top:250px;width:470px"></div>
+  <svg id="alg-svg" class="abs" style="left:640px;top:200px" width="1180" height="820"></svg>
+  <div class="abs" style="left:120px;top:808px;width:470px" data-cue="6">
+    <div class="chip" style="background:var(--ink);color:#fff">No language model call</div>
+    <div class="chip" style="background:var(--ink);color:#fff">Same input, same Limbo</div>
+  </div>
+</section>
+
+<!-- ============ 6 DEMO ============ -->
+<section class="scene" id="demo">
+  <div class="t" data-cue="0">A real run: one store, two tasks</div>
+  <div class="card" style="left:120px;top:236px;width:640px;height:580px;background:var(--stm-t)" data-cue="0">
+    <div class="abs" style="left:36px;top:32px"><span class="dot" style="background:var(--stm)"></span><span class="lab">Short-term memory</span></div>
+    <div id="demo-stm1" class="abs" style="left:36px;top:84px;width:570px">
+      <div class="pm" style="font-size:20px">Task 1 (Turkish)</div>
+      <div class="h3" style="margin-top:6px">Orion rover lidar kayması</div>
+      <div class="pm" style="font-size:21px">Orion rover lidar drift</div>
+      <div class="p" style="margin-top:26px">Lidar her açılışta kayıyor; düzelt.</div>
+      <div class="pm" style="font-size:21px">The lidar drifts at every start; fix it.</div>
+      <div class="lab" style="margin-top:40px;font-size:16px">Plan</div>
+      <div class="p" style="margin-top:14px"><span class="badge" style="width:36px;height:36px;font-size:18px;margin-right:14px">1</span>Kalibrasyonu tekrar yap</div>
+      <div class="pm" style="font-size:21px;margin-left:52px">Redo the calibration</div>
+      <div class="p" style="margin-top:14px;position:relative"><span id="demo-b2" class="badge" style="width:36px;height:36px;font-size:18px;margin-right:14px">2</span>ROS sürümünü kontrol et<span id="demo-focus" style="margin-left:14px;font:600 20px Inter;color:var(--ink);background:#fff;border-radius:999px;padding:5px 14px;opacity:0">focus</span></div>
+      <div class="pm" style="font-size:21px;margin-left:52px">Check the ROS version</div>
+    </div>
+    <div id="demo-stm2" class="abs" style="left:36px;top:84px;width:570px;opacity:0">
+      <div class="pm" style="font-size:20px">Task 2 (English)</div>
+      <div class="h3" style="margin-top:6px">Prepare the science fair poster</div>
+      <div class="p" style="margin-top:26px">Lay out the poster for May.</div>
+    </div>
+  </div>
+  <div class="abs" style="left:840px;top:236px;width:960px" data-cue="0">
+    <span class="dot" style="background:var(--limbo)"></span><span class="lab">Limbo, ranked by score</span>
+    <span id="demo-state" style="float:right;font:500 20px Inter;color:var(--muted)"></span>
+  </div>
+  <svg id="demo-svg" class="abs" style="left:840px;top:280px" width="960" height="660"></svg>
+  <div class="foot">Output of <span class="mono">python -m archive demo</span> with the default embedder (EmbeddingGemma), 8k window. The demo store has 8 nodes, so all of them fit in the 4,751-token budget: the order is the result.</div>
+</section>
+
+<!-- ============ 7 METHOD ============ -->
+<section class="scene" id="method">
+  <div class="t" data-cue="0">A fair test</div>
+  <div class="card" style="left:120px;top:200px;width:660px;height:270px" data-cue="0">
+    <div class="lab abs" style="left:36px;top:34px">Same for every method</div>
+    <div class="abs p" style="left:36px;top:82px;line-height:1.75">Token budget<br>Stored memories<br>Embedding model</div>
+  </div>
+  <div class="abs" style="left:840px;top:206px;width:960px" data-cue="1">
+    <div class="lab" style="margin-bottom:22px">Compared with</div>
+    <span class="chip">Recent chat</span><span class="chip">BM25</span><span class="chip">Vector search</span><span class="chip">Hybrid search (RRF)</span><span class="chip">Graph BFS</span><span class="chip">Personalised PageRank (HippoRAG-style)</span>
+    <div class="pm" style="margin-top:6px;font-size:21px">plus a no-memory floor and a gold-evidence ceiling</div>
+  </div>
+  <div id="method-strip" class="abs" style="left:120px;top:506px;width:1680px;height:120px" data-cue="2"></div>
+  <div class="card" style="left:120px;top:662px;width:544px;height:200px" data-cue="3">
+    <div class="h3 abs" style="left:32px;top:28px">LoCoMo</div>
+    <div class="pm abs" style="left:32px;top:84px;font-size:22px;width:480px">Public. 10 long conversations, many questions each. Held-out: conversations 3 to 10.</div>
+  </div>
+  <div class="card" style="left:688px;top:662px;width:544px;height:200px" data-cue="3+0.4">
+    <div class="h3 abs" style="left:32px;top:28px">LongMemEval</div>
+    <div class="pm abs" style="left:32px;top:84px;font-size:22px;width:480px">Public. 500 questions, each over a chat history of about 115k tokens.</div>
+  </div>
+  <div class="card" style="left:1256px;top:662px;width:544px;height:200px;background:#fff;border:2px dashed #D5D8DE" data-cue="3+0.8">
+    <div class="h3 abs" style="left:32px;top:28px">TaskWorld <span style="font:400 22px Inter;color:var(--muted)">(ours)</span></div>
+    <div class="pm abs" style="left:32px;top:84px;font-size:22px;width:480px">Synthetic, Turkish and English, task switching. Probes the mechanism only.</div>
+  </div>
+  <div class="abs" style="left:120px;top:914px;font:500 25px/1.4 Inter;color:var(--ink2)" data-cue="4">
+    Two levels:&nbsp;&nbsp;<span class="badge" style="width:38px;height:38px;font-size:19px;background:var(--ink);color:#fff">1</span>&nbsp; Is the evidence in the context?&nbsp;&nbsp;&nbsp;&nbsp;<span class="badge" style="width:38px;height:38px;font-size:19px;background:var(--ink);color:#fff">2</span>&nbsp; Is the final answer correct?</div>
+</section>
+
+<!-- ============ 8 RETRIEVAL ============ -->
+<section class="scene" id="retrieval">
+  <div class="t" data-cue="0">At small windows, more evidence reaches the context</div>
+  <div class="sub" data-cue="0">Evidence recall, Limbo minus the best baseline (hybrid search), held-out, paired 95% bootstrap CI</div>
+  <svg id="ret-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="foot" data-cue="0">4k and 8k: Limbo v1, config frozen on dev before the test run, model2vec embedder. 32k: Limbo v2 (post-hoc) against uncapped hybrid search. LoCoMo 1,301 questions (conversations 3 to 10); LongMemEval 376 questions (earlier split). Source: docs/RESULTS.md §2, §6.2.</div>
+</section>
+
+<!-- ============ 9 ABLATION ============ -->
+<section class="scene" id="ablation">
+  <div class="t" data-cue="0">Clearing on task change matters most</div>
+  <div class="sub" data-cue="0">LoCoMo held-out, evidence recall, one part switched off at a time</div>
+  <svg id="abl-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="foot" data-cue="0">Limbo v1, frozen config, model2vec embedder, 1,301 questions. Source: docs/RESULTS.md §3.</div>
+</section>
+
+<!-- ============ 10 AMB ============ -->
+<section class="scene" id="amb">
+  <div class="t" data-cue="0">End to end: Archive v6 answers 91% to 95% correctly</div>
+  <div id="amb-strip" class="abs" style="left:120px;top:196px;width:1680px;height:110px" data-cue="0"></div>
+  <div class="card" style="left:120px;top:350px;width:700px;height:270px;background:var(--limbo-t)" data-cue="1">
+    <div class="lab abs" style="left:36px;top:32px">LoCoMo, 16k window</div>
+    <div class="abs" style="left:34px;top:70px;font:600 104px/1 Inter;letter-spacing:-0.02em">91.3%</div>
+    <div class="abs pm" style="left:36px;top:190px;font-size:22px">1,193 of 1,307 held-out questions<br>median context 10,328 tokens</div>
+  </div>
+  <div class="card" style="left:120px;top:648px;width:700px;height:270px;background:var(--limbo-t)" data-cue="1+0.5">
+    <div class="lab abs" style="left:36px;top:32px">LongMemEval, 16k window</div>
+    <div class="abs" style="left:34px;top:70px;font:600 104px/1 Inter;letter-spacing:-0.02em">95.0%</div>
+    <div class="abs pm" style="left:36px;top:190px;font-size:22px">379 of 399 held-out questions<br>median context 8,803 tokens</div>
+  </div>
+  <svg id="amb-svg" class="abs" style="left:900px;top:340px" width="900" height="600"></svg>
+  <div class="foot" data-cue="0">AMB = Agent Memory Benchmark. Answers: Kimi K3.1 Pro; judge: Mistral Large 4; the same models for every row. Held-out data only. Source: docs/RESULTS.md §10.</div>
+</section>
+
+<!-- ============ 11 CONTEXT ============ -->
+<section class="scene" id="context">
+  <div class="t" data-cue="0">Similar accuracy with about a quarter of the context</div>
+  <div class="sub" data-cue="0">Context tokens per question, same held-out questions</div>
+  <svg id="ctx-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="callout" style="left:120px;top:800px;width:1680px" data-cue="1">Different answer and judge models: a reference point, not a ranking.</div>
+  <div class="foot" data-cue="0">Archive v6: median context tokens, Kimi K3.1 Pro answers, Mistral Large 4 judges. Hindsight: mean context tokens from its published AMB answer files (Gemini 3.1 Pro answers, Gemini 2.5 Flash-Lite judges), restricted to the same questions. Source: docs/RESULTS.md §10.</div>
+</section>
+
+<!-- ============ 12 LIMITS ============ -->
+<section class="scene" id="limits">
+  <div class="t" data-cue="0">Where it falls short</div>
+  <svg id="lim-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="abs" style="left:1140px;top:230px;width:660px">
+    <div data-cue="2" style="margin-bottom:34px">
+      <div class="h3" style="font-size:30px">Graph spreading cuts both ways</div>
+      <div class="pm" style="margin-top:10px;font-size:22px">Dev, 8k recall with and without edges: LoCoMo 0.957 vs 0.900, LongMemEval 0.926 vs 0.956. Long neighbouring turns use up the budget.</div>
+    </div>
+    <div data-cue="3" style="margin-bottom:34px">
+      <div class="h3" style="font-size:30px">Rule-based graphs</div>
+      <div class="pm" style="margin-top:10px;font-size:22px">Benchmark graphs come from turn order, sessions and shared names, not from an LLM.</div>
+    </div>
+    <div data-cue="3+0.8">
+      <div class="h3" style="font-size:30px">Baselines still running</div>
+      <div class="pm" style="margin-top:10px;font-size:22px">Same-model v6 baselines (Qdrant hybrid, BM25 at each window) are queued.</div>
+    </div>
+  </div>
+  <div class="foot" data-cue="1">* AMB labels LoCoMo category 1 "single-hop" (it holds multi-evidence questions) and category 3 "multi-hop" (it holds commonsense inference); named here by content. Hindsight: different models, reference only. Source: docs/RESULTS.md §10, tasks/T-125.</div>
+</section>
+
+<!-- ============ 13 NOVELTY ============ -->
+<section class="scene" id="novelty">
+  <div class="t" data-cue="0">What is new: a working set per task, with no model in the loop</div>
+  <svg id="nov-svg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+  <div class="abs" style="left:120px;top:860px;width:1680px" data-cue="1">
+    <span class="chip" style="background:var(--tint)">CPU only: SQLite + numpy</span>
+    <span class="chip" style="background:var(--tint)" data-cue="2">Deterministic</span>
+    <span class="chip" style="background:var(--tint)" data-cue="2+0.3">Turkish and English</span>
+    <span class="chip" style="background:var(--tint)" data-cue="2+0.6">Never forgets: every version, every read</span>
+  </div>
+  <div class="foot" data-cue="0">Positioning from context/research/prior-art.md (abstract-level reading). Only PageRank retrieval is re-implemented as a baseline; the other systems were not run.</div>
+</section>
+
+<!-- ============ 14 NEXT ============ -->
+<section class="scene" id="next">
+  <div class="t" data-cue="0">Next steps</div>
+  <div class="card" style="left:120px;top:240px;width:810px;height:330px" data-cue="0">
+    <div class="lab abs" style="left:40px;top:38px">Now, running</div>
+    <div class="h3 abs" style="left:40px;top:84px;width:730px">Finish the v6 held-out runs</div>
+    <div class="pm abs" style="left:40px;top:150px;width:730px;font-size:25px;line-height:1.6">v6 at 4k, 8k and 32k<br>Qdrant hybrid and BM25 baselines, same models</div>
+  </div>
+  <div class="card" style="left:990px;top:240px;width:810px;height:330px" data-cue="0+0.8">
+    <div class="lab abs" style="left:40px;top:38px">Next, on dev data only</div>
+    <div class="h3 abs" style="left:40px;top:84px;width:730px">v7 for temporal questions</div>
+    <div class="pm abs" style="left:40px;top:150px;width:730px;font-size:25px;line-height:1.6">Rule-based date resolution, English and Turkish<br>Date and topic nodes in the graph<br>Freeze, then one held-out run</div>
+  </div>
+  <div class="callout" style="left:120px;top:620px;width:1680px;padding:38px 44px" data-cue="1">
+    <div style="font:600 34px/1.3 SS4,serif;margin-bottom:22px">For the paper, guidance would help most on</div>
+    <div style="font:400 28px/1.4 Inter;color:#D3D6DD">
+      <span class="badge" style="background:#fff;color:var(--ink);width:40px;height:40px;font-size:20px">1</span>&nbsp; Framing the contribution&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+      <span class="badge" style="background:#fff;color:var(--ink);width:40px;height:40px;font-size:20px">2</span>&nbsp; Experiments reviewers expect&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+      <span class="badge" style="background:#fff;color:var(--ink);width:40px;height:40px;font-size:20px">3</span>&nbsp; Where to submit</div>
+  </div>
+</section>
+
+<!-- ============ 15 CLOSE ============ -->
+<section class="scene dark" id="close">
+  <svg class="abs" width="1920" height="1080" style="left:0;top:0">
+    <g data-cue="0" data-scale="1"><circle cx="1690" cy="660" r="470" fill="#00b894"/></g>
+    <g data-cue="0+0.2" data-scale="1"><circle cx="1365" cy="455" r="235" fill="#f47230"/></g>
+    <g data-cue="0+0.4" data-scale="1"><circle cx="1185" cy="330" r="112" fill="#257de0"/></g>
+  </svg>
+  <div class="abs" style="left:120px;top:190px;font:600 120px/1 SS4,serif;letter-spacing:-0.02em;color:#fff" data-cue="0">Archive</div>
+  <div class="abs" style="left:124px;top:340px;font:400 40px/1.3 Inter;color:#D3D6DD" data-cue="0+0.4">What the task needs, in a small context.</div>
+  <div class="abs" style="left:124px;top:520px;width:900px;font:400 27px/1.5 Inter;color:#B8BCC6" data-cue="0+1.0">
+    <div style="margin-bottom:26px">Limbo: a task-scoped working set, cleared on every task change</div>
+    <div style="margin-bottom:26px">+3 to +4 points of evidence recall at 4k to 8k windows; parity at 32k</div>
+    <div>91.3% on LoCoMo and 95.0% on LongMemEval end to end, at about 9k to 10k context tokens</div>
+  </div>
+</section>
+
+<script>
+const TL = /*TIMELINE*/null;
+const NS = 'http://www.w3.org/2000/svg';
+const FADE = 0.6;
+const clamp = (x, a=0, b=1) => Math.max(a, Math.min(b, x));
+const ease = p => { p = clamp(p); return 1 - Math.pow(1 - p, 3); };
+const inout = p => { p = clamp(p); return p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2; };
+const lerp = (a, b, p) => a + (b - a) * p;
+const S = {}; TL.scenes.forEach(s => S[s.id] = s);
+function cue(s, spec) {
+  spec = String(spec).trim();
+  const m = spec.match(/^(e?)(\d+|s|end)\s*([+-]\s*[\d.]+)?$/);
+  if (!m) throw new Error('bad cue ' + spec);
+  let t;
+  if (m[2] === 's') t = s.start; else if (m[2] === 'end') t = s.end;
+  else { const c = s.cues[+m[2]]; t = m[1] ? c.end : c.t; }
+  return t + (m[3] ? parseFloat(m[3].replace(/\s/g, '')) : 0);
+}
+function el(tag, attrs = {}, parent = null, text = null) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function hx(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function mix(a, b, p) { const A = hx(a), B = hx(b); return 'rgb(' + A.map((v, i) => Math.round(lerp(v, B[i], clamp(p)))).join(',') + ')'; }
+const C = { ink:'#15171C', ink2:'#2B2F38', muted:'#5E6472', faint:'#8A909C', line:'#E3E5EA', grid:'#ECEEF1',
+  tint:'#F4F5F7', stm:'#257de0', limbo:'#f47230', limboL:'#F8A97F', limboT:'#FEF0E8', ltm:'#00b894',
+  base:'#B3B8C1', slate:'#4A5160', violet:'#6a4ce2', node:'#DADDE3' };
+const updaters = {};
+
+/* ---------- generic cue animation ---------- */
+function animateCues(root, s, T) {
+  root.querySelectorAll('[data-cue]').forEach(e => {
+    const t0 = cue(s, e.dataset.cue);
+    const p = ease((T - t0) / FADE);
+    let op = p;
+    if (e.dataset.out) op *= 1 - ease((T - cue(s, e.dataset.out)) / 0.5);
+    e.style.opacity = op;
+    if (e.dataset.scale) {
+      const k = lerp(0.86, 1, ease((T - t0) / 1.1));
+      e.style.transformBox = 'fill-box'; e.style.transformOrigin = 'center';
+      e.style.transform = `scale(${k})`;
+    } else if (!(e instanceof SVGElement) && !e.dataset.still) {
+      e.style.transform = `translateY(${(1 - p) * 14}px)`;
+    }
+  });
+}
+function seek(T) {
+  const XF = 0.35;
+  TL.scenes.forEach((s, i) => {
+    const root = document.getElementById(s.id);
+    let o = 0;
+    const a = i === 0 ? 0 : s.start - XF, b = i === TL.scenes.length - 1 ? Infinity : s.end + XF;
+    if (T >= a && T <= b) {
+      const fin = i === 0 ? ease(T / 0.8) : ease((T - a) / (2 * XF));
+      const fout = i === TL.scenes.length - 1 ? 1 : 1 - ease((T - (s.end - XF)) / (2 * XF));
+      o = Math.min(fin, fout);
+    }
+    root.style.opacity = o;
+    root.style.visibility = o > 0.001 ? 'visible' : 'hidden';
+    if (o > 0.001) { animateCues(root, s, T); if (updaters[s.id]) updaters[s.id](T, s); }
+  });
+}
+const P = (T, t0, d = 0.8) => ease((T - t0) / d);
+
+/* ---------- 2 PROBLEM ---------- */
+(function () {
+  const s = S.problem, L = document.getElementById('prob-left');
+  // memory column vs window
+  const base = 640, colX = 70, colW = 200, winX = 400, winW = 200, slat = 13, gap = 4;
+  el('line', { x1: 20, x2: 680, y1: base + 1, y2: base + 1, stroke: C.line, 'stroke-width': 2 }, L);
+  const slats = [];
+  const N = 36;
+  const kinds = [C.base, '#C9CDD4', C.base, '#9DA3AE'];
+  for (let i = 0; i < N; i++) {
+    slats.push(el('rect', { x: colX, y: base - (i + 1) * (slat + gap), width: colW, height: slat, rx: 4, fill: kinds[i % 4], opacity: 0 }, L));
+  }
+  el('text', { x: colX + colW / 2, y: base + 44, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.ink }, L, 'Memory');
+  el('text', { x: colX + colW / 2, y: base + 78, 'text-anchor': 'middle', 'font-size': 21, fill: C.muted }, L, 'chats, facts, skills, tasks');
+  const winH = 8 * (slat + gap) + 6;
+  const win = el('g', { opacity: 0 }, L);
+  el('rect', { x: winX, y: base - winH, width: winW, height: winH, rx: 10, fill: 'none', stroke: C.ink, 'stroke-width': 3 }, win);
+  for (let i = 0; i < 7; i++) el('rect', { x: winX + 14, y: base - 6 - (i + 1) * (slat + gap) + 2, width: winW - 28, height: slat, rx: 4, fill: C.stm, opacity: .85 }, win);
+  el('text', { x: winX + winW / 2, y: base + 44, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 600, fill: C.ink }, win, 'Context window');
+  el('text', { x: winX + winW / 2, y: base + 78, 'text-anchor': 'middle', 'font-size': 21, fill: C.muted }, win, 'fixed size');
+  const lim = el('line', { x1: 20, x2: 680, y1: base - winH, y2: base - winH, stroke: C.muted, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', opacity: 0 }, L);
+  const limT = el('text', { x: 680, y: base - winH - 12, 'text-anchor': 'end', 'font-size': 20, fill: C.muted, opacity: 0 }, L, 'what fits');
+
+  // panel A: timeline of chat
+  const A = document.getElementById('prob-a');
+  const n = 14, w = 46, g = 10, y0 = 60;
+  const fitFrom = 9;
+  el('text', { x: 0, y: 20, 'font-size': 20, fill: C.muted }, A, 'older');
+  el('text', { x: n * (w + g) - g, y: 20, 'text-anchor': 'end', 'font-size': 20, fill: C.muted }, A, 'newest');
+  const defs = el('defs', {}, A);
+  const pat = el('pattern', { id: 'hatch', width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  el('rect', { width: 8, height: 8, fill: '#D5D8DE' }, pat);
+  el('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: '#9DA3AE', 'stroke-width': 3 }, pat);
+  for (let i = 0; i < n; i++) {
+    const inWin = i >= fitFrom;
+    let fill = inWin ? C.stm : '#DADDE3';
+    if (i >= fitFrom && i < fitFrom + 3) fill = 'url(#hatch)';
+    const r = el('rect', { x: i * (w + g), y: y0, width: w, height: 60, rx: 6, fill }, A);
+    if (i === 2) { r.setAttribute('fill', '#fff'); r.setAttribute('stroke', C.limbo); r.setAttribute('stroke-width', 4); }
+  }
+  const bx0 = fitFrom * (w + g) - 6, bx1 = n * (w + g) - g + 6;
+  el('rect', { x: bx0, y: y0 - 12, width: bx1 - bx0, height: 84, rx: 12, fill: 'none', stroke: C.ink, 'stroke-width': 3 }, A);
+  el('text', { x: bx1, y: y0 + 108, 'text-anchor': 'end', 'font-size': 20, fill: C.ink, 'font-weight': 600 }, A, 'in the window');
+  el('line', { x1: 2 * (w + g) + w / 2, x2: 2 * (w + g) + w / 2, y1: y0 + 64, y2: y0 + 92, stroke: C.muted, 'stroke-width': 1.5 }, A);
+  el('text', { x: 0, y: y0 + 118, 'font-size': 21, fill: C.ink2 }, A, 'Needed skill: fell out');
+  el('line', { x1: fitFrom * (w + g) + 70, x2: fitFrom * (w + g) + 70, y1: y0 + 64, y2: y0 + 92, stroke: C.muted, 'stroke-width': 1.5 }, A);
+  el('text', { x: 0, y: y0 + 160, 'font-size': 21, fill: C.ink2 }, A, '');
+  el('text', { x: bx0 - 2, y: y0 + 150, 'font-size': 21, fill: C.ink2 }, A, 'Last task: still in');
+  el('text', { x: 0, y: y0 + 166, 'font-size': 21, fill: C.muted }, A, '');
+
+  // panel B: search per question
+  const B = document.getElementById('prob-b');
+  el('rect', { x: 0, y: 92, width: 150, height: 52, rx: 26, fill: C.ink }, B);
+  el('text', { x: 75, y: 125, 'text-anchor': 'middle', 'font-size': 21, fill: '#fff', 'font-weight': 500 }, B, 'question');
+  const nodes = { a: [330, 50], b: [360, 140], c: [300, 215], d: [520, 30], e: [560, 160], f: [500, 235] };
+  const edges = [['a', 'd'], ['b', 'e'], ['c', 'f'], ['d', 'e']];
+  edges.forEach(([u, v]) => el('line', { x1: nodes[u][0], y1: nodes[u][1], x2: nodes[v][0], y2: nodes[v][1], stroke: '#C9CDD4', 'stroke-width': 2 }, B));
+  ['a', 'b', 'c'].forEach(k => el('line', { x1: 152, y1: 118, x2: nodes[k][0] - 22, y2: nodes[k][1], stroke: C.ink, 'stroke-width': 2 }, B));
+  ['a', 'b', 'c'].forEach(k => el('circle', { cx: nodes[k][0], cy: nodes[k][1], r: 20, fill: C.ink }, B));
+  ['d', 'e', 'f'].forEach(k => el('circle', { cx: nodes[k][0], cy: nodes[k][1], r: 20, fill: '#fff', stroke: C.limbo, 'stroke-width': 4 }, B));
+  el('text', { x: 255, y: 280, 'text-anchor': 'middle', 'font-size': 20, fill: C.ink2 }, B, '');
+  el('text', { x: 610, y: 98, 'font-size': 21, fill: C.ink2 }, B, 'Found: similar text');
+  el('text', { x: 610, y: 168, 'font-size': 21, fill: C.ink2 }, B, 'Missed: the skill, tool');
+  el('text', { x: 610, y: 196, 'font-size': 21, fill: C.ink2 }, B, 'and person it links to');
+  el('circle', { cx: 596, cy: 91, r: 7, fill: C.ink }, B);
+  el('circle', { cx: 596, cy: 161, r: 7, fill: '#fff', stroke: C.limbo, 'stroke-width': 3 }, B);
+
+  updaters.problem = (T) => {
+    const t0 = cue(s, 0), t1 = cue(s, 1);
+    slats.forEach((r, i) => r.setAttribute('opacity', P(T, t0 + 0.3 + i * 0.07, 0.35)));
+    win.setAttribute('opacity', P(T, t1, 0.6));
+    lim.setAttribute('opacity', P(T, t1 + 0.6, 0.6));
+    limT.setAttribute('opacity', P(T, t1 + 0.6, 0.6));
+  };
+})();
+
+/* ---------- 3 TIERS ---------- */
+(function () {
+  const s = S.tiers, G = document.getElementById('tiers-svg');
+  // context window frame
+  const frame = el('rect', { x: 120, y: 230, width: 800, height: 736, rx: 30, fill: 'none', stroke: C.ink, 'stroke-width': 3, opacity: 0 }, G);
+  // LTM graph inside LTM card (card at 1030,262 size 770x698)
+  const ox = 1030, oy = 262;
+  const nodes = [
+    [140, 230], [260, 190], [380, 250], [520, 200], [640, 260], [200, 330], [330, 360], [470, 330], [600, 380], [120, 440],
+    [260, 470], [410, 450], [550, 480], [680, 470], [180, 540], [340, 540], [490, 545], [630, 545], [700, 360], [80, 320]
+  ].map(([x, y]) => [x + ox, y + oy - 30]);
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [2, 6], [5, 9], [9, 10], [10, 11], [11, 12], [12, 13], [6, 10], [7, 11], [8, 12], [10, 14], [14, 15], [15, 16], [16, 17], [11, 15], [12, 16], [4, 18], [8, 18], [0, 19], [19, 9], [3, 7], [13, 17]];
+  const eg = el('g', { opacity: 0 }, G), ng = el('g', { opacity: 0 }, G);
+  edges.forEach(([a, b]) => el('line', { x1: nodes[a][0], y1: nodes[a][1], x2: nodes[b][0], y2: nodes[b][1], stroke: '#A8DCCB', 'stroke-width': 2 }, eg));
+  const circ = nodes.map(([x, y]) => el('circle', { cx: x, cy: y, r: 13, fill: C.ltm, stroke: '#E3F6F0', 'stroke-width': 3 }, ng));
+  const chosen = [6, 7, 10, 11, 2, 15];
+  // flying copies into Limbo card (card at 150,556 w740 h404) target grid inside right part
+  const fly = chosen.map((k, i) => {
+    const c = el('circle', { cx: nodes[k][0], cy: nodes[k][1], r: 13, fill: C.limbo, opacity: 0 }, G);
+    const tx = 650 + (i % 3) * 80, ty = 735 + Math.floor(i / 3) * 80;
+    return { c, from: nodes[k], to: [tx, ty] };
+  });
+  // preload arrow
+  const arr = el('g', { opacity: 0 }, G);
+  el('path', { d: 'M1030 760 C 980 760, 960 760, 905 760', stroke: C.limbo, 'stroke-width': 4, fill: 'none' }, arr);
+  el('path', { d: 'M905 760 l16 -10 v20 z', fill: C.limbo }, arr);
+  el('text', { x: 968, y: 740, 'text-anchor': 'middle', 'font-size': 20, fill: C.ink2, 'font-weight': 600 }, arr, 'preload');
+  // tool arrow (dashed) from window to LTM, at top
+  const tool = el('g', { opacity: 0 }, G);
+  el('path', { d: 'M920 420 L1022 420', stroke: C.muted, 'stroke-width': 2.5, 'stroke-dasharray': '7 6', fill: 'none' }, tool);
+  el('path', { d: 'M1026 420 l-16 -9 v18 z', fill: C.muted }, tool);
+  el('text', { x: 972, y: 404, 'text-anchor': 'middle', 'font-size': 20, fill: C.muted, 'font-weight': 600 }, tool, 'tools');
+  updaters.tiers = (T) => {
+    frame.setAttribute('opacity', P(T, cue(s, 0), 0.6));
+    const t2 = cue(s, 2);
+    eg.setAttribute('opacity', P(T, t2 + 0.3, 0.8)); ng.setAttribute('opacity', P(T, t2 + 0.2, 0.8));
+    const t3 = cue(s, 3);
+    chosen.forEach((k, i) => circ[k].setAttribute('fill', mix(C.ltm, C.limbo, P(T, t3 + 0.2 + i * 0.08, 0.5))));
+    arr.setAttribute('opacity', P(T, t3 + 0.2, 0.5));
+    fly.forEach((f, i) => {
+      const p = inout((T - (t3 + 0.9 + i * 0.12)) / 1.1);
+      f.c.setAttribute('opacity', p > 0 ? 1 : 0);
+      f.c.setAttribute('cx', lerp(f.from[0], f.to[0], p)); f.c.setAttribute('cy', lerp(f.from[1], f.to[1], p));
+      f.c.setAttribute('r', lerp(13, 22, p));
+    });
+    tool.setAttribute('opacity', P(T, cue(s, 4), 0.6));
+  };
+})();
+
+/* ---------- 4 BUDGET ---------- */
+(function () {
+  const s = S.budget, G = document.getElementById('budget-svg');
+  const X0 = 120, W = 1680;
+  const parts8 = [['Answer', 1024, '#D5D8DE'], ['System', 400, '#C4C8CF'], ['Tools', 300, '#B3B8C1'], ['Task (STM)', 100, C.stm], ['Dialogue', 1617, '#E6E8EC'], ['Limbo', 4751, C.limbo]];
+  const g8 = el('g', {}, G);
+  el('text', { x: X0, y: 262, 'font-size': 26, 'font-weight': 600, fill: C.ink }, g8, '8k window: 8,192 tokens');
+  let x = X0; const segs = [];
+  parts8.forEach(([name, tok, col], i) => {
+    const w = tok / 8192 * W;
+    const r = el('rect', { x: x, y: 290, width: Math.max(w - 2, 2), height: 84, fill: col, rx: i === 0 || i === parts8.length - 1 ? 6 : 0, opacity: 0 }, g8);
+    const lx = name === 'Limbo' ? x + 24 : x + Math.max(w, 8) / 2;
+    const below = i % 2 === 1 && name !== 'Limbo';
+    const lt = el('g', { opacity: 0 }, g8);
+    if (name === 'Limbo') {
+      el('text', { x: lx, y: 330, 'font-size': 26, 'font-weight': 600, fill: '#fff' }, lt, 'Limbo');
+      el('text', { x: lx, y: 360, 'font-size': 22, fill: '#fff' }, lt, '4,751 tokens');
+    } else {
+      const ty = below ? 412 : 412;
+      const anchor = 'middle';
+      const off = { 'Answer': 0, 'System': 0, 'Tools': 0, 'Task (STM)': 0, 'Dialogue': 0 }[name];
+      const yy = { 'Answer': 412, 'System': 476, 'Tools': 412, 'Task (STM)': 476, 'Dialogue': 412 }[name];
+      const xx = lx;
+      el('line', { x1: x + Math.max(w, 2) / 2, x2: x + Math.max(w, 2) / 2, y1: 378, y2: yy - 24, stroke: C.faint, 'stroke-width': 1.5 }, lt);
+      el('text', { x: xx, y: yy, 'text-anchor': anchor, 'font-size': 20, 'font-weight': 600, fill: C.ink2 }, lt, name);
+      el('text', { x: xx, y: yy + 26, 'text-anchor': anchor, 'font-size': 19, fill: C.muted }, lt, tok.toLocaleString('en-US'));
+    }
+    segs.push([r, lt]);
+    x += w;
+  });
+  // formula
+  const fm = el('text', { x: X0, y: 580, 'font-size': 26, fill: C.ink2, 'font-family': 'JetBrains Mono', opacity: 0 }, G, 'limbo = window − answer − system − tools − task − dialogue');
+  // other windows, normalised bars
+  const rows = [['4k window', 4096, 1679], ['8k window', 8192, 4751], ['128k window', 131072, 91535]];
+  const rg = rows.map(([lab, win, lim], i) => {
+    const g = el('g', { opacity: 0 }, G);
+    const y = 680 + i * 92;
+    el('text', { x: X0, y: y + 34, 'font-size': 24, 'font-weight': 600, fill: C.ink }, g, lab);
+    el('rect', { x: X0 + 230, y: y, width: 1060, height: 48, rx: 6, fill: '#E6E8EC' }, g);
+    const lw = lim / win * 1060;
+    const bar = el('rect', { x: X0 + 230 + 1060 - lw, y: y, width: lw, height: 48, rx: 6, fill: C.limbo }, g);
+    el('text', { x: X0 + 1320, y: y + 33, 'font-size': 24, fill: C.ink2 }, g, lim.toLocaleString('en-US') + ' tokens for Limbo');
+    return { g, bar, lw, x1: X0 + 230 + 1060 };
+  });
+  const rl = el('text', { x: X0, y: 650, 'font-size': 20, fill: C.muted, opacity: 0 }, G, 'Share of each window that goes to Limbo');
+  updaters.budget = (T) => {
+    const t0 = cue(s, 0), t1 = cue(s, 1), t2 = cue(s, 2);
+    segs.forEach(([r, lt], i) => { r.setAttribute('opacity', P(T, t0 + 0.4 + i * 0.35, 0.4)); lt.setAttribute('opacity', P(T, t1 + i * 0.45, 0.5)); });
+    fm.setAttribute('opacity', P(T, t1 + 2.6, 0.6));
+    rl.setAttribute('opacity', P(T, t2, 0.5));
+    rg.forEach((r, i) => {
+      const p = P(T, t2 + i * 0.6, 0.6); r.g.setAttribute('opacity', p);
+      const q = ease((T - (t2 + i * 0.6 + 0.2)) / 0.9);
+      r.bar.setAttribute('width', r.lw * q); r.bar.setAttribute('x', r.x1 - r.lw * q);
+    });
+  };
+})();
+
+/* ---------- 5 ALGORITHM ---------- */
+(function () {
+  const s = S.algorithm, G = document.getElementById('alg-svg');
+  const steps = ['Queries', 'Seeds', 'Spread', 'Damp hubs', 'Score', 'Pack'];
+  const stepCue = [0, 1, 2, 3, 4, 5];
+  const host = document.getElementById('alg-steps');
+  const rows = steps.map((name, i) => {
+    const d = document.createElement('div');
+    d.style.cssText = 'display:flex;align-items:center;height:84px;opacity:0';
+    d.innerHTML = `<span class="badge">${i + 1}</span><span style="margin-left:22px;font:500 30px Inter">${name}</span>`;
+    host.appendChild(d); return d;
+  });
+  // graph
+  const N = {
+    s1: [250, 210], s2: [470, 130], s3: [390, 330],
+    a1: [110, 90], a2: [95, 300], a3: [610, 240], a4: [250, 440], a5: [560, 420],
+    b1: [60, 470], b2: [760, 120], b3: [730, 470], b4: [130, 560], b5: [440, 540],
+    H: [880, 300],
+    h1: [1040, 150], h2: [1100, 300], h3: [1040, 450], h4: [930, 520], h5: [960, 90], h6: [780, 360]
+  };
+  const E = [['s1', 'a1'], ['s1', 'a2'], ['s1', 's2'], ['s2', 'a3'], ['s3', 'a4'], ['s3', 'a5'], ['s3', 's1'], ['a2', 'b1'], ['a4', 'b4'], ['a4', 'b5'], ['a5', 'b3'], ['a3', 'b2'], ['a3', 'H'],
+    ['H', 'h1'], ['H', 'h2'], ['H', 'h3'], ['H', 'h4'], ['H', 'h5'], ['H', 'h6'], ['H', 'b2'], ['H', 'b3']];
+  // activation per phase (illustrative)
+  const seedA = { s1: 1, s2: .85, s3: .75 };
+  const hop1 = { a1: .45, a2: .45, a3: .42, a4: .38, a5: .38 };
+  const hop2 = { b1: .2, b2: .2, b3: .18, b4: .17, b5: .17, H: .22 };
+  const hub = { h1: .05, h2: .05, h3: .05, h4: .05, h5: .05, h6: .05 };
+  const eg = el('g', {}, G), ng = el('g', {}, G);
+  const lines = E.map(([u, v]) => ({ u, v, l: el('line', { x1: N[u][0], y1: N[u][1], x2: N[v][0], y2: N[v][1], stroke: '#D5D8DE', 'stroke-width': 2 }, eg) }));
+  const circ = {};
+  for (const [k, [x, y]] of Object.entries(N)) circ[k] = el('circle', { cx: x, cy: y, r: k === 'H' ? 24 : 16, fill: C.node, stroke: '#fff', 'stroke-width': 3 }, ng);
+  const hubLab = el('g', { opacity: 0 }, G);
+  el('text', { x: 880, y: 250, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 600, fill: C.ink2 }, hubLab, 'hub: passes on less');
+  el('text', { x: 880, y: 352, 'text-anchor': 'middle', 'font-size': 19, fill: C.muted, 'font-family': 'JetBrains Mono' }, hubLab, '÷ √degree');
+  // query chips
+  const qg = el('g', { opacity: 0 }, G);
+  const chips = [['task', 0], ['focused step', 1], ['open steps', 2]];
+  chips.forEach(([t, i]) => {
+    const x = 0 + i * 0, y = 0;
+  });
+  const qx = [0, 150, 380], qw = [120, 200, 180];
+  const qlab = ['task', 'focused step', 'open steps'];
+  qlab.forEach((t, i) => {
+    el('rect', { x: qx[i], y: 0, width: qw[i], height: 44, rx: 22, fill: C.ink }, qg);
+    el('text', { x: qx[i] + qw[i] / 2, y: 29, 'text-anchor': 'middle', 'font-size': 20, fill: '#fff', 'font-weight': 500 }, qg, t);
+  });
+  // shift graph down to leave room for chips
+  eg.setAttribute('transform', 'translate(0,40)'); ng.setAttribute('transform', 'translate(0,40)'); hubLab.setAttribute('transform', 'translate(0,40)');
+  const seedLines = el('g', { opacity: 0 }, G);
+  [['s1', 0], ['s2', 1], ['s3', 2]].forEach(([k, i]) => el('line', { x1: qx[i] + qw[i] / 2, y1: 46, x2: N[k][0], y2: N[k][1] + 40 - 18, stroke: C.ink, 'stroke-width': 1.5, 'stroke-dasharray': '5 5' }, seedLines));
+  // formula
+  const fm = el('g', { opacity: 0 }, G);
+  el('text', { x: 0, y: 690, 'font-size': 25, fill: C.ink2, 'font-family': 'JetBrains Mono' }, fm, 'score = similarity + activation + keyword + reference');
+  el('text', { x: 0, y: 724, 'font-size': 20, fill: C.muted }, fm, 'each term weighted; reference = 1 if the task or a step names the node');
+  // budget bar
+  const bg = el('g', { opacity: 0 }, G);
+  const BX = 0, BY = 712, BW = 1120, BH = 54;
+  el('rect', { x: BX, y: BY, width: BW, height: BH, rx: 8, fill: '#fff', stroke: C.ink, 'stroke-width': 2.5 }, bg);
+  el('text', { x: BX + BW, y: BY - 14, 'text-anchor': 'end', 'font-size': 20, fill: C.muted }, bg, 'Limbo budget');
+  const order = ['s1', 's2', 'a1', 's3', 'a3', 'a2', 'a4', 'a5', 'H', 'b2', 'b1', 'b3', 'b4'];
+  const widths = [96, 80, 70, 104, 64, 76, 58, 72, 52, 66, 48, 60, 44];
+  const blocks = []; let bx = BX + 5;
+  order.forEach((k, i) => {
+    const w = widths[i];
+    if (bx + w > BX + BW * 0.72) return;
+    blocks.push({ k, r: el('rect', { x: bx, y: BY + 5, width: w - 3, height: BH - 10, rx: 4, fill: C.limbo, opacity: 0 }, bg) });
+    bx += w;
+  });
+  const back = []; const bw = [70, 58, 82, 50, 66];
+  bw.forEach(w => { if (bx + w > BX + BW - 5) return; back.push(el('rect', { x: bx, y: BY + 5, width: w - 3, height: BH - 10, rx: 4, fill: C.limboL, opacity: 0 }, bg)); bx += w; });
+  const leg = el('g', { opacity: 0 }, G);
+  el('rect', { x: 0, y: BY - 32, width: 18, height: 18, rx: 4, fill: C.limbo }, leg);
+  el('text', { x: 28, y: BY - 17, 'font-size': 20, fill: C.ink2 }, leg, 'best scored candidates');
+  el('rect', { x: 280, y: BY - 32, width: 18, height: 18, rx: 4, fill: C.limboL }, leg);
+  el('text', { x: 308, y: BY - 17, 'font-size': 20, fill: C.ink2 }, leg, 'backfill from hybrid search');
+
+  updaters.algorithm = (T) => {
+    const c = i => cue(s, i);
+    // steps list
+    rows.forEach((d, i) => {
+      d.style.opacity = P(T, c(0) + 0.2 + i * 0.12, 0.5);
+      const active = T >= c(stepCue[i]) && (i === steps.length - 1 ? T < c(6) : T < c(stepCue[i + 1]));
+      const done = T >= (i === steps.length - 1 ? c(6) : c(stepCue[i + 1]));
+      const b = d.querySelector('.badge'), tx = d.lastChild;
+      b.style.background = active ? C.limbo : done ? C.ink : '#EEF0F3';
+      b.style.color = active || done ? '#fff' : C.muted;
+      tx.style.color = active ? C.ink : done ? C.ink2 : C.faint;
+      tx.style.fontWeight = active ? 600 : 500;
+    });
+    qg.setAttribute('opacity', P(T, c(0) + 0.5, 0.5));
+    seedLines.setAttribute('opacity', P(T, c(1), 0.5) * (1 - P(T, c(2) + 1.5, 0.6)));
+    // activation
+    const a = {};
+    for (const k of Object.keys(N)) a[k] = 0;
+    for (const [k, v] of Object.entries(seedA)) a[k] = v * P(T, c(1) + 0.4, 0.6);
+    for (const [k, v] of Object.entries(hop1)) a[k] = v * P(T, c(2) + 0.3, 0.7);
+    for (const [k, v] of Object.entries(hop2)) a[k] = v * P(T, c(2) + 1.4, 0.7);
+    // hub neighbours: flash bright then damp
+    const flash = P(T, c(3), 0.4) * (1 - P(T, c(3) + 1.0, 0.8));
+    for (const [k, v] of Object.entries(hub)) a[k] = v * P(T, c(3) + 0.9, 0.5) + 0.0 * flash;
+    for (const [k, ci] of Object.entries(circ)) {
+      ci.setAttribute('fill', a[k] > 0.001 ? mix('#F3D7C7', C.limbo, Math.pow(a[k], 0.8)) : C.node);
+      if (a[k] <= 0.001) ci.setAttribute('fill', C.node);
+    }
+    lines.forEach(({ u, v, l }) => {
+      const w = Math.min(a[u], a[v]);
+      l.setAttribute('stroke', w > 0.01 ? mix('#D5D8DE', C.limbo, Math.min(1, w * 1.6)) : '#D5D8DE');
+      l.setAttribute('stroke-width', w > 0.01 ? 2 + 2 * Math.min(1, w * 2) : 2);
+    });
+    hubLab.setAttribute('opacity', P(T, c(3) + 0.2, 0.5) * (1 - P(T, c(4) + 0.5, 0.5)));
+    circ.H.setAttribute('stroke', T > c(3) && T < c(4) + 0.6 ? C.ink : '#fff');
+    fm.setAttribute('opacity', P(T, c(4) + 0.2, 0.6) * (1 - P(T, c(5) - 0.2, 0.4)));
+    bg.setAttribute('opacity', P(T, c(5) + 0.2, 0.5)); leg.setAttribute('opacity', P(T, c(5) + 0.4, 0.5));
+    blocks.forEach((b, i) => {
+      const p = P(T, c(5) + 0.5 + i * 0.18, 0.35); b.r.setAttribute('opacity', p);
+      if (p > 0.5) circ[b.k].setAttribute('stroke', C.ink);
+    });
+    const tb = c(5) + 0.5 + blocks.length * 0.18 + 0.6;
+    back.forEach((r, i) => r.setAttribute('opacity', P(T, tb + i * 0.18, 0.35)));
+  };
+})();
+
+/* ---------- 6 DEMO ---------- */
+(function () {
+  const s = S.demo, G = document.getElementById('demo-svg');
+  const meta = {
+    orion: ['entity', 'Orion projesi', 'Orion project', 'rover'],
+    lidar_cal: ['skill', 'Lidar kalibrasyonu', 'lidar calibration', 'rover'],
+    elif: ['entity', 'Elif', 'Orion software lead', 'rover'],
+    lidar_script: ['entity', 'lidar_cal.py', 'calibration script', 'rover'],
+    ros2: ['entity', 'ROS 2 Humble', 'robot middleware', 'rover'],
+    canva: ['entity', 'Canva', 'poster design tool', 'poster'],
+    poster: ['entity', 'Science fair poster', 'A1 poster, due in May', 'poster'],
+    poster_layout: ['skill', 'Poster layout', 'layout rules', 'poster'],
+  };
+  const S1 = { orion: 1.804, lidar_cal: 1.714, elif: 1.320, lidar_script: 0.883, ros2: 0.645, canva: 0.215, poster: 0.199, poster_layout: 0.157 };
+  const S2 = { orion: 1.804, lidar_cal: 1.714, ros2: 1.670, lidar_script: 1.402, elif: 1.320, poster_layout: 0.440, canva: 0.256, poster: 0.199 };
+  const S3 = { poster: 1.955, poster_layout: 1.021, canva: 0.834, orion: 0.340, ros2: 0.252, lidar_cal: 0.243, lidar_script: 0.172, elif: 0.115 };
+  const rank = sc => { const r = {}; Object.entries(sc).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).forEach(([k], i) => r[k] = i); return r; };
+  const R1 = rank(S1), R2 = rank(S2), R3 = rank(S3);
+  const RH = 78, BX = 520, BWmax = 330, SMAX = 2.0;
+  // legend
+  const lg = el('g', {}, G);
+  el('rect', { x: 0, y: 0, width: 16, height: 16, rx: 4, fill: C.slate }, lg);
+  el('text', { x: 26, y: 14, 'font-size': 19, fill: C.ink2 }, lg, 'rover project');
+  el('rect', { x: 180, y: 0, width: 16, height: 16, rx: 4, fill: C.violet }, lg);
+  el('text', { x: 206, y: 14, 'font-size': 19, fill: C.ink2 }, lg, 'poster project');
+  el('text', { x: BX, y: 14, 'font-size': 19, fill: C.muted }, lg, 'score');
+  // slot numbers
+  for (let i = 0; i < 8; i++) el('text', { x: 10, y: 40 + i * RH + 44, 'font-size': 22, fill: C.faint, 'font-weight': 600 }, G, String(i + 1));
+  const rowsG = {};
+  for (const [k, [kind, name, gloss, proj]] of Object.entries(meta)) {
+    const g = el('g', {}, G);
+    el('rect', { x: 44, y: 8, width: 916, height: RH - 12, rx: 12, fill: '#F7F8FA' }, g);
+    const top = el('text', { x: 64, y: 34, 'font-size': 16, 'font-weight': 600, fill: C.muted, 'letter-spacing': '0.06em' }, g, kind.toUpperCase());
+    el('tspan', { 'font-weight': 400, 'letter-spacing': '0', 'font-size': 18, dx: 12 }, top, gloss);
+    el('text', { x: 64, y: 62, 'font-size': 25, 'font-weight': 600, fill: C.ink }, g, name);
+    const bar = el('rect', { x: BX, y: 30, width: 0, height: 22, rx: 4, fill: proj === 'rover' ? C.slate : C.violet }, g);
+    const val = el('text', { x: BX, y: 48, 'font-size': 20, fill: C.ink2, 'font-weight': 500 }, g, '');
+    rowsG[k] = { g, bar, val };
+  }
+  const stateLab = document.getElementById('demo-state');
+  const clearLab = el('text', { x: 500, y: 340, 'text-anchor': 'middle', 'font-size': 30, 'font-weight': 600, fill: C.muted, opacity: 0 }, G, 'Limbo cleared');
+  const stm1 = document.getElementById('demo-stm1'), stm2 = document.getElementById('demo-stm2');
+  const foc = document.getElementById('demo-focus'), b2 = document.getElementById('demo-b2');
+  updaters.demo = (T) => {
+    const c1 = cue(s, 1), c2 = cue(s, 2), c3 = cue(s, 3);
+    let state = '';
+    for (const k of Object.keys(meta)) {
+      let y, sc, op = 1;
+      const grow = P(T, c1 + 0.2 + R1[k] * 0.12, 0.7);
+      const rowIn = P(T, c1 + R1[k] * 0.12, 0.5);
+      const pf = inout((T - (c2 + 1.0)) / 1.0);
+      const clr = P(T, c3 + 0.8, 0.6);
+      const back = P(T, c3 + 2.0 + R3[k] * 0.12, 0.5);
+      if (T < c3 + 1.6) {
+        y = lerp(R1[k], R2[k], pf); sc = lerp(S1[k], S2[k], pf) * grow * (1 - clr); op = rowIn * (1 - clr);
+      } else {
+        y = R3[k]; sc = S3[k] * P(T, c3 + 2.2 + R3[k] * 0.12, 0.7); op = back;
+      }
+      const r = rowsG[k];
+      r.g.setAttribute('transform', `translate(0, ${40 + y * RH})`);
+      r.g.setAttribute('opacity', op);
+      const w = sc / SMAX * BWmax;
+      r.bar.setAttribute('width', Math.max(0, w));
+      r.val.setAttribute('x', BX + w + 12);
+      r.val.textContent = sc > 0.005 ? sc.toFixed(2) : '';
+    }
+    if (T < c2 + 0.4) state = 'task 1 preloaded';
+    else if (T < c3 + 0.8) state = 'refocused on step 2';
+    else if (T < c3 + 2.0) state = 'task changed: Limbo cleared';
+    else state = 'task 2 preloaded';
+    clearLab.setAttribute('opacity', P(T, c3 + 1.2, 0.4) * (1 - P(T, c3 + 1.9, 0.3)));
+    stateLab.textContent = state;
+    const fp = P(T, c2 + 0.3, 0.5);
+    foc.style.opacity = fp; b2.style.background = fp > 0.5 ? C.ink : '#EEF0F3'; b2.style.color = fp > 0.5 ? '#fff' : C.muted;
+    const sw = P(T, c3 + 0.3, 0.6);
+    stm1.style.opacity = 1 - sw; stm2.style.opacity = sw;
+  };
+})();
+
+/* ---------- 7 METHOD strip ---------- */
+(function () {
+  const host = document.getElementById('method-strip');
+  const steps = ['Tune on dev data', 'Freeze the config', 'Run held-out once', 'Bootstrap 95% CI'];
+  host.innerHTML = steps.map((t, i) => `<div style="position:absolute;left:${i * 430}px;top:0;width:390px;height:110px;border-radius:18px;background:${i === 3 ? 'var(--limbo-t)' : 'var(--tint)'};display:flex;align-items:center;padding:0 26px"><span class="badge" style="background:var(--ink);color:#fff;flex:none">${i + 1}</span><span style="margin-left:18px;font:500 25px/1.25 Inter;color:var(--ink2)">${t}</span></div>` + (i < 3 ? `<svg style="position:absolute;left:${i * 430 + 394}px;top:41px" width="32" height="28"><path d="M2 14 H24 M16 6 L26 14 L16 22" stroke="#8A909C" stroke-width="2.5" fill="none"/></svg>` : '')).join('');
+})();
+
+/* ---------- 8 RETRIEVAL forest plot ---------- */
+(function () {
+  const s = S.retrieval, G = document.getElementById('ret-svg');
+  const X0 = 880, X1 = 1420, lo = -4, hi = 8;
+  const xp = v => X0 + (v - lo) / (hi - lo) * (X1 - X0);
+  const rows = [
+    { g: 'LoCoMo', w: '4k', d: 3.9, l: 2.0, h: 6.0, a: '60.9% vs 57.0%', sig: true, ph: 1 },
+    { g: 'LoCoMo', w: '8k', d: 3.2, l: 1.3, h: 5.1, a: '74.8% vs 71.6%', sig: true, ph: 1 },
+    { g: 'LoCoMo', w: '32k (v2)', d: 0.2, l: -1.1, h: 1.5, a: '90.9% vs 90.7%', sig: false, ph: 2 },
+    { g: 'LongMemEval', w: '4k', d: 2.2, l: -0.6, h: 4.8, a: '61.9% vs 59.7%', sig: false, ph: 1 },
+    { g: 'LongMemEval', w: '8k', d: 4.2, l: 1.1, h: 7.5, a: '80.4% vs 76.2%', sig: true, ph: 1 },
+    { g: 'LongMemEval', w: '32k (v2)', d: -0.5, l: -2.0, h: 1.1, a: '96.8% vs 97.2%', sig: false, ph: 2 },
+  ];
+  const ys = [330, 410, 490, 640, 720, 800];
+  const ax = el('g', { opacity: 0 }, G);
+  for (let v = lo; v <= hi; v += 2) {
+    el('line', { x1: xp(v), x2: xp(v), y1: 290, y2: 840, stroke: v === 0 ? 'none' : C.grid, 'stroke-width': 1 }, ax);
+    el('text', { x: xp(v), y: 878, 'text-anchor': 'middle', 'font-size': 20, fill: C.muted }, ax, (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+  }
+  el('line', { x1: xp(0), x2: xp(0), y1: 280, y2: 850, stroke: C.muted, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, ax);
+  el('text', { x: (X0 + X1) / 2, y: 914, 'text-anchor': 'middle', 'font-size': 20, fill: C.muted }, ax, 'difference in evidence recall (percentage points)');
+  el('text', { x: xp(0) - 10, y: 274, 'text-anchor': 'end', 'font-size': 19, fill: C.muted }, ax, 'baseline better');
+  el('text', { x: xp(0) + 10, y: 274, 'font-size': 19, fill: C.muted }, ax, 'Limbo better');
+  el('text', { x: 120, y: 274, 'font-size': 19, fill: C.muted, 'font-weight': 600, 'letter-spacing': '0.06em' }, ax, 'BENCHMARK, WINDOW');
+  el('text', { x: 520, y: 274, 'font-size': 19, fill: C.muted, 'font-weight': 600, 'letter-spacing': '0.06em' }, ax, 'RECALL: LIMBO VS HYBRID');
+  el('text', { x: 1470, y: 274, 'font-size': 19, fill: C.muted, 'font-weight': 600, 'letter-spacing': '0.06em' }, ax, 'DIFFERENCE [95% CI]');
+  const R = rows.map((r, i) => {
+    const g = el('g', { opacity: 0 }, G), y = ys[i];
+    const lab = el('text', { x: 120, y: y + 8, 'font-size': 25, 'font-weight': 600, fill: C.ink }, g, r.g + ' ');
+    el('tspan', { 'font-weight': 400, fill: C.ink2 }, lab, r.w);
+    el('text', { x: 520, y: y + 8, 'font-size': 23, fill: C.ink2 }, g, r.a);
+    const col = r.sig ? C.limbo : C.base;
+    const ci = el('line', { x1: xp(r.d), x2: xp(r.d), y1: y, y2: y, stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round' }, g);
+    el('circle', { cx: xp(r.d), cy: y, r: 10, fill: col, stroke: '#fff', 'stroke-width': 2 }, g);
+    const sgn = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+    el('text', { x: 1470, y: y + 8, 'font-size': 23, fill: C.ink2 }, g, `${sgn(r.d)} [${sgn(r.l)}, ${sgn(r.h)}]`);
+    el('text', { x: 1800, y: y + 8, 'text-anchor': 'end', 'font-size': 21, fill: r.sig ? C.ink : C.muted, 'font-weight': r.sig ? 600 : 400 }, g, r.sig ? 'better' : (r.ph === 2 ? 'parity' : 'n.s.'));
+    return { g, ci, r };
+  });
+  el('line', { x1: 120, x2: 1800, y1: 565, y2: 565, stroke: C.line, 'stroke-width': 1 }, ax);
+  updaters.retrieval = (T) => {
+    ax.setAttribute('opacity', P(T, cue(s, 0) + 0.3, 0.6));
+    R.forEach(({ g, ci, r }, i) => {
+      const t = r.ph === 1 ? cue(s, 1) + [0, 0.5, 0, 1.0, 1.5, 0][i] : cue(s, 2) + (i === 2 ? 0 : 0.5);
+      g.setAttribute('opacity', P(T, t, 0.5));
+      const q = ease((T - t - 0.2) / 0.8);
+      ci.setAttribute('x1', xp(lerp(r.d, r.l, q))); ci.setAttribute('x2', xp(lerp(r.d, r.h, q)));
+    });
+  };
+})();
+
+/* ---------- 9 ABLATION ---------- */
+(function () {
+  const s = S.ablation, G = document.getElementById('abl-svg');
+  const rows = [['Full Limbo', .609, .748], ['No clearing on task change', .115, .249], ['No graph spreading', .518, .524], ['No keyword seeds', .560, .708], ['No embedding expansion', .625, .753]];
+  const panels = [{ x: 620, lab: '4k window' }, { x: 1240, lab: '8k window' }];
+  const PW = 480, y0 = 300, RH = 112;
+  const ax = el('g', { opacity: 0 }, G);
+  const bars = [];
+  rows.forEach(([name], i) => el('text', { x: 120, y: y0 + i * RH + 38, 'font-size': 26, 'font-weight': i === 0 ? 600 : 500, fill: C.ink }, ax, name));
+  panels.forEach((p, pi) => {
+    el('text', { x: p.x, y: 270, 'font-size': 22, 'font-weight': 600, fill: C.ink2 }, ax, p.lab);
+    [0, .25, .5, .75, 1].forEach(v => {
+      el('line', { x1: p.x + v * PW, x2: p.x + v * PW, y1: 286, y2: y0 + rows.length * RH - 30, stroke: C.grid, 'stroke-width': 1 }, ax);
+      el('text', { x: p.x + v * PW, y: y0 + rows.length * RH, 'text-anchor': 'middle', 'font-size': 18, fill: C.muted }, ax, { 0: '0', 0.25: '0.25', 0.5: '0.5', 0.75: '0.75', 1: '1.0' }[v]);
+    });
+    const full = rows[0][1 + pi];
+    el('line', { x1: p.x + full * PW, x2: p.x + full * PW, y1: 286, y2: y0 + rows.length * RH - 30, stroke: C.muted, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, ax);
+    rows.forEach((r, i) => {
+      const v = r[1 + pi];
+      const g = el('g', {}, G);
+      const b = el('rect', { x: p.x, y: y0 + i * RH + 12, width: 0, height: 34, rx: 4, fill: i === 0 ? C.limbo : C.base }, g);
+      const t = el('text', { x: p.x, y: y0 + i * RH + 37, 'font-size': 22, fill: C.ink2, 'font-weight': 500, stroke: '#fff', 'stroke-width': 7, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, g, v.toFixed(3));
+      bars.push({ g, b, t, v, i, x: p.x });
+    });
+  });
+  updaters.ablation = (T) => {
+    const c = i => cue(s, i);
+    ax.setAttribute('opacity', P(T, c(0) + 0.2, 0.6));
+    const hl = T >= c(3) ? 4 : T >= c(2) ? 2 : T >= c(1) ? 1 : -1;
+    bars.forEach(({ g, b, t, v, i, x }) => {
+      const q = P(T, c(0) + 0.6 + i * 0.15, 0.9);
+      const w = v * PW * q;
+      b.setAttribute('width', w); const ref = rows[0][1 + (x > 900 ? 1 : 0)] * PW + x; let lx = x + w + 10; if (i > 0 && lx > ref - 64 && lx < ref + 6) lx = ref + 10; t.setAttribute('x', lx);
+      t.textContent = q > 0.02 ? v.toFixed(3) : '';
+      const focus = hl < 0 || i === 0 || i === hl;
+      g.setAttribute('opacity', focus ? 1 : 0.35);
+      if (i === hl && i !== 0) b.setAttribute('fill', C.ink2); else if (i !== 0) b.setAttribute('fill', C.base);
+    });
+  };
+})();
+
+/* ---------- 10 AMB ---------- */
+(function () {
+  const s = S.amb;
+  const host = document.getElementById('amb-strip');
+  const steps = ['Archive builds the context', 'Answer model replies', 'Judge model grades', 'Accuracy'];
+  host.innerHTML = steps.map((t, i) => `<div style="position:absolute;left:${i * 430}px;top:0;width:390px;height:100px;border-radius:18px;background:${i === 0 ? 'var(--limbo-t)' : 'var(--tint)'};display:flex;align-items:center;padding:0 28px;font:500 25px/1.25 Inter;color:var(--ink2)">${t}</div>` + (i < 3 ? `<svg style="position:absolute;left:${i * 430 + 394}px;top:36px" width="32" height="28"><path d="M2 14 H24 M16 6 L26 14 L16 22" stroke="#8A909C" stroke-width="2.5" fill="none"/></svg>` : '')).join('');
+  const G = document.getElementById('amb-svg');
+  const rows = [['Archive v6, 16k window', 91.3, C.limbo], ['Archive v3, 8k window', 84.3, C.limboL], ['AMB BM25, 8k window', 65.7, C.base]];
+  const ax = el('g', { opacity: 0 }, G);
+  const X0 = 24, W = 740;
+  el('text', { x: X0, y: 30, 'font-size': 20, 'font-weight': 600, fill: C.muted, 'letter-spacing': '0.06em' }, ax, 'LOCOMO ACCURACY, SAME ANSWER AND JUDGE MODELS');
+  [0, 25, 50, 75, 100].forEach(v => {
+    el('line', { x1: X0 + v / 100 * W, x2: X0 + v / 100 * W, y1: 60, y2: 400, stroke: C.grid, 'stroke-width': 1 }, ax);
+    el('text', { x: X0 + v / 100 * W, y: 428, 'text-anchor': 'middle', 'font-size': 18, fill: C.muted }, ax, v + '%');
+  });
+  const B = rows.map(([name, v, col], i) => {
+    const g = el('g', {}, G), y = 80 + i * 110;
+    el('text', { x: X0, y: y + 18, 'font-size': 23, 'font-weight': 600, fill: C.ink }, g, name);
+    const b = el('rect', { x: X0, y: y + 34, width: 0, height: 30, rx: 4, fill: col }, g);
+    const t = el('text', { x: X0, y: y + 58, 'font-size': 22, fill: C.ink2, 'font-weight': 600 }, g, '');
+    return { g, b, t, v };
+  });
+  const note = el('g', { opacity: 0 }, G);
+  el('text', { x: X0, y: 486, 'font-size': 22, fill: C.ink2 }, note, 'Same 1,307 questions, v6 vs BM25:');
+  el('text', { x: X0, y: 520, 'font-size': 22, fill: C.ink2 }, note, '361 right only with v6, 26 right only with BM25.');
+  updaters.amb = (T) => {
+    const t2 = cue(s, 2);
+    ax.setAttribute('opacity', P(T, t2, 0.5));
+    B.forEach(({ g, b, t, v }, i) => {
+      g.setAttribute('opacity', P(T, t2 + i * 0.5, 0.5));
+      const q = P(T, t2 + 0.2 + i * 0.5, 0.9); const w = v / 100 * W * q;
+      b.setAttribute('width', w); t.setAttribute('x', X0 + w + 12); t.textContent = q > 0.02 ? v.toFixed(1) + '%' : '';
+    });
+    note.setAttribute('opacity', P(T, t2 + 2.2, 0.6));
+  };
+})();
+
+/* ---------- 11 CONTEXT ---------- */
+(function () {
+  const s = S.context, G = document.getElementById('ctx-svg');
+  const X0 = 620, W = 1000, MAX = 45000;
+  const xp = v => X0 + v / MAX * W;
+  const ax = el('g', { opacity: 0 }, G);
+  [0, 10000, 20000, 30000, 40000].forEach(v => {
+    el('line', { x1: xp(v), x2: xp(v), y1: 250, y2: 720, stroke: C.grid, 'stroke-width': 1 }, ax);
+    el('text', { x: xp(v), y: 750, 'text-anchor': 'middle', 'font-size': 19, fill: C.muted }, ax, v === 0 ? '0' : (v / 1000) + 'k');
+  });
+  const groups = [
+    ['LoCoMo', [['Archive v6', '91.3% correct', 10328, C.limbo, '10.3k'], ['Hindsight', '91.8% correct', 37500, C.base, '37.5k']]],
+    ['LongMemEval', [['Archive v6', '95.0% correct', 8803, C.limbo, '8.8k'], ['Hindsight', '94.2% correct', 43600, C.base, '43.6k']]],
+  ];
+  const bars = [];
+  groups.forEach(([gname, rs], gi) => {
+    const y = 270 + gi * 240;
+    el('text', { x: 120, y: y + 6, 'font-size': 28, 'font-weight': 600, fill: C.ink }, ax, gname);
+    rs.forEach(([name, acc, v, col, lab], ri) => {
+      const yy = y + 40 + ri * 82;
+      const g = el('g', { opacity: 0 }, G);
+      el('text', { x: 120, y: yy + 26, 'font-size': 24, fill: C.ink2, 'font-weight': 500 }, g, name);
+      el('text', { x: 300, y: yy + 26, 'font-size': 24, fill: C.muted }, g, acc);
+      const b = el('rect', { x: X0, y: yy, width: 0, height: 36, rx: 4, fill: col }, g);
+      const t = el('text', { x: X0, y: yy + 27, 'font-size': 22, fill: C.ink2, 'font-weight': 600 }, g, '');
+      bars.push({ g, b, t, v, lab, i: gi * 2 + ri });
+    });
+  });
+  updaters.context = (T) => {
+    const t0 = cue(s, 0);
+    ax.setAttribute('opacity', P(T, t0 + 0.2, 0.6));
+    bars.forEach(({ g, b, t, v, lab, i }) => {
+      g.setAttribute('opacity', P(T, t0 + 0.5 + i * 0.4, 0.5));
+      const q = P(T, t0 + 0.7 + i * 0.4, 1.0), w = (xp(v) - X0) * q;
+      b.setAttribute('width', w); t.setAttribute('x', X0 + w + 12); t.textContent = q > 0.02 ? lab : '';
+    });
+  };
+})();
+
+/* ---------- 12 LIMITS dumbbell ---------- */
+(function () {
+  const s = S.limits, G = document.getElementById('lim-svg');
+  const X0 = 560, X1 = 1040, lo = 60, hi = 100, xp = v => X0 + (v - lo) / (hi - lo) * (X1 - X0);
+  const rows = [['LoCoMo temporal', '258 q', 85.3, 92.2], ['LongMemEval temporal', '106 q', 91.5, 97.2], ['LoCoMo commonsense inference*', '83 q', 65.1, 71.1], ['LoCoMo multi-evidence*', '239 q', 91.2, 86.6]];
+  const ax = el('g', { opacity: 0 }, G);
+  el('text', { x: 120, y: 250, 'font-size': 19, 'font-weight': 600, fill: C.muted, 'letter-spacing': '0.06em' }, ax, 'AMB ACCURACY BY CATEGORY, ARCHIVE V6 16K');
+  [60, 70, 80, 90, 100].forEach(v => {
+    el('line', { x1: xp(v), x2: xp(v), y1: 290, y2: 760, stroke: C.grid, 'stroke-width': 1 }, ax);
+    el('text', { x: xp(v), y: 790, 'text-anchor': 'middle', 'font-size': 19, fill: C.muted }, ax, v + '%');
+  });
+  // legend
+  el('circle', { cx: 130, cy: 840, r: 9, fill: C.limbo }, ax);
+  el('text', { x: 148, y: 847, 'font-size': 21, fill: C.ink2 }, ax, 'Archive v6');
+  el('circle', { cx: 300, cy: 840, r: 9, fill: C.base }, ax);
+  el('text', { x: 318, y: 847, 'font-size': 21, fill: C.ink2 }, ax, 'Hindsight (other models, reference)');
+  const R = rows.map(([name, n, a, h], i) => {
+    const y = 330 + i * 115, g = el('g', { opacity: 0 }, G);
+    el('text', { x: 120, y: y + 8, 'font-size': 24, 'font-weight': 600, fill: C.ink }, g, name);
+    el('text', { x: 120, y: y + 38, 'font-size': 19, fill: C.muted }, g, n);
+    el('line', { x1: xp(Math.min(a, h)), x2: xp(Math.max(a, h)), y1: y, y2: y, stroke: '#D5D8DE', 'stroke-width': 6, 'stroke-linecap': 'round' }, g);
+    el('circle', { cx: xp(h), cy: y, r: 11, fill: C.base, stroke: '#fff', 'stroke-width': 2 }, g);
+    el('circle', { cx: xp(a), cy: y, r: 11, fill: C.limbo, stroke: '#fff', 'stroke-width': 2 }, g);
+    const left = a < h;
+    el('text', { x: xp(a) + (left ? -18 : 18), y: y + 7, 'text-anchor': left ? 'end' : 'start', 'font-size': 20, fill: C.ink2, 'font-weight': 600 }, g, a.toFixed(1));
+    el('text', { x: xp(h) + (left ? 18 : -18), y: y + 7, 'text-anchor': left ? 'start' : 'end', 'font-size': 20, fill: C.muted }, g, h.toFixed(1));
+    return g;
+  });
+  updaters.limits = (T) => {
+    const t1 = cue(s, 1);
+    ax.setAttribute('opacity', P(T, cue(s, 0) + 0.3, 0.6));
+    R.forEach((g, i) => g.setAttribute('opacity', P(T, [t1, t1 + 0.6, t1 + 4.3, t1 + 6.5][i], 0.5)));
+  };
+})();
+
+/* ---------- 13 NOVELTY table ---------- */
+(function () {
+  const s = S.novelty, G = document.getElementById('nov-svg');
+  const cols = [120, 470, 1060, 1360];
+  const head = ['System', 'What enters the context', 'LLM manages memory', 'Unit'];
+  const rows = [
+    ['MemGPT', 'The LLM chooses, by function calls', 'Yes', 'On demand'],
+    ['HippoRAG', 'PageRank over an LLM-built graph', 'Yes', 'Per query'],
+    ['Mem0', 'Search over LLM-extracted facts', 'Yes', 'Per query'],
+    ['Archive', 'Preloader: embeddings + graph + budget', 'No', 'Per task and step, cleared on change'],
+  ];
+  const ax = el('g', { opacity: 0 }, G);
+  head.forEach((h, i) => el('text', { x: cols[i] + 24, y: 262, 'font-size': 19, 'font-weight': 600, fill: C.muted, 'letter-spacing': '0.06em' }, ax, h.toUpperCase()));
+  const R = rows.map((r, i) => {
+    const y = 290 + i * 128, g = el('g', { opacity: 0 }, G);
+    el('rect', { x: 120, y: y, width: 1680, height: 112, rx: 16, fill: i === 3 ? C.limboT : C.tint }, g);
+    r.forEach((t, j) => {
+      const lines = j === 3 && t.length > 22 ? ['Per task and step,', 'cleared on change'] : [t];
+      lines.forEach((ln, k) => el('text', { x: cols[j] + 24, y: y + (lines.length === 2 ? 48 + k * 32 : 66), 'font-size': j === 0 ? 28 : 24, 'font-weight': j === 0 ? 600 : 400, fill: j === 0 ? C.ink : C.ink2, 'font-family': j === 0 ? 'SS4, serif' : 'Inter' }, g, ln));
+    });
+    return g;
+  });
+  updaters.novelty = (T) => {
+    const t0 = cue(s, 0), t1 = cue(s, 1);
+    ax.setAttribute('opacity', P(T, t0 + 0.2, 0.5));
+    R.forEach((g, i) => g.setAttribute('opacity', P(T, i < 3 ? t0 + 0.8 + i * 1.2 : t1, 0.5)));
+  };
+})();
+</script>
+</body></html>

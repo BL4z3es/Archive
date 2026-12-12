@@ -1,0 +1,433 @@
+1
+00:00:01,600 --> 00:00:04,808
+Archive is a memory system
+for language model agents.
+
+2
+00:00:05,298 --> 00:00:09,527
+This video shows how it works, what it
+achieves so far, and where it is still weak.
+
+3
+00:00:11,467 --> 00:00:14,727
+An agent's memory grows with
+every chat, fact and task.
+
+4
+00:00:15,217 --> 00:00:18,865
+But the model reads a fixed number
+of tokens: its context window.
+
+5
+00:00:19,355 --> 00:00:22,374
+Keep only the recent chat,
+and older knowledge falls out,
+
+6
+00:00:22,414 --> 00:00:23,930
+while the last task stays in.
+
+7
+00:00:24,420 --> 00:00:27,270
+Search for each question,
+and you get similar text,
+
+8
+00:00:27,310 --> 00:00:29,140
+but not what the task depends on.
+
+9
+00:00:30,880 --> 00:00:33,017
+Archive splits memory into three tiers.
+
+10
+00:00:33,507 --> 00:00:36,744
+Short-term memory holds the
+current task and its plan.
+
+11
+00:00:36,784 --> 00:00:38,747
+It is always in context, in full.
+
+12
+00:00:39,237 --> 00:00:44,414
+Long-term memory holds everything: a graph
+with one embedding per node, every chat,
+
+13
+00:00:44,454 --> 00:00:46,866
+every version, and a log of every read.
+
+14
+00:00:46,906 --> 00:00:48,060
+Nothing is deleted.
+
+15
+00:00:48,550 --> 00:00:52,461
+Between them is Limbo: the long-term
+knowledge that this task needs.
+
+16
+00:00:52,501 --> 00:00:56,064
+It fills when a task starts, and
+clears when the task changes.
+
+17
+00:00:56,554 --> 00:00:58,649
+The rest stays reachable
+through search tools.
+
+18
+00:01:00,389 --> 00:01:03,079
+Limbo's size comes from
+the model's context window.
+
+19
+00:01:03,569 --> 00:01:07,784
+After space for the answer, the prompt,
+the tools, the task and the dialogue,
+
+20
+00:01:07,824 --> 00:01:09,055
+the rest goes to Limbo.
+
+21
+00:01:09,545 --> 00:01:12,160
+A small model gets only
+the strongest knowledge.
+
+22
+00:01:12,200 --> 00:01:14,317
+A large one gets a wider neighbourhood.
+
+23
+00:01:16,057 --> 00:01:18,988
+To fill Limbo, the task and
+its steps become queries.
+
+24
+00:01:19,478 --> 00:01:23,234
+The nearest nodes by embedding,
+plus keyword matches, become seeds.
+
+25
+00:01:23,724 --> 00:01:27,900
+Activation spreads from the seeds
+along graph edges, for up to two hops,
+
+26
+00:01:27,940 --> 00:01:29,539
+and gets weaker at each hop.
+
+27
+00:01:30,029 --> 00:01:33,554
+Nodes with many links pass on
+less, so a hub cannot flood Limbo.
+
+28
+00:01:34,044 --> 00:01:37,695
+Each candidate gets one score,
+from similarity, activation,
+
+29
+00:01:37,735 --> 00:01:39,635
+keywords and direct references.
+
+30
+00:01:40,125 --> 00:01:42,048
+The best are packed into the budget.
+
+31
+00:01:42,088 --> 00:01:45,210
+Space that is left is filled
+from a hybrid search ranking.
+
+32
+00:01:45,700 --> 00:01:49,885
+No language model is called, and the
+same input always gives the same Limbo.
+
+33
+00:01:51,625 --> 00:01:53,999
+Here is the demo from the repository.
+
+34
+00:01:54,039 --> 00:01:58,174
+The task is in Turkish: the rover's
+lidar drifts at every start.
+
+35
+00:01:58,664 --> 00:02:02,203
+Limbo ranks the project, the
+calibration skill, the person,
+
+36
+00:02:02,243 --> 00:02:04,447
+the script and its ROS version first.
+
+37
+00:02:04,487 --> 00:02:06,328
+The poster material scores low.
+
+38
+00:02:06,818 --> 00:02:11,258
+When the agent focuses on the step 'check
+the ROS version', ROS 2 Humble moves up.
+
+39
+00:02:11,748 --> 00:02:14,653
+Then the task changes to
+the science fair poster.
+
+40
+00:02:14,693 --> 00:02:19,582
+Limbo clears and fills again: now the
+poster, its layout and the design tool lead.
+
+41
+00:02:21,322 --> 00:02:24,114
+For a fair test, every
+method gets the same budget,
+
+42
+00:02:24,154 --> 00:02:26,724
+the same memories and
+the same embedding model.
+
+43
+00:02:27,214 --> 00:02:32,710
+The baselines are recent chat, BM25, vector
+search, hybrid search, graph search,
+
+44
+00:02:32,750 --> 00:02:35,617
+and personalised PageRank, as in HippoRAG.
+
+45
+00:02:36,107 --> 00:02:38,377
+Settings are tuned on development data.
+
+46
+00:02:38,417 --> 00:02:42,285
+Results are on held-out data, with
+bootstrap confidence intervals.
+
+47
+00:02:42,774 --> 00:02:47,350
+The evidence comes from two public
+benchmarks, LoCoMo and LongMemEval.
+
+48
+00:02:47,390 --> 00:02:51,702
+Our own bilingual benchmark,
+TaskWorld, only probes the mechanism.
+
+49
+00:02:52,192 --> 00:02:55,472
+We measure two levels: does
+the evidence reach the context,
+
+50
+00:02:55,512 --> 00:02:57,272
+and is the final answer correct?
+
+51
+00:02:59,012 --> 00:03:00,970
+First, retrieval on held-out data,
+
+52
+00:03:01,010 --> 00:03:04,203
+with Limbo's first version
+and a small static embedder.
+
+53
+00:03:04,693 --> 00:03:10,419
+At 4k and 8k windows, Limbo brings in
+three to four points more evidence than the
+
+54
+00:03:10,459 --> 00:03:12,483
+best baseline, hybrid search.
+
+55
+00:03:12,523 --> 00:03:15,473
+Only LongMemEval at 4k is not significant.
+
+56
+00:03:15,963 --> 00:03:19,463
+At 32k there is no gain: Limbo
+matches standard retrieval.
+
+57
+00:03:19,503 --> 00:03:20,867
+So the claim is narrow.
+
+58
+00:03:20,907 --> 00:03:24,896
+Limbo helps when the window is
+small compared with what is stored.
+
+59
+00:03:26,636 --> 00:03:29,325
+Switching off one part at
+a time shows what matters.
+
+60
+00:03:29,815 --> 00:03:33,909
+Clearing on task change
+is the largest effect.
+
+61
+00:03:33,949 --> 00:03:38,941
+Without it, LoCoMo recall at
+4k falls from 0.61 to 0.12.
+
+62
+00:03:39,431 --> 00:03:44,134
+Without graph spreading, recall falls
+nine points at 4k, and twenty-two at 8k.
+
+63
+00:03:44,624 --> 00:03:48,153
+Embedding expansion adds nothing
+measurable, so it will be removed.
+
+64
+00:03:49,893 --> 00:03:51,606
+Retrieval is only a proxy.
+
+65
+00:03:51,646 --> 00:03:57,136
+So the current version, Archive v6, runs
+end to end on the Agent Memory Benchmark.
+
+66
+00:03:57,176 --> 00:04:02,396
+One model answers from Archive's context,
+and another model judges the answer.
+
+67
+00:04:02,886 --> 00:04:06,506
+On held-out questions, at a 16k window,
+
+68
+00:04:06,546 --> 00:04:13,262
+v6 is correct on 91.3 percent of LoCoMo
+and 95.0 percent of LongMemEval.
+
+69
+00:04:13,752 --> 00:04:20,727
+With the same models at 8k, the BM25
+baseline scores 65.7 percent on LoCoMo,
+
+70
+00:04:20,767 --> 00:04:24,327
+and the earlier Archive v3 scores 84.3.
+
+71
+00:04:26,067 --> 00:04:31,762
+For reference, Hindsight's published
+results on the same questions are 91.8 and
+
+72
+00:04:31,802 --> 00:04:35,319
+94.2 percent, with about
+four times more context.
+
+73
+00:04:35,809 --> 00:04:38,810
+Its models are different,
+so this is not a ranking.
+
+74
+00:04:38,850 --> 00:04:43,759
+But a small, task-scoped context reaches
+a similar level, at a lower cost per call.
+
+75
+00:04:45,499 --> 00:04:46,622
+The weak points are clear.
+
+76
+00:04:47,112 --> 00:04:52,355
+Temporal questions: 85 percent on
+LoCoMo, against 92 for Hindsight.
+
+77
+00:04:52,395 --> 00:04:55,824
+Commonsense inference
+is the weakest, at 65.
+
+78
+00:04:56,314 --> 00:05:00,748
+On development data, graph spreading
+helps LoCoMo, but hurts LongMemEval.
+
+79
+00:05:01,238 --> 00:05:03,724
+The benchmark graphs
+come from simple rules,
+
+80
+00:05:03,764 --> 00:05:06,824
+and the same-model baselines
+for v6 are still running.
+
+81
+00:05:08,564 --> 00:05:09,340
+What is new?
+
+82
+00:05:09,380 --> 00:05:12,194
+MemGPT lets the model choose what to load.
+
+83
+00:05:12,234 --> 00:05:17,768
+HippoRAG and Mem0 build memory with a
+language model, and retrieve for each query.
+
+84
+00:05:18,258 --> 00:05:23,263
+Archive builds a working set for each
+task with no model call, on a CPU,
+
+85
+00:05:23,303 --> 00:05:24,804
+with SQLite and numpy.
+
+86
+00:05:25,294 --> 00:05:28,843
+It is deterministic, it is
+bilingual, and it never forgets:
+
+87
+00:05:28,883 --> 00:05:31,094
+every version and every read is kept.
+
+88
+00:05:32,834 --> 00:05:34,830
+Next: finish the v6 baselines.
+
+89
+00:05:34,870 --> 00:05:39,854
+Then version 7 targets temporal questions
+with rule-based date resolution,
+
+90
+00:05:39,894 --> 00:05:41,958
+tuned on development data only.
+
+91
+00:05:42,447 --> 00:05:46,942
+For the paper, guidance would help most on
+three things: framing the contribution,
+
+92
+00:05:46,982 --> 00:05:50,205
+the experiments that reviewers
+expect, and where to submit.
+
+93
+00:05:51,945 --> 00:05:54,776
+Archive: what the task
+needs, in a small context.
