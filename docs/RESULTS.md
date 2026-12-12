@@ -178,3 +178,34 @@ Limits: one conversation (n = 152), one model judging its own answers, not a lea
 ## 9. Recall latency (T-110)
 
 The preload hot path was profiled and rebuilt (search indexes and read caches; `tasks/T-110-recall-latency.md`). Limbo preload on an idle 4-core VM, model2vec, LongMemEval dev: per-question haystacks 3.1x to 5.8x faster; one merged 22,748-node store 4.4x to 9.3x faster (SQLite v1: 436 to 62 ms). Loaded ids and rendered text were hash-identical in those runs. The full dev gate (`evals/reports/2026-11-23-68376bb-latency-dev-model2vec.md`) found 17 of 54,272 load rows differing by float32 rounding at one TaskWorld load point, with no recall or full-support change; T-110 records the cause and proof.
+
+## 10. Archive v6 on held-out AMB (T-124, in progress)
+
+Archive v6 (EmbeddingGemma, ADR-0017; locked 2026-12-08) as AMB provider `archive`. Held-out data only: LoCoMo conversations 3-10 (1,307 questions), LongMemEval test split (399 questions, ADR-0015). Answer model Kimi K3.1 Pro, judge Mistral Large 4 (NVIDIA NIM, low reasoning effort); the baselines run with the same models on the same questions. Outputs: `/home/user/amb-runs/outputs` (not committed: they contain benchmark text).
+
+| Run | Window | LoCoMo (1,307) | LongMemEval (399) | Median context tokens |
+|---|---|---|---|---|
+| **Archive v6** | 16k | **0.913** (1,193) | **0.950** (379) | 10,328 / 8,803 |
+| Archive v3 | 8k | 0.843 (1,102) | - | 4,999 |
+| AMB bm25 | 8k | 0.657 (858) | queued | 4,989 |
+| Qdrant hybrid | 8k | queued | - | - |
+| Archive v6 | 4k / 8k / 32k | queued (32k running) | queued | - |
+
+Paired on the same LoCoMo questions: v6 16k vs bm25 8k, 361 only-v6 correct vs 26 only-bm25; v6 vs v3, 115 fixed vs 24 broken.
+
+**Reference only (different models).** Hindsight's published AMB answer files (Gemini 3.1 Pro answers, Gemini 2.5 Flash-Lite judges), restricted to the same questions: LoCoMo 0.918 at 37.5k mean context tokens, LongMemEval 0.942 at 43.6k. Archive v6 reaches comparable accuracy at about a quarter of the context. The models differ, so this is not a ranking; a same-model run needs Gemini access (Proposed, OpenRouter).
+
+| Category (same questions) | Archive v6 16k | Hindsight |
+|---|---|---|
+| LoCoMo open-domain (727) | 0.964 | 0.957 |
+| LoCoMo "single-hop" (239) | 0.912 | 0.866 |
+| LoCoMo temporal (258) | 0.853 | 0.922 |
+| LoCoMo "multi-hop" (83) | 0.651 | 0.711 |
+| LongMemEval multi-session (106) | 0.915 | 0.896 |
+| LongMemEval temporal-reasoning (106) | 0.915 | 0.972 |
+| LongMemEval knowledge-update (62) | 0.968 | 0.968 |
+| LongMemEval single-session (user 56, assistant 45, preference 24) | 1.000 / 1.000 / 1.000 | 0.982 / 1.000 / 0.750 |
+
+Category names are AMB's. AMB maps LoCoMo's integer categories so that "single-hop" (cat 1) holds the multi-evidence questions and "multi-hop" (cat 3) holds commonsense inference ("Would John be considered a patriotic person?"); read the rows by content, not by name. Temporal reasoning is the clear gap; T-125 works on it on dev only.
+
+Dev check before the held-out runs: LongMemEval dev at 16k, v6 0.921 vs v5 0.911 (same models).
