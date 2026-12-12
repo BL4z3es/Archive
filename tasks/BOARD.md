@@ -21,7 +21,8 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-115](T-115-amb-held-out-claude.md) | AMB on all held-out LoCoMo and LongMemEval, Claude answers via the Claude Agent SDK | manager | T-109 | in_progress |
 | [T-116](T-116-limbo-v3-relations.md) | Limbo v3: relation lines only if room (ADR-0013) | manager | T-114 | in_progress |
 | [T-117](T-117-improve-answers.md) | Raise AMB answer accuracy: dev-only diagnosis and fixes | manager | T-116 | in_progress |
-| [T-124](T-124-embeddinggemma-default.md) | Embedder comparison; Archive v6 = EmbeddingGemma default, optional two-stage rerank (ADR-0017) | manager | T-120 | done |
+| [T-124](T-124-embeddinggemma-default.md) | Embedder comparison; Archive v6 = EmbeddingGemma default, optional two-stage rerank (ADR-0017); held-out AMB runs of v6 (`docs/RESULTS.md` §10) | manager | T-120 | done (code); held-out queue running |
+| [T-125](T-125-graph-temporal.md) | Graph and temporal improvements for v7: graph ablation, rule-based date resolution, date and topic nodes (dev only) | manager | T-124 | in_progress |
 
 ## Approvals log
 
@@ -36,6 +37,8 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-12-04 | Archive v4 locked for the held-out AMB runs at 4k/8k/16k/32k; ADR-0015 LongMemEval split | Accepted | Unal |
 | 2026-12-08 | ADR-0017: Archive v6, EmbeddingGemma default embedder, two-stage rerank as an opt-in flag | Accepted | Unal |
 | 2026-12-08 | Archive v6 (standalone Gemma) locked for the held-out AMB runs at 4k/8k/16k/32k | Accepted | Unal |
+| 2026-12-12 | Held-out queue order: LoCoMo and LongMemEval 32k ahead of the Qdrant and BM25 baselines | Accepted | Unal |
+| 2026-12-12 | Next work: graph and temporal improvements (T-125), tuned on dev only, frozen as v7 before any held-out run | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
@@ -47,4 +50,5 @@ Single source of truth for task status. Only the manager edits this file. Status
 | manager | Index episodes for `InMemoryLTM.episode_search` like `text_search` (still re-tokenises per call; off the preload path) | Proposed |
 | manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
+| manager | Run the v7 candidate's answer-side changes (date-ordered slot, resolved dates) on a small dev API sample before freezing | T-125 |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
