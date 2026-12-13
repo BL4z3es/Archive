@@ -60,7 +60,7 @@ v6 + `cost_alpha = 0.75` (retrieval), plus answer-side changes still to be measu
 ## v7 dev answer check (AMB, Kimi K3.1 Pro / Mistral Large 4, 16k, dev data only)
 - LoCoMo dev sample (101: all 63 temporal + 25% of the rest, conv-26/30): v6 96.0, v7 96.0 (1 fixed, 1 broken). Dev temporal is at ceiling (v6 96.8 vs 85.3 held-out), so LoCoMo dev cannot show a temporal gain.
 - The one break was a calendar-week label ("last week [week of 2023-06-26]" for a Sunday July 9 turn) that moved the answer into June; weeks now resolve relative to when said ("the week before 2023-07-09").
-- LongMemEval dev: running (paired with the v6 dev answers).
+- LongMemEval dev (all 101, paired with the v6 dev answers): v6 92.1, v7 93.1 (4 fixed, 3 broken); temporal 23 -> 24, knowledge-update 15 -> 16, multi-session 24 -> 23; median context 8.8k -> 9.1k tokens. Within noise at n = 101.
 - Reading so far: at 16k v6 already retrieves 97-99% of evidence, so v7's packing gain shows at small windows (offline +7 recall at 4k), not as 16k answer accuracy. Date ordering fixed the target failure ("order of airlines").
 
 ## Vector size (research only, not adopted)
