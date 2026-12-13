@@ -240,12 +240,13 @@ def build_world(
                 label = f"{t.speaker} @ {s.when:%Y-%m-%d}"
                 if len(ids) > 1:
                     label += f" (part {k}/{len(ids)})"
-                nodes[nid] = Node(nid, NodeKind.MEMORY, label, text, "en")
+                at = s.when + timedelta(seconds=i, milliseconds=k - 1)
+                # "at": when the turn was said (T-125: Limbo date resolution / time order)
+                nodes[nid] = Node(nid, NodeKind.MEMORY, label, text, "en", {"at": at.isoformat()})
                 edge(nid, "in session", s.node_id, 0.5)
                 if prev is not None:
                     edge(prev, "next", nid, 0.5)
                 prev = nid
-                at = s.when + timedelta(seconds=i, milliseconds=k - 1)
                 episodes.append(Episode(f"ep:{nid}", role, text, None, at, (nid,)))
                 terms = entity_terms(text)
                 turn_terms[nid] = terms

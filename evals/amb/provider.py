@@ -75,12 +75,15 @@ class _Unit:
 
 
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5", "v6"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v6, not {name!r}")
+    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
+        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v7, not {name!r}")
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
     # v6 = v5 + EmbeddingGemma (ADR-0017, the embedder default below)
-    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v4}.get(name, {})
+    # v7 candidate (T-125, not frozen): v6 + value-per-token packing, dates resolved
+    # and the slot rendered in time order
+    v7 = {**v4, "cost_alpha": 0.75, "resolve_dates": True, "order": "time"}
+    extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v4, "v7": v7}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
 
@@ -95,7 +98,7 @@ class ArchiveMemoryProvider(MemoryProvider):
         self.window = int(os.environ.get("ARCHIVE_AMB_WINDOW", "8192"))
         self.config_name = os.environ.get("ARCHIVE_AMB_CONFIG", "v6")
         self.config = limbo_config(self.config_name)
-        default = "gemma" if self.config_name == "v6" else "model2vec"
+        default = "gemma" if self.config_name in ("v6", "v7") else "model2vec"
         self.embedder_name = os.environ.get("ARCHIVE_AMB_EMBEDDER", default)
         self.rerank_name = os.environ.get("ARCHIVE_AMB_RERANK", "")
         self.description = (
@@ -158,7 +161,9 @@ class ArchiveMemoryProvider(MemoryProvider):
         old = self._units.pop(key, None)
         if old is not None:
             old.ms.close()
-        graph = build_unit(key or "all", self._docs[key], split=self.config_name in ("v5", "v6"))
+        graph = build_unit(
+            key or "all", self._docs[key], split=self.config_name in ("v5", "v6", "v7")
+        )
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
         ms = MemorySystem.open(

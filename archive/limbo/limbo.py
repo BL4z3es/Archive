@@ -19,6 +19,7 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 
 import numpy as np
 
@@ -29,11 +30,13 @@ from archive.contracts import (
     LimboConfig,
     LimboEntry,
     LongTermStore,
+    Node,
     NodeKind,
     PreloadReport,
     StepStatus,
     TokenCounter,
 )
+from archive.dates import annotate as annotate_dates
 from archive.embed import embed_queries
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
@@ -96,6 +99,10 @@ class Limbo:
             raise ValueError(
                 f"LimboConfig.relations must be one of {RELATION_MODES}, "
                 f"not {self.config.relations!r}"
+            )
+        if self.config.order not in ("score", "time"):
+            raise ValueError(
+                f"LimboConfig.order must be 'score' or 'time', not {self.config.order!r}"
             )
         self.clear()
 
@@ -424,6 +431,8 @@ class Limbo:
             node = self.store.get_node(nid)
             if node is None:
                 continue
+            if self.config.resolve_dates:
+                node = _dated(node)
             ref = self._ref(nid)
             if mode == "always":
                 if bound and used + self.counter.count(render_node(node, (), ref) + "\n") > budget:
@@ -466,6 +475,8 @@ class Limbo:
                 blocks[nid] = block
                 entries[i] = replace(entry, tokens=tokens)
 
+        if self.config.order == "time":  # render chronologically; packing unchanged
+            entries.sort(key=lambda e: str(nodes[e.node_id].attrs.get("at") or ""))
         self._entries, self._blocks = entries, blocks
         self._last_stm, self._last_budget = stm, budget
         loaded = self.node_ids
@@ -481,6 +492,19 @@ class Limbo:
             evicted=tuple(n for n in before if n not in loaded) if refocus else (),
             elapsed_ms=(time.perf_counter() - t0) * 1000.0,
         )
+
+
+def _dated(node: Node) -> Node:
+    """`node` with relative dates in its text resolved against attrs["at"] (T-125)."""
+    raw = node.attrs.get("at") if node.attrs else None
+    if not raw or not node.text:
+        return node
+    try:
+        at = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return node
+    text = annotate_dates(node.text, at)
+    return node if text == node.text else replace(node, text=text)
 
 
 def entry_ids(entries: Sequence[LimboEntry]) -> list[str]:

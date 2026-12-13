@@ -35,7 +35,9 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("ARCHIVE_AMB_EMBED_CACHE"):
         raise SystemExit("set ARCHIVE_AMB_EMBED_CACHE to the cache file the runs will use")
     config = os.environ.get("ARCHIVE_AMB_CONFIG", "v6")
-    name = os.environ.get("ARCHIVE_AMB_EMBEDDER", "gemma" if config == "v6" else "model2vec")
+    name = os.environ.get(
+        "ARCHIVE_AMB_EMBEDDER", "gemma" if config in ("v6", "v7") else "model2vec"
+    )
 
     ds = get_dataset(a.dataset)
     docs = []
@@ -46,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         units.setdefault(doc.user_id or "", []).append(doc)
     texts: dict[str, None] = {}
     for key, unit_docs in units.items():
-        graph = build_unit(key or "all", unit_docs, split=config in ("v5", "v6"))
+        graph = build_unit(key or "all", unit_docs, split=config in ("v5", "v6", "v7"))
         texts.update(dict.fromkeys(n.embed_text() for n in graph.world.nodes))
     todo = list(texts)
     emb = _embedder(name)
