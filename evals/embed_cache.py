@@ -60,3 +60,38 @@ class CachedEmbedder:
             for j, i in enumerate(missing):
                 found[keys[i]] = new[j]
         return np.stack([found[k] for k in keys]).astype(np.float32)
+
+
+class ShrunkEmbedder:
+    """Storage-size research (T-125): vectors as a compact store would keep them.
+
+    Truncates to the first `dims` components (EmbeddingGemma is Matryoshka-trained),
+    re-normalises, then quantises to `bits` per component and back: 8 = int8 with one
+    float scale per vector, 1 = sign bits, 32 = no quantisation. Queries get the same
+    treatment, so dot products are what a compact store would compute."""
+
+    def __init__(self, inner, dims: int, bits: int) -> None:
+        if bits not in (1, 8, 32):
+            raise ValueError("bits must be 1, 8 or 32")
+        self._inner, self.dims, self.bits = inner, dims, bits
+        self.embedder_id = f"{inner.embedder_id}|shrink:{dims}:{bits}"
+        self.dim = dims
+
+    def _shrink(self, v: np.ndarray) -> np.ndarray:
+        v = v[:, : self.dims].astype(np.float32)
+        v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
+        if self.bits == 8:
+            scale = np.maximum(np.abs(v).max(axis=1, keepdims=True), 1e-12) / 127.0
+            v = np.round(v / scale).clip(-127, 127) * scale
+        elif self.bits == 1:
+            v = np.where(v >= 0, 1.0, -1.0).astype(np.float32)
+        v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
+        return v.astype(np.float32)
+
+    def embed(self, texts: Sequence[str]) -> np.ndarray:
+        return self._shrink(self._inner.embed(texts))
+
+    def __getattr__(self, name: str):
+        if name == "embed_query" and hasattr(self._inner, "embed_query"):
+            return lambda texts: self._shrink(self._inner.embed_query(texts))
+        raise AttributeError(name)

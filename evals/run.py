@@ -44,7 +44,12 @@ _EMBEDDERS: dict[str, object] = {}
 
 def _embedder(name: str):
     if name not in _EMBEDDERS:
-        if name.startswith("cache:"):  # resumable runs (evals/embed_cache.py)
+        if name.startswith("shrink:"):  # "shrink:<dims>:<bits>:<embedder>" (T-125)
+            from evals.embed_cache import ShrunkEmbedder
+
+            _, dims, bits, inner = name.split(":", 3)
+            _EMBEDDERS[name] = ShrunkEmbedder(_embedder(inner), int(dims), int(bits))
+        elif name.startswith("cache:"):  # resumable runs (evals/embed_cache.py)
             from evals.embed_cache import CachedEmbedder
 
             _EMBEDDERS[name] = CachedEmbedder(name.removeprefix("cache:"))
