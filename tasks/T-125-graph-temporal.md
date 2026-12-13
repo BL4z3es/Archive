@@ -57,6 +57,15 @@ Selection rule of `evals/configs/frozen.json` (sum of recall + full support at 4
 ## Candidate v7 (not frozen)
 v6 + `cost_alpha = 0.75` (retrieval), plus answer-side changes still to be measured with a small dev API run: `annotate` (resolved dates in turn text) and a date-ordered Limbo slot. Adopting `cost_alpha` (a LimboConfig field) needs an ADR.
 
+## v7 dev answer check (AMB, Kimi K3.1 Pro / Mistral Large 4, 16k, dev data only)
+- LoCoMo dev sample (101: all 63 temporal + 25% of the rest, conv-26/30): v6 96.0, v7 96.0 (1 fixed, 1 broken). Dev temporal is at ceiling (v6 96.8 vs 85.3 held-out), so LoCoMo dev cannot show a temporal gain.
+- The one break was a calendar-week label ("last week [week of 2023-06-26]" for a Sunday July 9 turn) that moved the answer into June; weeks now resolve relative to when said ("the week before 2023-07-09").
+- LongMemEval dev: running (paired with the v6 dev answers).
+- Reading so far: at 16k v6 already retrieves 97-99% of evidence, so v7's packing gain shows at small windows (offline +7 recall at 4k), not as 16k answer accuracy. Date ordering fixed the target failure ("order of airlines").
+
+## Vector size (research only, not adopted)
+Simulated Matryoshka truncation / int8 / binary on dev retrieval: 768x8bit and 512x8bit match float32; 256 and below lose 2-3 points at 4k/8k. Unal 2026-12-13: keep full float32 768-d vectors until a comprehensive test (beyond dev retrieval) shows no loss.
+
 ## Code (on the dev branch, off by default)
 - `archive/dates.py` + `tests/unit/test_dates.py`: rule-based date resolution (EN + TR).
 - `evals/public/common.py`: graph features `annotate`, `days`, `topics` (`features=` / `ARCHIVE_GRAPH`); `ARCHIVE_GRAPH_W` per-relation weights for ablations.
