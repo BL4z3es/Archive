@@ -17,10 +17,10 @@ MON = date(2023, 5, 8)  # a Monday
         ("last Monday", date(2023, 5, 1), DAY),  # same weekday: a week back
         ("next Monday", date(2023, 5, 15), DAY),
         ("this past weekend", date(2023, 5, 6), DAY),
-        ("two weeks ago", date(2023, 4, 24), WEEK),
+        ("two weeks ago", date(2023, 4, 24), WEEK),  # 14 days before, not a calendar week
         ("3 days ago", date(2023, 5, 5), DAY),
         ("a couple of months ago", date(2023, 3, 1), MONTH),
-        ("last week", date(2023, 5, 1), WEEK),
+        ("last week", date(2023, 5, 1), WEEK),  # 7 days before the anchor
         ("next month", date(2023, 6, 1), MONTH),
         ("last year", date(2022, 1, 1), YEAR),
         ("on May 3", date(2023, 5, 3), DAY),
@@ -57,3 +57,12 @@ def test_annotate_inserts_resolution_and_keeps_explicit_dates():
 def test_annotate_is_identity_without_dates():
     text = "Nothing temporal here."
     assert annotate(text, MON) == text
+
+
+def test_weeks_are_relative_to_when_said_not_calendar_weeks():
+    sunday = date(2023, 7, 9)
+    assert annotate("I got noticed last week!", sunday) == (
+        "I got noticed last week [the week before 2023-07-09]!"
+    )
+    assert annotate("three weeks ago", sunday) == "three weeks ago [~2023-06-18]"
+    assert annotate("next week", sunday) == "next week [the week after 2023-07-09]"

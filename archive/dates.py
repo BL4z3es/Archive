@@ -49,14 +49,24 @@ TR_MONTHS = {
 class DateRef:
     start: int  # span in the original text
     end: int
-    day: date  # resolved day; first day of the week / month / year for coarser grains
+    day: date  # resolved day; for WEEK the anchor-relative day (anchor -/+ 7n); first
+    # day of the month / year for coarser grains
     grain: str  # DAY, WEEK, MONTH or YEAR
+    # WEEK only: the day the text was said and the signed number of weeks. Weeks are
+    # relative to that day ("the week before 2023-07-09"), never a calendar week:
+    # speakers and benchmark annotators mean "about 7 days earlier", and a Monday-start
+    # week can fall in the previous month and mislead (T-125 dev check).
+    anchor: date | None = None
+    weeks: int = 0
 
     def label(self) -> str:
         if self.grain == DAY:
             return self.day.isoformat()
         if self.grain == WEEK:
-            return f"week of {self.day.isoformat()}"
+            if self.anchor is not None and abs(self.weeks) == 1:
+                side = "before" if self.weeks < 0 else "after"
+                return f"the week {side} {self.anchor.isoformat()}"
+            return f"~{self.day.isoformat()}"
         if self.grain == MONTH:
             return f"{self.day:%Y-%m}"
         return f"{self.day:%Y}"
@@ -118,7 +128,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 
-def _resolve_one(kind: str, g: tuple[str | None, ...], d: date) -> tuple[date, str] | None:
+def _resolve_one(kind: str, g: tuple[str | None, ...], d: date) -> tuple | None:
     if kind == "ago" or kind == "tr_ago":
         n = _num(g[0] or "")
         unit = {"gün": "day", "hafta": "week", "ay": "month", "yıl": "year", "sene": "year"}.get(
@@ -129,7 +139,7 @@ def _resolve_one(kind: str, g: tuple[str | None, ...], d: date) -> tuple[date, s
         if unit == "day":
             return d - timedelta(days=n), DAY
         if unit == "week":
-            return _week_start(d - timedelta(weeks=n)), WEEK
+            return d - timedelta(weeks=n), WEEK, -n
         if unit == "month":
             return _add_months(d, -n), MONTH
         return date(d.year - n, 1, 1), YEAR
@@ -137,7 +147,7 @@ def _resolve_one(kind: str, g: tuple[str | None, ...], d: date) -> tuple[date, s
         sign = -1 if g[0] in ("last", "this past", "geçen") else 1
         unit = {"hafta": "week", "ay": "month", "yıl": "year", "sene": "year"}.get(g[1] or "", g[1])
         if unit == "week":
-            return _week_start(d + timedelta(weeks=sign)), WEEK
+            return d + timedelta(weeks=sign), WEEK, sign
         if unit == "weekend":
             sat = (
                 d - timedelta(days=(d.weekday() - 5) % 7 or 7)
@@ -224,7 +234,8 @@ def find(text: str, when: datetime | date) -> list[DateRef]:
             if r is None:
                 continue
             taken.append((s, e))
-            hits.append(DateRef(s, e, r[0], r[1]))
+            weeks = r[2] if len(r) > 2 else 0
+            hits.append(DateRef(s, e, r[0], r[1], d if r[1] == WEEK else None, weeks))
     hits.sort(key=lambda h: h.start)
     return hits
 
