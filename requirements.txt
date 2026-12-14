@@ -1,0 +1,3 @@
+# One dependency list for local setup (BL4z3es/installer reads this file) and for CI.
+# Everything: tests (dev), EmbeddingGemma (embed), the MCP connector (mcp). See pyproject.toml.
+-e .[dev,embed,mcp]

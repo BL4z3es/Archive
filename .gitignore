@@ -9,3 +9,6 @@ __pycache__/
 *.sqlite3-*
 evals/data/
 .env
+
+# BL4z3es/installer, downloaded at setup (see README Quick start)
+installer.py

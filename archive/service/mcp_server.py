@@ -10,8 +10,6 @@ Needs the optional extra: `pip install "archive-memory[mcp]"`.
 
 from __future__ import annotations
 
-import anyio
-
 from archive.service.client import ArchiveClient, DaemonUnavailable
 from archive.service.config import session_key
 from archive.service.guide import GUIDE
@@ -20,6 +18,7 @@ SESSION_ARG = "_archive_session"  # see archive.service.hooks
 
 
 def build_server(client: ArchiveClient, key: str):
+    import anyio
     import mcp_types as types
     from mcp.server import Server
 
@@ -61,6 +60,7 @@ def build_server(client: ArchiveClient, key: str):
 
 def run(host: str = "mcp", session: str | None = None) -> int:
     try:
+        import anyio
         import mcp.server.stdio
     except ImportError:
         import sys

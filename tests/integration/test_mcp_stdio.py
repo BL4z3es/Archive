@@ -3,11 +3,12 @@
 import os
 import sys
 
-import anyio
 import pytest
 
-pytest.importorskip("mcp")
+pytest.importorskip("mcp")  # optional extra `mcp`: skip, never fail, without it
+pytest.importorskip("anyio")
 
+import anyio
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
