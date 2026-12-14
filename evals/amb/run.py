@@ -135,7 +135,7 @@ def _cache_put(key: str, data: dict) -> None:
             db.commit()
 
 
-def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8) -> dict:
+def lenient_generate(client, model: str, prompt: str, schema, attempts: int | None = None) -> dict:
     from evals.amb.claude_llm import parse_reply, schema_instruction
 
     rpm = float(os.environ.get("OMB_RPM", "20"))
@@ -163,6 +163,9 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int = 8)
     if (hit := _cache_get(key)) is not None:
         return hit
     delay, last = 5.0, None
+    # OMB_ATTEMPTS (default 20): one question throttled through 8 tries used to end the
+    # whole run under sustained NVIDIA 429s (2026-12-14); backoff is capped at 300 s.
+    attempts = attempts or int(os.environ.get("OMB_ATTEMPTS", "20"))
     for attempt in range(attempts):
         _throttle(rpm)
         try:
