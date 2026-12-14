@@ -51,4 +51,4 @@ Retrieval unchanged: `python -m evals.run --suite smoke` on `main` (`0ccdc66`) a
 ## Known gaps
 - One worker thread: a long `code_index` blocks every other agent until it ends (about 26 nodes/s above). Index folder by folder in big repositories.
 - `calls` edges are name matches: plain `f()` / `Cls()` (same file first, else unique in the repository) and `self.m()` in the same class. Imported aliases and other attribute calls are not linked.
-- No measurement yet of whether code nodes crowd Limbo on non-code tasks (proposed on the board).
+- Code-node crowding, measured (`python -m evals.code_crowding --suite dev --embedder gemma`, report `evals/reports/2026-12-14-b371e8c-code-crowding.md`): TaskWorld dev, `limbo`, 456 code nodes of `archive/` added. Full support 0.881 -> 0.870 at 4k, unchanged at 8k and 32k; code takes 1 to 2% of the Limbo slot. Point estimates, no confidence intervals; TaskWorld topics are far from Archive's code, so a graph whose code is close to its tasks may lose more.

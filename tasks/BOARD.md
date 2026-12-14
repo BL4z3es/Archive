@@ -57,4 +57,4 @@ Single source of truth for task status. Only the manager edits this file. Status
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
 | manager | Run the v7 candidate's answer-side changes (date-ordered slot, resolved dates) on a small dev API sample before freezing | T-125 |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
-| manager | Eval: do code nodes (T-126 indexer) crowd Limbo on non-code tasks? TaskWorld dev with an indexed repo added to the graph | Proposed |
+| manager | Eval: do code nodes (T-126 indexer) crowd Limbo on non-code tasks? TaskWorld dev with an indexed repo added to the graph | Done 2026-12-14: -1.1 full support at 4k, none at 8k/32k (`evals/reports/2026-12-14-b371e8c-code-crowding.md`) |
