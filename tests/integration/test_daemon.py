@@ -160,9 +160,21 @@ def test_autostart_and_hook_processes(settings, tmp_path, monkeypatch):
     deadline = time.monotonic() + 10
     while settings.info_path.exists() and time.monotonic() < deadline:
         time.sleep(0.1)
-    # daemon down: a prompt hook is a fast no-op
+    # daemon down: a prompt hook returns at once with no output and restarts the daemon
     out, secs = hook("UserPromptSubmit", {"prompt": "x"})
     assert out == "" and secs < 3
+    restarted = ArchiveClient(Settings.from_env(), autostart=False)
+    try:
+        deadline = time.monotonic() + 30
+        while restarted.health(timeout=0.5) is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert restarted.health(timeout=0.5) is not None
+    finally:
+        restarted.shutdown()
+        deadline = time.monotonic() + 10
+        while restarted.health(timeout=0.5) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+    assert restarted.health(timeout=0.5) is None
 
 
 def test_index_interleaves_and_edit_reindexes(running, tmp_path):

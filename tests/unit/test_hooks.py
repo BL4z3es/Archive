@@ -86,7 +86,10 @@ def test_daemon_loading_does_not_spawn_again():
 
 
 def test_run_never_fails(monkeypatch, tmp_path):
+    from archive.service.client import ArchiveClient
+
     monkeypatch.setenv("ARCHIVE_HOME", str(tmp_path))
+    monkeypatch.setattr(ArchiveClient, "spawn", lambda self: None)  # no real daemon
     out = io.StringIO()
     assert hooks.run("UserPromptSubmit", io.StringIO("{not json"), out) == 0
     assert hooks.run("UserPromptSubmit", io.StringIO("[1]"), out) == 0
