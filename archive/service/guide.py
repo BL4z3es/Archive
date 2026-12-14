@@ -1,0 +1,23 @@
+"""Text that teaches an agent to use Archive (MCP instructions, SessionStart hook).
+
+Stdlib only: hooks and the MCP connector import it.
+"""
+
+GUIDE = """\
+Archive is your long-term memory. It is shared by all your sessions and agents, and it keeps \
+everything (it never deletes).
+1. When you start a distinct piece of work, call task_start(title, instruction, steps). This \
+loads the memory relevant to the task ("Limbo"). Call it again when the work changes.
+2. Use step_focus / step_done as you work; the loaded memory follows the step in focus.
+3. Read the loaded memory first. If something is missing, use ltm_search, then ltm_node.
+4. Save what will be useful later with memory_remember: decisions, facts about the user or \
+project, preferences, procedures that worked. One idea per node. Link nodes with \
+memory_relate. Never store secrets (keys, passwords, tokens).
+5. After you read or change a function, write a short memo (1 to 3 sentences: what it does, \
+why, traps) with code_memo. Index a Python repository once with code_index.
+6. Call task_end when the work is finished."""
+
+NO_TASK = (
+    "Archive: no active task. If this message starts new work, call task_start first so the "
+    "relevant memory is loaded."
+)

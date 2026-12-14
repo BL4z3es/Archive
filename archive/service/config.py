@@ -1,0 +1,82 @@
+"""Where the daemon keeps its files and how it is configured (ADR-0018).
+
+Stdlib only: hooks import this module and must start fast (no numpy).
+
+| Env | Default | Meaning |
+|---|---|---|
+| `ARCHIVE_HOME` | `~/.archive` | memory file, daemon.json, lock, log, sessions/ |
+| `ARCHIVE_EMBEDDER` | `gemma` | embedder name for `get_embedder` (R7: fixed per memory file) |
+| `ARCHIVE_PROFILE` | `small-8k` | `PROFILES` name or window size in tokens: Limbo budget |
+| `ARCHIVE_LOG_TURNS` | `1` | `0` stops hooks from logging prompts and replies as episodes |
+| `ARCHIVE_SESSION` | unset | session key; else `<host>:<project dir or cwd>` |
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_PROFILE = "small-8k"
+
+
+def _flag(value: str | None, default: bool) -> bool:
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() not in ("0", "false", "no", "off")
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    home: Path
+    embedder: str = "gemma"
+    profile: str = DEFAULT_PROFILE
+    log_turns: bool = True
+
+    @classmethod
+    def from_env(cls, home: str | os.PathLike | None = None) -> Settings:
+        root = home or os.environ.get("ARCHIVE_HOME") or Path.home() / ".archive"
+        return cls(
+            home=Path(root).expanduser(),
+            embedder=os.environ.get("ARCHIVE_EMBEDDER", "").strip() or "gemma",
+            profile=os.environ.get("ARCHIVE_PROFILE", "").strip() or DEFAULT_PROFILE,
+            log_turns=_flag(os.environ.get("ARCHIVE_LOG_TURNS"), True),
+        )
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "memory.sqlite3"
+
+    @property
+    def info_path(self) -> Path:
+        return self.home / "daemon.json"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.home / "daemon.lock"
+
+    @property
+    def log_path(self) -> Path:
+        return self.home / "daemon.log"
+
+    @property
+    def sessions_dir(self) -> Path:
+        return self.home / "sessions"
+
+
+def session_key(host: str, cwd: str | os.PathLike | None = None) -> str:
+    """The session an agent conversation maps to. Hooks and the MCP connector of one
+    project must agree, so: `ARCHIVE_SESSION` if set; for Claude Code the project
+    root `CLAUDE_PROJECT_DIR` (set for hooks and plugin MCP servers); else `cwd`."""
+    explicit = os.environ.get("ARCHIVE_SESSION", "").strip()
+    if explicit:
+        return explicit
+    project = os.environ.get("CLAUDE_PROJECT_DIR", "").strip() if host == "claude-code" else ""
+    where = project or (os.fspath(cwd) if cwd is not None else os.getcwd())
+    return f"{host}:{os.path.realpath(where)}"
+
+
+def session_file(settings: Settings, key: str) -> Path:
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    return settings.sessions_dir / f"{digest}.json"

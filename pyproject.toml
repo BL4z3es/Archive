@@ -12,6 +12,10 @@ dependencies = ["numpy>=1.26"]
 [project.optional-dependencies]
 embed = ["model2vec>=0.4", "onnxruntime>=1.20", "tokenizers>=0.20", "huggingface_hub>=0.24"]
 dev = ["pytest>=8", "ruff>=0.6"]
+mcp = ["mcp>=2.3"]
+
+[project.scripts]
+archive = "archive.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["archive*", "evals*"]

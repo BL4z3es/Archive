@@ -16,7 +16,7 @@ Make Archive usable by real agents: one local daemon owns the long-term graph an
 ## Owns
 - `archive/service/` (new), `archive/code/` (new)
 - `archive/__main__.py` (CLI subcommands), `archive/core.py` (`end_task` only), `archive/limbo/limbo.py` (`block` only)
-- `pyproject.toml` (extra `mcp`, console script `archive`)
+- `pyproject.toml` (extra `mcp`, console script `archive`), `context/RULES.md` R3 (lists the extra)
 - `context/API.md` §6 and §7, `context/ARCHITECTURE.md` (module rows, §6), `README.md` (plugin section), `CLAUDE.md` (repo map)
 - `tests/unit/test_agent_tools.py`, `tests/unit/test_code_indexer.py`, `tests/unit/test_service_sessions.py`, `tests/integration/test_daemon.py`, `tests/integration/test_mcp_stdio.py`
 
@@ -28,3 +28,25 @@ Limbo scoring or packing, `TOOL_SPECS`, `LTMTools`, evals, v6 config, branch `22
 - Daemon autostarts from a client, survives a restart with the task restored, keeps two sessions apart over one graph.
 - An MCP SDK client lists the tools and runs `task_start` -> `memory_remember` -> `ltm_search`.
 - Real-embedder numbers (model load, write latency, indexing speed) measured and recorded below.
+
+## Results (2026-12-14)
+
+R3 check: see ADR-0018 (all native packages of `mcp` 2.3.0 have win-arm64 wheels for Python 3.11, 3.12, 3.13).
+
+Measured on the Linux cloud container (4 CPUs, CPU only), EmbeddingGemma (`embeddinggemma-300m@5090578:768`), fresh `ARCHIVE_HOME`, through `ArchiveClient`:
+
+| What | Result |
+|---|---|
+| Daemon start including model load (model already in the Hugging Face cache) | 7.0 s |
+| `memory_remember`, 20 calls | median 42 ms, max 78 ms |
+| `task_start` (Limbo preload, 21 nodes in the graph) | 58 ms |
+| `ltm_search` | 34 ms |
+| `code_index` of `archive/` (40 files, 440 nodes, 1,043 edges) | 16.6 s |
+| Re-index, no change | 0.12 s |
+
+UNVERIFIED: speed on Unal's Windows ARM64 laptop.
+
+## Known gaps
+- One worker thread: a long `code_index` blocks every other agent until it ends (about 26 nodes/s above). Index folder by folder in big repositories.
+- `calls` edges are name matches: plain `f()` / `Cls()` (same file first, else unique in the repository) and `self.m()` in the same class. Imported aliases and other attribute calls are not linked.
+- No measurement yet of whether code nodes crowd Limbo on non-code tasks (proposed on the board).

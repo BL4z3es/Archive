@@ -73,6 +73,7 @@ class MemorySystem:
         self.profile = profile
         self.counter = counter
         self.archive_tasks = archive_tasks
+        self._clock = clock
         self.stm = ShortTermMemory(clock=clock)
         self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
@@ -199,6 +200,19 @@ class MemorySystem:
         self.stm.start(task, built)
         self.limbo.clear()
         return self.limbo.preload(self.stm, self._rebudget().limbo_tokens)
+
+    def end_task(self) -> str | None:
+        """Archive the current task (if `archive_tasks`) and clear STM and Limbo.
+
+        Returns the ended task's id, or None if no task was active (ADR-0018)."""
+        task = self.stm.task
+        if task is None:
+            return None
+        self._archive_current()
+        self.stm = ShortTermMemory(clock=self._clock)
+        self.limbo.clear()
+        self._budget = None
+        return task.id
 
     def add_step(self, text: str, *, refs: Sequence[str] = (), position: int | None = None) -> Step:
         self._require_task()

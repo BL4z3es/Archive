@@ -130,6 +130,10 @@ class Limbo:
     def render(self) -> str:
         return "\n".join(self._blocks[e.node_id] for e in self._entries)
 
+    def block(self, node_id: str) -> str | None:
+        """The rendered block of a loaded node, else None (ADR-0018: delta injection)."""
+        return self._blocks.get(node_id) if node_id in self.node_ids else None
+
     # ----------------------------------------------------------- lifecycle
     def clear(self) -> None:
         self._entries: list[LimboEntry] = []

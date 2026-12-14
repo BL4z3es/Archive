@@ -1,0 +1,330 @@
+"""The Archive daemon: one local process per user that all agents share (ADR-0018).
+
+    archive daemon run        # foreground; clients start it on demand
+
+Listens on 127.0.0.1 (random port) and writes `daemon.json` (pid, port, token)
+to `ARCHIVE_HOME`. Every request needs `Authorization: Bearer <token>`.
+All store and embedder work runs on one worker thread: the SQLite connection
+is bound to the thread that made it, and one writer keeps results
+deterministic (R6). The model loads on that thread while the HTTP server
+already answers `/v1/health` (with `ready: false`).
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` |
+| `GET /v1/tools` | - | `{tools: [OpenAI function specs]}` |
+| `POST /v1/call` | `{session, tool, args}` | `{text}` |
+| `POST /v1/hook/<event>` | `{session, ...payload}` | `{context}` |
+| `POST /v1/shutdown` | - | `{ok}` |
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+import secrets
+import signal
+import threading
+import traceback
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, TypeVar
+
+from archive.context.tools import TOOL_SPECS
+from archive.contracts import Clock, Embedder, LongTermStore, utcnow
+from archive.service.agent_tools import AGENT_SPECS, AgentTools
+from archive.service.config import Settings
+from archive.service.sessions import SessionRegistry
+
+log = logging.getLogger("archive.daemon")
+T = TypeVar("T")
+MAX_BODY = 4 * 1024 * 1024
+EVENTS = frozenset({"session_start", "prompt", "response", "session_end"})
+
+
+def package_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("archive-memory")
+    except Exception:
+        return "0+unknown"
+
+
+class Engine:
+    """The shared store, embedder and sessions, used only from one worker thread."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        store: LongTermStore | None = None,
+        embedder: Embedder | None = None,
+        clock: Clock = utcnow,
+        persist: bool = True,
+    ) -> None:
+        self.settings = settings
+        self.ready = threading.Event()
+        self.error: str | None = None
+        self.embedder_id: str | None = None
+        self.registry: SessionRegistry | None = None
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archive-worker")
+        self._pool.submit(self._load, store, embedder, clock, persist)
+
+    def _load(self, store, embedder, clock, persist) -> None:
+        try:
+            from archive.embed import get_embedder
+
+            emb = embedder or get_embedder(self.settings.embedder)
+            if store is None:
+                from archive.ltm.sqlite_store import SQLiteLTM
+
+                store = SQLiteLTM(self.settings.db_path, emb.embedder_id, clock=clock)
+            self.registry = SessionRegistry(store, emb, self.settings, clock=clock,
+                                            persist=persist)  # fmt: skip
+            self.embedder_id = emb.embedder_id
+            log.info("ready: embedder %s, store %s", emb.embedder_id, self.settings.db_path)
+        except Exception as exc:  # reported through /v1/health and every call
+            self.error = f"{type(exc).__name__}: {exc}"
+            log.error("load failed:\n%s", traceback.format_exc())
+        finally:
+            self.ready.set()
+
+    def run(self, fn: Callable[[], T]) -> T:
+        return self._pool.submit(fn).result()
+
+    @staticmethod
+    def specs() -> list[dict]:
+        return list(TOOL_SPECS) + list(AGENT_SPECS)
+
+    def _tools(self, session: str) -> AgentTools:
+        assert self.registry is not None
+        reg = self.registry
+        return AgentTools(reg.get(session), on_change=reg.save)
+
+    def _guarded(self, what: str, fn: Callable[[], str]) -> str:
+        def job() -> str:
+            if self.error is not None or self.registry is None:
+                return f"error: Archive daemon could not start: {self.error}"
+            try:
+                return fn()
+            except Exception as exc:  # a bug must not kill the daemon
+                log.error("%s failed:\n%s", what, traceback.format_exc())
+                return f"error: internal {type(exc).__name__}: {exc}"
+
+        return self.run(job)
+
+    def call(self, session: str, tool: str, args: dict | str | None) -> str:
+        return self._guarded(f"call {tool}", lambda: self._tools(session).call(tool, args))
+
+    def event(self, session: str, name: str, payload: dict[str, Any]) -> str:
+        log_turns = self.settings.log_turns
+        return self._guarded(
+            f"event {name}",
+            lambda: self._tools(session).event(name, payload, log_turns=log_turns),
+        )
+
+    def sessions(self) -> int:
+        return 0 if self.registry is None else len(self.registry.keys())
+
+    def close(self) -> None:
+        def job() -> None:
+            if self.registry is not None:
+                self.registry.store.close()
+
+        try:
+            self.run(job)
+        finally:
+            self._pool.shutdown(wait=True)
+
+
+# --------------------------------------------------------------------- HTTP
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    engine: Engine
+    token: str
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: _Server
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        log.debug("%s " + format, self.address_string(), *args)
+
+    def _send(self, code: int, obj: dict[str, Any]) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorized(self) -> bool:
+        got = self.headers.get("Authorization", "")
+        if hmac.compare_digest(got.encode(), f"Bearer {self.server.token}".encode()):
+            return True
+        self._send(401, {"error": "unauthorized"})
+        return False
+
+    def _body(self) -> dict[str, Any] | None:
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = -1
+        if n < 0 or n > MAX_BODY:
+            self._send(413, {"error": "body too large"})
+            return None
+        raw = self.rfile.read(n) if n else b"{}"
+        try:
+            data = json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            self._send(400, {"error": "body is not JSON"})
+            return None
+        if not isinstance(data, dict):
+            self._send(400, {"error": "body must be a JSON object"})
+            return None
+        return data
+
+    def do_GET(self) -> None:
+        if not self._authorized():
+            return
+        eng = self.server.engine
+        if self.path == "/v1/health":
+            self._send(200, {
+                "ok": True,
+                "ready": eng.ready.is_set() and eng.error is None,
+                "error": eng.error,
+                "version": package_version(),
+                "embedder": eng.embedder_id,
+                "pid": os.getpid(),
+                "sessions": eng.sessions(),
+            })  # fmt: skip
+        elif self.path == "/v1/tools":
+            self._send(200, {"tools": eng.specs()})
+        else:
+            self._send(404, {"error": f"no route {self.path}"})
+
+    def do_POST(self) -> None:
+        if not self._authorized():
+            return
+        data = self._body()
+        if data is None:
+            return
+        eng = self.server.engine
+        session = str(data.get("session") or "default")
+        if self.path == "/v1/call":
+            tool = data.get("tool")
+            if not isinstance(tool, str) or not tool:
+                self._send(400, {"error": "tool is required"})
+                return
+            self._send(200, {"text": eng.call(session, tool, data.get("args"))})
+        elif self.path.startswith("/v1/hook/"):
+            name = self.path.removeprefix("/v1/hook/")
+            if name not in EVENTS:
+                self._send(404, {"error": f"unknown event {name!r}"})
+                return
+            self._send(200, {"context": eng.event(session, name, data)})
+        elif self.path == "/v1/shutdown":
+            self._send(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+        else:
+            self._send(404, {"error": f"no route {self.path}"})
+
+
+# --------------------------------------------------------------------- lock
+class SingleInstance:
+    """An OS file lock held for the daemon's lifetime; released by the OS if it dies."""
+
+    def __init__(self, path: os.PathLike) -> None:
+        self._f = open(path, "a+b")  # noqa: SIM115 (held open on purpose)
+
+    def acquire(self) -> bool:
+        try:
+            self._f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(self._f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self._f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def release(self) -> None:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                self._f.seek(0)
+                msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self._f.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        self._f.close()
+
+
+def _write_info(settings: Settings, info: dict[str, Any]) -> None:
+    tmp = settings.info_path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(info, fh)
+    os.replace(tmp, settings.info_path)
+
+
+def serve(
+    settings: Settings,
+    *,
+    port: int = 0,
+    on_ready: Callable[[_Server], None] | None = None,
+    **engine_kwargs: Any,
+) -> int:
+    """Run the daemon until /v1/shutdown or SIGTERM. Returns an exit code."""
+    settings.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = SingleInstance(settings.lock_path)
+    if not lock.acquire():
+        log.info("another daemon holds %s", settings.lock_path)
+        lock.release()
+        return 0
+    engine = Engine(settings, **engine_kwargs)
+    server = _Server(("127.0.0.1", port), _Handler)
+    server.engine = engine
+    server.token = secrets.token_urlsafe(32)
+    info = {
+        "pid": os.getpid(),
+        "port": server.server_address[1],
+        "token": server.token,
+        "version": package_version(),
+        "started_at": datetime.now(UTC).isoformat(),
+    }
+    _write_info(settings, info)
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown).start())
+    log.info("listening on 127.0.0.1:%s (pid %s)", info["port"], info["pid"])
+    if on_ready is not None:
+        on_ready(server)
+    try:
+        server.serve_forever(poll_interval=0.2)
+    finally:
+        server.server_close()
+        try:
+            cur = json.loads(settings.info_path.read_text(encoding="utf-8"))
+            if cur.get("pid") == os.getpid():
+                settings.info_path.unlink()
+        except (OSError, ValueError):
+            pass
+        engine.close()
+        lock.release()
+        log.info("stopped")
+    return 0

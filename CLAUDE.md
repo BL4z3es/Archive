@@ -26,7 +26,7 @@ The branch `2204a` is the TÜBİTAK 2204-A paper line: Archive v6 as benchmarked
 ```
 Archive/
 ├── CLAUDE.md / AGENTS.md / README.md
-├── pyproject.toml             deps (numpy; extras: embed = model2vec + onnxruntime/tokenizers/huggingface_hub for EmbeddingGemma, dev = pytest, ruff), ruff + pytest config
+├── pyproject.toml             deps (numpy; extras: embed = model2vec + onnxruntime/tokenizers/huggingface_hub for EmbeddingGemma, mcp = official MCP SDK, dev = pytest, ruff), ruff + pytest config
 ├── context/                   RULES, CONTEXT, ARCHITECTURE, API, DATA_MODEL, GLOSSARY, decisions/ (ADRs), research/
 ├── tasks/                     BOARD.md + T-1XX task files; _v1/ = parked production plan
 ├── archive/                   the package
@@ -38,8 +38,11 @@ Archive/
 │   ├── limbo/                 Limbo preloader
 │   ├── context/               budget (from model window), render, assembler, tools
 │   ├── core.py                MemorySystem facade
-│   └── llm/                   optional OpenAI-compatible client + tool loop
+│   ├── llm/                   optional OpenAI-compatible client + tool loop
+│   ├── service/               daemon, sessions, agent tools, client, MCP connector, hooks (ADR-0018)
+│   └── code/                  code memos: Python indexer (ADR-0018)
 ├── evals/                     bench/ (TaskWorld), conditions/, public/ (LongMemEval, LoCoMo), run.py, reports/
+├── plugins/claude-code/       Claude Code plugin (MCP + hooks + skill); marketplace in .claude-plugin/
 ├── scripts/                   fetch_public.py
 ├── deploy/postgres-setup.sh   parked (ADR-0010)
 └── tests/                     unit/, contract/ (store contract), integration/, evals/

@@ -14,6 +14,8 @@
 | `archive/context/assembler.py`, `tools.py` | `ContextPack` assembly; LTM tool specs + dispatcher | T-103 |
 | `archive/core.py`, `archive/__main__.py` | `MemorySystem` facade; CLI demo | T-106 |
 | `archive/llm/` | Optional OpenAI-compatible client + tool loop | T-106 |
+| `archive/service/` | Daemon, sessions, agent tools, client, MCP connector, Claude Code hooks (ADR-0018) | T-126, T-127 |
+| `archive/code/` | Code memos: Python indexer, agent-written memos (ADR-0018) | T-126 |
 | `evals/bench/`, `evals/conditions/`, `evals/metrics.py`, `evals/run.py` | TaskWorld, baselines, metrics, runner, reports | T-104 |
 | `evals/public/` | LongMemEval and LoCoMo adapters | T-105 |
 | `evals/conditions/limbo.py` | Limbo + ablations as eval conditions | T-106 |
@@ -153,3 +155,22 @@ sequenceDiagram
 ## 6. Evaluation architecture
 
 See `evals/README.md`. Runner builds a fresh store per (world, condition), computes the same budget for every condition from the window sweep, walks tasks and steps in order, scores each load against gold.
+
+## 7. Service: Archive for many agents (ADR-0018)
+
+```mermaid
+flowchart LR
+  CC["Claude Code hooks\n(archive hook)"] --> D
+  MCP["MCP hosts\n(archive mcp, stdio)"] --> D
+  PY["Python agents\n(ArchiveClient)"] --> D
+  D["daemon: 127.0.0.1 HTTP\nbearer token"] --> W["one worker thread"]
+  W --> REG["SessionRegistry:\none MemorySystem per session"]
+  REG --> LTM["SQLiteLTM\nARCHIVE_HOME/memory.sqlite3"]
+  REG --> EMB["Embedder (gemma)"]
+```
+
+- One daemon per user, started by the first client; an OS file lock stops a second one. The HTTP server answers health while the model loads.
+- All store and embedder work runs on one worker thread, in arrival order. A long `code_index` delays every other call until it ends.
+- Each session has its own STM and Limbo; all share the graph. STM, pins and the shown-node set are saved after each change and restored after a restart.
+- Hosts that inject context every turn (Claude Code) get STM only when it changed and each Limbo node once per task, within `max_chars` (Claude Code: 10,000 characters).
+- Retrieval (Limbo preload, refocus, packing, search) is the library code of §2 to §5, unchanged.
