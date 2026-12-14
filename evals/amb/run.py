@@ -21,6 +21,7 @@ install loads. Selecting one of those providers then fails, by design.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import os
@@ -28,6 +29,7 @@ import sys
 import threading
 import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 _OPTIONAL = {
     "qdrant_client": ("QdrantClient", "models"),
@@ -255,8 +257,23 @@ def _compat_llm(name: str):
     return CompatLLM
 
 
+class _WideExecutorPolicy(asyncio.DefaultEventLoopPolicy):
+    """AMB runs every answer and judge call through asyncio.to_thread. The default
+    executor has cpu + 4 threads (8 here); under NVIDIA rate limiting each answer call
+    sleeps in retry backoff for minutes while holding a thread, and judge calls queued
+    behind them for an hour (2026-12-13). Request pacing is set by `_throttle`, not by
+    the thread count, so a wider pool changes scheduling only."""
+
+    def new_event_loop(self):
+        loop = super().new_event_loop()
+        workers = int(os.environ.get("OMB_THREADS", "64"))
+        loop.set_default_executor(ThreadPoolExecutor(workers, thread_name_prefix="amb"))
+        return loop
+
+
 def main() -> None:
     stub_optional()
+    asyncio.set_event_loop_policy(_WideExecutorPolicy())
     roles = (os.environ.get("OMB_ANSWER_LLM", "groq"), os.environ.get("OMB_JUDGE_LLM", "gemini"))
     if "gemini" not in roles:
         # AMB's `run` insists on a Gemini key even when no Gemini client is created.

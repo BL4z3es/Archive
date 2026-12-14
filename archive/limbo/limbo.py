@@ -19,6 +19,7 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 
 import numpy as np
 
@@ -29,11 +30,13 @@ from archive.contracts import (
     LimboConfig,
     LimboEntry,
     LongTermStore,
+    Node,
     NodeKind,
     PreloadReport,
     StepStatus,
     TokenCounter,
 )
+from archive.dates import annotate as annotate_dates
 from archive.embed import embed_queries
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
@@ -58,6 +61,7 @@ class _Scores:
     act: dict[str, float] = field(default_factory=dict)
     hops: dict[str, int] = field(default_factory=dict)
     reasons: dict[str, list[str]] = field(default_factory=dict)
+    top: float = 0.0  # best query similarity among candidates (graph_gate)
 
     def bump(self, node_id: str, a: float, reason: str, hops: int) -> bool:
         if a <= self.act.get(node_id, 0.0):
@@ -95,6 +99,10 @@ class Limbo:
             raise ValueError(
                 f"LimboConfig.relations must be one of {RELATION_MODES}, "
                 f"not {self.config.relations!r}"
+            )
+        if self.config.order not in ("score", "time"):
+            raise ValueError(
+                f"LimboConfig.order must be 'score' or 'time', not {self.config.order!r}"
             )
         self.clear()
 
@@ -219,9 +227,12 @@ class Limbo:
 
     def _total(self, sc: _Scores, nid: str) -> float:
         c = self.config
+        act = sc.act.get(nid, 0.0)
+        if c.graph_gate > 0 and sc.top > 0 and sc.hops.get(nid, 0) > 0:
+            act *= min(1.0, sc.sim.get(nid, 0.0) / (c.graph_gate * sc.top))
         return (
             c.w_sim * sc.sim.get(nid, 0.0)
-            + c.w_graph * sc.act.get(nid, 0.0)
+            + c.w_graph * act
             + c.w_text * sc.txt.get(nid, 0.0)
             + (1.0 if nid in sc.ref else 0.0)
         )
@@ -277,6 +288,7 @@ class Limbo:
 
         # 2.3.3 embedding expansion around the current best nodes
         self._sim(sc, qv, qw, cache, sorted(sc.act))
+        sc.top = max(sc.sim.values(), default=0.0)
         if c.use_expand:
             ranked = sorted(sc.act, key=lambda n: (-self._total(sc, n), n))
             for u in ranked[: c.expand_top]:
@@ -289,6 +301,7 @@ class Limbo:
                         hops = sc.hops.get(u, 0) + 1
                         sc.bump(hit.id, base * hit.score * c.expand_decay, f"near:{u}", hops)
             self._sim(sc, qv, qw, cache, sorted(sc.act))
+            sc.top = max(sc.sim.values(), default=0.0)
         return sc
 
     def candidates(self, stm: ShortTermMemory, budget: int | None = None) -> list[LimboEntry]:
@@ -351,6 +364,17 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
+    def _by_density(self, ids: list[str], kept: dict) -> list[str]:
+        """Order by score per estimated token (cost_alpha, T-125); stable on ties."""
+        a = self.config.cost_alpha
+
+        def density(nid: str) -> float:
+            node = self.store.get_node(nid)
+            est = 12 + (len(node.label) + len(node.text)) / 4 if node is not None else 12
+            return kept[nid].score / max(1.0, est / 100.0) ** a
+
+        return sorted(ids, key=lambda n: -density(n))
+
     def _mmr(self, ids: list[str], kept: dict) -> list[str]:
         """Greedy maximal marginal relevance order of `ids` (scored candidates)."""
         lam = self.config.mmr_lambda
@@ -386,6 +410,8 @@ class Limbo:
         order = pins + [n for n in kept if n not in pins]
         if self.config.mmr_lambda > 0:
             order = pins + self._mmr([n for n in order if n not in pins], kept)
+        if self.config.cost_alpha > 0:
+            order = pins + self._by_density([n for n in order if n not in pins], kept)
         prefer = set(kept) | set(pins)
         use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
         backfill = self._backfill(stm, set(order)) if use_backfill else []
@@ -405,6 +431,8 @@ class Limbo:
             node = self.store.get_node(nid)
             if node is None:
                 continue
+            if self.config.resolve_dates:
+                node = _dated(node)
             ref = self._ref(nid)
             if mode == "always":
                 if bound and used + self.counter.count(render_node(node, (), ref) + "\n") > budget:
@@ -447,6 +475,8 @@ class Limbo:
                 blocks[nid] = block
                 entries[i] = replace(entry, tokens=tokens)
 
+        if self.config.order == "time":  # render chronologically; packing unchanged
+            entries.sort(key=lambda e: str(nodes[e.node_id].attrs.get("at") or ""))
         self._entries, self._blocks = entries, blocks
         self._last_stm, self._last_budget = stm, budget
         loaded = self.node_ids
@@ -462,6 +492,19 @@ class Limbo:
             evicted=tuple(n for n in before if n not in loaded) if refocus else (),
             elapsed_ms=(time.perf_counter() - t0) * 1000.0,
         )
+
+
+def _dated(node: Node) -> Node:
+    """`node` with relative dates in its text resolved against attrs["at"] (T-125)."""
+    raw = node.attrs.get("at") if node.attrs else None
+    if not raw or not node.text:
+        return node
+    try:
+        at = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return node
+    text = annotate_dates(node.text, at)
+    return node if text == node.text else replace(node, text=text)
 
 
 def entry_ids(entries: Sequence[LimboEntry]) -> list[str]:

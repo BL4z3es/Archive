@@ -299,6 +299,21 @@ class LimboConfig:
     # ordered), so near-duplicates sink and the budget covers more distinct facts.
     # 0 = off (v1-v5 behaviour).
     mmr_lambda: float = 0.0
+    # Experiment (T-125): > 0 gates the graph bonus of nodes reached only over edges
+    # (hops > 0) by their own query similarity: the bonus is scaled by
+    # min(1, sim / (graph_gate x best sim)). 0 = off (v1-v6 behaviour).
+    graph_gate: float = 0.0
+    # Experiment (T-125): > 0 packs by value per token: candidates are ordered by
+    # score / max(1, est_tokens / 100) ** cost_alpha, so a long node must score
+    # higher to take its room. 0 = off (pack by score, v1-v6 behaviour).
+    cost_alpha: float = 0.0
+    # T-125: answer-side rendering of memory nodes that carry attrs["at"] (when said).
+    # resolve_dates: relative dates in the text get their resolution in brackets,
+    # "yesterday [2023-05-07]" (archive.dates), counted against the budget.
+    # order: "score" renders the slot in load order (v1-v6); "time" renders it in
+    # chronological order (packing is unchanged; undated nodes first).
+    resolve_dates: bool = False
+    order: str = "score"
 
 
 @dataclass(frozen=True, slots=True)
