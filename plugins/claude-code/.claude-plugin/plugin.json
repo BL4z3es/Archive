@@ -1,0 +1,8 @@
+{
+  "name": "archive",
+  "version": "0.1.0",
+  "description": "Archive three-tier memory: one long-term graph shared by all your agents, task-scoped Limbo loaded before each prompt, code memos.",
+  "repository": "https://github.com/BL4z3es/Archive",
+  "license": "UNLICENSED",
+  "keywords": ["memory", "long-term memory", "knowledge graph", "mcp"]
+}

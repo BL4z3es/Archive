@@ -3,7 +3,7 @@ id: T-126
 title: Plugin core: daemon, agent write tools, MCP connector, Python client, code memos
 executor: manager
 depends_on: [T-106]
-status: in_progress
+status: review
 ---
 # T-126: Plugin core (ADR-0018, step 1)
 
@@ -45,6 +45,8 @@ Measured on the Linux cloud container (4 CPUs, CPU only), EmbeddingGemma (`embed
 | Re-index, no change | 0.12 s |
 
 UNVERIFIED: speed on Unal's Windows ARM64 laptop.
+
+Retrieval unchanged: `python -m evals.run --suite smoke` on `main` (`0ccdc66`) and on this branch (`b3ec80d`): 4,480 rows, every column identical except `ms` (timing).
 
 ## Known gaps
 - One worker thread: a long `code_index` blocks every other agent until it ends (about 26 nodes/s above). Index folder by folder in big repositories.

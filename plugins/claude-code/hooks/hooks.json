@@ -1,0 +1,27 @@
+{
+  "description": "Archive: load task memory into context and log turns as episodes (ADR-0018).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "SessionStart"], "timeout": 15 }]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "UserPromptSubmit"], "timeout": 15 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "Stop"], "timeout": 10 }]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "SessionEnd"], "timeout": 5 }]
+      }
+    ]
+  }
+}
