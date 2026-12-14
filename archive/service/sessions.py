@@ -49,6 +49,13 @@ class Session:
     shown: set[str] = field(default_factory=set)  # Limbo node ids the agent has seen
     shown_task: str | None = None
     shown_stm: str = ""  # STM text last shown
+    # this turn (since the last prompt): files edited, memory written, check sent
+    turn_edits: list[str] = field(default_factory=list)
+    turn_wrote: bool = False
+    turn_nudged: bool = False
+
+    def new_turn(self) -> None:
+        self.turn_edits, self.turn_wrote, self.turn_nudged = [], False, False
 
     # ------------------------------------------------------------ context
     def _sync(self) -> None:

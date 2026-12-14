@@ -1,0 +1,9 @@
+name: archive
+version: 0.1.0
+description: "Archive three-tier memory: one long-term graph shared by all your agents, task-scoped working memory, code memos."
+python_dependencies:
+  - "archive-memory[embed]"
+hooks:
+  - prefetch
+  - sync_turn
+  - on_session_end

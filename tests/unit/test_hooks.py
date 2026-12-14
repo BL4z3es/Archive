@@ -21,6 +21,9 @@ class FakeClient:
     def spawn(self):
         self.spawned += 1
 
+    def _stale(self, health):
+        return bool(health and health.get("old"))
+
     def event(self, session, name, payload, timeout=None):
         self.events.append((session, name, payload))
         return self.reply
@@ -45,9 +48,20 @@ def test_prompt_injects_context(monkeypatch):
 def test_stop_logs_reply_and_prints_nothing(monkeypatch):
     monkeypatch.setenv("ARCHIVE_SESSION", "s1")
     c = FakeClient({"ready": True})
+    c.reply = ""
     assert _run("Stop", {"last_assistant_message": "done"}, c) == ""
-    assert c.events[0][1:] == ("response", {"max_chars": hooks.MAX_CHARS, "text": "done"})
-    assert _run("Stop", {"stop_hook_active": True}, c) == "" and len(c.events) == 1
+    assert c.events[0][1:] == (
+        "response",
+        {"max_chars": hooks.MAX_CHARS, "text": "done", "nudge": True},
+    )
+    _run("Stop", {"stop_hook_active": True, "last_assistant_message": "saved"}, c)
+    assert c.events[1][2]["nudge"] is False  # second stop: logged, never asked again
+
+
+def test_stop_check_blocks_once():
+    c = FakeClient({"ready": True}, reply="Archive memory check: save it")
+    out = json.loads(_run("Stop", {"last_assistant_message": "done"}, c))
+    assert out == {"decision": "block", "reason": "Archive memory check: save it"}
 
 
 def test_event_name_from_input_and_unknown_events():
@@ -110,8 +124,40 @@ def test_pretooluse_tags_archive_calls_without_daemon():
 def test_subagent_stop_ends_only_the_subagent_task():
     c = FakeClient({"ready": True})
     assert _run("SubagentStop", {"session_id": "abc", "agent_id": "a1"}, c) == ""
-    assert c.events == [("claude-code:abc/agent:a1", "session_end", {"max_chars": hooks.MAX_CHARS})]
+    assert c.events == [
+        (
+            "claude-code:abc/agent:a1",
+            "session_end",
+            {"max_chars": hooks.MAX_CHARS, "reason": "subagent_stop"},
+        )
+    ]
     _run("SubagentStop", {"session_id": "abc"}, c)  # no agent id: never end the main task
     assert len(c.events) == 1
     _run("UserPromptSubmit", {"session_id": "abc", "prompt": "hi"}, c)
     assert c.events[-1][0] == "claude-code:abc"
+
+
+def test_session_end_passes_reason_and_prompt_respawns():
+    c = FakeClient({"ready": True})
+    _run("SessionEnd", {"session_id": "abc", "reason": "prompt_input_exit"}, c)
+    assert c.events[-1][2]["reason"] == "prompt_input_exit"
+    down = FakeClient(None)
+    assert _run("UserPromptSubmit", {"prompt": "x"}, down) == "" and down.spawned == 1
+    assert _run("Stop", {"last_assistant_message": "x"}, down) == "" and down.spawned == 1
+
+
+def test_session_start_restarts_a_daemon_with_old_code():
+    c = FakeClient({"ready": True, "old": True})
+    out = json.loads(_run("SessionStart", {"session_id": "abc"}, c))
+    assert out["hookSpecificOutput"]["additionalContext"] == GUIDE
+    assert c.spawned == 1 and c.events == []
+
+
+def test_post_tool_use_sends_edited_paths():
+    c = FakeClient({"ready": True})
+    _run("PostToolUse", {"session_id": "abc", "tool_input": {"file_path": "/r/a.py"}}, c)
+    assert c.events[-1][1:] == ("file_changed", {"max_chars": hooks.MAX_CHARS, "path": "/r/a.py"})
+    _run("PostToolUse", {"session_id": "abc", "tool_input": {"file_path": "/r/a.md"}}, c)
+    assert c.events[-1][2]["path"] == "/r/a.md"  # every edit counts for the turn check
+    _run("PostToolUse", {"session_id": "abc", "tool_input": "x"}, c)
+    assert len(c.events) == 2

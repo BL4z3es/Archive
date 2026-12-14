@@ -136,6 +136,7 @@ class MemorySystem:
     def complete(self, step_id) -> PreloadReport
     def think(self, text) -> None            # reasoning chain
     def note(self, text) -> None
+    def archive_task(self) -> str | None     # write or revise the task node, link `used`; task stays (ADR-0018)
     def end_task(self) -> str | None         # archive task (if archive_tasks), clear STM + Limbo (ADR-0018)
     def set_profile(self, profile) -> PreloadReport          # model switch: rebudget + repack
     def context(self) -> ContextPack         # rebudgets; repacks Limbo if it no longer fits
@@ -146,7 +147,7 @@ class MemorySystem:
 
 ### 7.1 Files and settings
 
-`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `daemon.log`, `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_LOG_TURNS` (default `1`), `ARCHIVE_SESSION`.
+`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `daemon.log`, `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_LOG_TURNS` (default `1`), `ARCHIVE_STOP_NUDGE` (default `1`), `ARCHIVE_SESSION`.
 
 Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CLAUDE_PROJECT_DIR`; else `<host>:<realpath(cwd)>` (`archive.service.config.session_key`). Claude Code overrides this per conversation: hooks use `claude-code:<session_id>[/agent:<agent_id>]` (`archive.service.hooks.claude_key`), and the PreToolUse hook adds that key to every Archive tool call as the hidden argument `_archive_session`, which `archive mcp` removes and routes by.
 
@@ -154,13 +155,24 @@ Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CL
 
 | Route | Body | Returns |
 |---|---|---|
-| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` |
+| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, build, sessions}` |
 | `GET /v1/tools` | - | `{tools: [OpenAI function specs]}` = `TOOL_SPECS` + `AGENT_SPECS` |
 | `POST /v1/call` | `{session, tool, args}` | `{text}`; never an HTTP error for bad model input ("error: ...") |
-| `POST /v1/hook/{event}` | `{session, max_chars?, ...}` | `{context}`; events `session_start` (`source`), `prompt` (`prompt`), `response` (`text`), `session_end` |
+| `POST /v1/hook/{event}` | `{session, max_chars?, ...}` | `{context}`; events below |
 | `POST /v1/shutdown` | - | `{ok}` |
 
 Errors: 401 bad token, 400 bad body, 404 unknown route or event, 413 body over 4 MiB.
+
+| Event | Payload | Effect, returned context |
+|---|---|---|
+| `session_start` | `source` | `compact`/`clear`/`resume` reset what was shown; returns the guide + STM + Limbo |
+| `prompt` | `prompt`, `fresh?`, `log?` | Starts a turn; logs the prompt. Task active: STM if changed + Limbo blocks not shown yet (`fresh`: all). No task: recall (up to 5 memories, cosine thresholds) + a reminder |
+| `response` | `text`, `nudge?` | Logs the reply. With `nudge` and `ARCHIVE_STOP_NUDGE`: the memory-check text once per turn if files were edited and nothing was saved |
+| `turn` | `user`, `assistant` | Logs both (hosts that report whole turns) |
+| `file_changed` | `path` | Notes the edit for the turn; re-indexes a `.py` file whose folder was indexed |
+| `session_end` | `reason` | Archives the task; `clear`, `logout`, `subagent_stop`, `end` also close it |
+
+Every write tool and every logged turn passes `archive.service.redact.redact` first.
 
 ### 7.3 Agent tools (`archive.service.agent_tools.AGENT_SPECS`)
 
@@ -188,5 +200,7 @@ Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers
 |---|---|
 | `archive.service.client.ArchiveClient` | Python agents; `.session(key).call(tool, **args)`; starts the daemon if needed |
 | `archive mcp [--host NAME] [--session KEY]` | stdio MCP server for any MCP host (extra `mcp`) |
-| `archive hook <Event>` | Claude Code hooks (SessionStart, UserPromptSubmit, PreToolUse, Stop, SubagentStop, SessionEnd) |
+| `archive hook <Event>` | Claude Code hooks (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop, SessionEnd) |
+| `archive.integrations.hermes` | Hermes memory provider (`memory.provider: archive`) |
+| `plugins/openclaw/` | OpenClaw memory plugin (`kind: "memory"`) |
 | `archive call <tool> [JSON]`, `archive index <path>`, `archive daemon run\|start\|stop\|status` | CLI |

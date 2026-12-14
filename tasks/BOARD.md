@@ -25,7 +25,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-125](T-125-graph-temporal.md) | Graph and temporal improvements for v7: graph ablation, rule-based date resolution, date and topic nodes (dev only) | manager | T-124 | in_progress |
 | [T-126](T-126-plugin-core.md) | Plugin core (ADR-0018): daemon, agent write tools, MCP connector, Python client, code memos | manager | T-106 | review |
 | [T-127](T-127-claude-code-plugin.md) | Claude Code plugin: MCP connector, hooks that inject Limbo and log turns, skill, marketplace | manager | T-126 | review |
-| [T-128](T-128-agent-adapters.md) | Hermes and OpenClaw adapters over the daemon API | manager | T-126 | todo |
+| [T-128](T-128-agent-adapters.md) | Hermes and OpenClaw adapters over the daemon API | manager | T-126 | review |
 
 ## Approvals log
 

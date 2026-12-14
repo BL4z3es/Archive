@@ -8,6 +8,7 @@ Stdlib only: hooks import this module and must start fast (no numpy).
 | `ARCHIVE_EMBEDDER` | `gemma` | embedder name for `get_embedder` (R7: fixed per memory file) |
 | `ARCHIVE_PROFILE` | `small-8k` | `PROFILES` name or window size in tokens: Limbo budget |
 | `ARCHIVE_LOG_TURNS` | `1` | `0` stops hooks from logging prompts and replies as episodes |
+| `ARCHIVE_STOP_NUDGE` | `1` | `0` stops the end-of-turn memory check (Claude Code Stop hook) |
 | `ARCHIVE_SESSION` | unset | session key; else `<host>:<project dir or cwd>` |
 """
 
@@ -33,6 +34,7 @@ class Settings:
     embedder: str = "gemma"
     profile: str = DEFAULT_PROFILE
     log_turns: bool = True
+    stop_nudge: bool = True
 
     @classmethod
     def from_env(cls, home: str | os.PathLike | None = None) -> Settings:
@@ -42,6 +44,7 @@ class Settings:
             embedder=os.environ.get("ARCHIVE_EMBEDDER", "").strip() or "gemma",
             profile=os.environ.get("ARCHIVE_PROFILE", "").strip() or DEFAULT_PROFILE,
             log_turns=_flag(os.environ.get("ARCHIVE_LOG_TURNS"), True),
+            stop_nudge=_flag(os.environ.get("ARCHIVE_STOP_NUDGE"), True),
         )
 
     @property
@@ -75,6 +78,13 @@ def session_key(host: str, cwd: str | os.PathLike | None = None) -> str:
     project = os.environ.get("CLAUDE_PROJECT_DIR", "").strip() if host == "claude-code" else ""
     where = project or (os.fspath(cwd) if cwd is not None else os.getcwd())
     return f"{host}:{os.path.realpath(where)}"
+
+
+def build_id() -> int:
+    """Newest modification time (ns) of the installed `archive` sources. A daemon
+    started from older sources than its client is restarted (`ArchiveClient.ensure`)."""
+    root = Path(__file__).resolve().parent.parent
+    return max((p.stat().st_mtime_ns for p in root.rglob("*.py")), default=0)
 
 
 def session_file(settings: Settings, key: str) -> Path:

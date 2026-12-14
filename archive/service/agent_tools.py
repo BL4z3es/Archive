@@ -12,15 +12,28 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+
 from archive.casefold import fold
 from archive.code.indexer import index_path, write_memo
-from archive.contracts import Edge, NodeKind
+from archive.context.tools import rrf
+from archive.contracts import AccessReason, Edge, NodeKind
+from archive.embed import embed_queries
 from archive.errors import ArchiveError
-from archive.service.guide import GUIDE, NO_TASK
+from archive.service.guide import GUIDE, NO_TASK, STOP_NUDGE
+from archive.service.redact import redact, redact_value
 from archive.service.sessions import Session
 
 KINDS = [k.value for k in NodeKind if k is not NodeKind.TASK]
+RECALL_KINDS = [k for k in NodeKind if k is not NodeKind.TASK]  # past tasks are history
 MAX_EPISODE_CHARS = 20_000
+RECALL_K = 5  # memories recalled for a prompt when no task is active
+# Admission thresholds, set from a few Gemma examples (related 0.47 to 0.70, unrelated
+# 0.05 to 0.31; ADR-0017, T-127), not tuned on a benchmark.
+RECALL_MIN_COS = 0.4  # vector hits
+RECALL_LEX_MIN_COS = 0.25  # lexical hits must also be this close: a shared word is not enough
+END_REASONS = frozenset({"clear", "logout", "subagent_stop", "end"})
+RECALL_HEADER = "## Archive: long-term memories that may be relevant to this message"
 NODE_REF = "A node id, or a short reference like #3 shown in the loaded memory."
 
 
@@ -132,6 +145,7 @@ AGENT_SPECS: list[dict] = [
 ]
 
 WRITE_TOOLS = frozenset(s["function"]["name"] for s in AGENT_SPECS)
+MEMORY_WRITES = frozenset({"memory_remember", "memory_relate", "memory_revise", "code_memo"})
 
 
 def _new_id(prefix: str) -> str:
@@ -167,13 +181,20 @@ class AgentTools:
         if not isinstance(args, dict):
             return "error: arguments must be a JSON object"
         handler = getattr(self, f"_t_{name}")
+        args, hidden = redact_value(args)  # nothing secret-shaped is ever written (R4)
         try:
             out = handler(**args)
         except TypeError as exc:
             return f"error: bad arguments for {name}: {exc}"
         except (ArchiveError, ValueError, OSError) as exc:
             return f"error: {type(exc).__name__}: {exc}"
+        if name in MEMORY_WRITES and out.startswith("ok"):
+            self.s.turn_wrote = True
         self.on_change(self.s)
+        if hidden:
+            out += (
+                f"\n(note: {hidden} secret-like value(s) were replaced by [REDACTED] before saving)"
+            )
         return out
 
     # ------------------------------------------------------------ memory
@@ -273,6 +294,7 @@ class AgentTools:
         return text or "nothing new"
 
     def _t_task_end(self) -> str:
+        self.ms.archive_task()  # also updates a task node saved earlier
         tid = self.ms.end_task()
         if tid is None:
             return "no active task"
@@ -295,11 +317,52 @@ class AgentTools:
         )  # fmt: skip
         return f"ok: memo saved on {node.id} (version {node.version})"
 
+    # ------------------------------------------------------------ recall
+    def recall(self, text: str, max_chars: int | None = None) -> str:
+        """Memories for a prompt when no task is active (no Limbo): lexical hits, and
+        vector hits with cosine >= RECALL_MIN_COS, lexical hits with cosine >=
+        RECALL_LEX_MIN_COS, fused by RRF. Each node is shown
+        once per session while no task is active; reads are logged (R4)."""
+        query = " ".join(str(text).split())[:2000]
+        if not query:
+            return ""
+        store = self.ms.store
+        qv = embed_queries(self.ms.embedder, [query])[0]
+        vec = [
+            h for h in store.knn(qv, 2 * RECALL_K, kinds=RECALL_KINDS) if h.score >= RECALL_MIN_COS
+        ]
+        txt = []
+        for h in store.text_search(query, 2 * RECALL_K, kinds=RECALL_KINDS):
+            v = store.get_vector(h.id)
+            if v is None or float(np.dot(v, qv)) >= RECALL_LEX_MIN_COS:
+                txt.append(h)
+        self.s._sync()
+        hits = [h for h in rrf(vec, txt) if h.id not in self.s.shown][:RECALL_K]
+        used, blocks, taken = len(RECALL_HEADER) + 200, [], []
+        for h in hits:
+            block = self.ms.tools._block(h.id)
+            if block is None or (max_chars is not None and used + len(block) + 1 > max_chars):
+                continue
+            blocks.append(block)
+            taken.append(h.id)
+            used += len(block) + 1
+        if not blocks:
+            return ""
+        store.log_access(taken, AccessReason.SEARCH, None)
+        self.s.shown.update(taken)
+        return f"{RECALL_HEADER}\n" + "\n".join(blocks)
+
     # ------------------------------------------------------------ events
-    def event(self, name: str, payload: dict[str, Any], *, log_turns: bool) -> str:
+    def event(
+        self, name: str, payload: dict[str, Any], *, log_turns: bool, stop_nudge: bool = False
+    ) -> str:
         """Host lifecycle events (hooks). Returns context text to inject, or ''.
 
-        `payload["max_chars"]` caps the returned text (Claude Code: 10,000 chars)."""
+        Payload: `max_chars` caps the returned text (Claude Code: 10,000 chars).
+        `fresh: true` (hosts whose injected context lasts one turn only, e.g. Hermes
+        prefetch, OpenClaw prependContext) returns all relevant memory every time
+        instead of only what was not shown yet. `log: false` skips turn logging.
+        Events: session_start, prompt, response, turn (user + assistant), session_end."""
         cap = payload.get("max_chars")
         cap = int(cap) if isinstance(cap, int | float | str) and str(cap).isdigit() else None
         if name == "session_start":
@@ -309,17 +372,45 @@ class AgentTools:
             ctx = self.s.full_context(room)
             out = GUIDE + (f"\n\n{ctx}" if ctx else "")
         elif name == "prompt":
-            prompt = str(payload.get("prompt", ""))
-            if log_turns and prompt.strip():
+            self.s.new_turn()
+            prompt, _ = redact(str(payload.get("prompt", "")))
+            if payload.get("fresh"):
+                self.s.forget_shown()
+            if log_turns and payload.get("log", True) and prompt.strip():
                 self.ms.log("user", prompt[:MAX_EPISODE_CHARS])
-            out = NO_TASK if self.ms.stm.task is None else self.s.delta_context(cap)
+            if self.ms.stm.task is None:
+                found = self.recall(prompt, None if cap is None else cap - len(NO_TASK) - 2)
+                out = f"{found}\n\n{NO_TASK}" if found else NO_TASK
+            else:
+                out = self.s.delta_context(cap)
         elif name == "response":
-            text = str(payload.get("text", ""))
+            text, _ = redact(str(payload.get("text", "")))
             if log_turns and text.strip():
                 self.ms.log("assistant", text[:MAX_EPISODE_CHARS])
+            # end-of-turn memory check: files changed, nothing saved, not asked yet
+            ask = stop_nudge and payload.get("nudge", False) and self.s.turn_edits
+            if ask and not self.s.turn_wrote and not self.s.turn_nudged:
+                self.s.turn_nudged = True
+                out = STOP_NUDGE
+            else:
+                out = ""
+        elif name == "edited":
+            path = str(payload.get("path", ""))
+            if path and path not in self.s.turn_edits:
+                self.s.turn_edits.append(path)
+            out = ""
+        elif name == "turn":
+            for role in ("user", "assistant"):
+                text, _ = redact(str(payload.get(role, "")))
+                if log_turns and text.strip():
+                    self.ms.log(role, text[:MAX_EPISODE_CHARS])
             out = ""
         elif name == "session_end":
-            self.ms.end_task()
+            # Claude Code: "clear" and "logout" close the task; other ends (exit, resume
+            # elsewhere) save it and keep it, so `--resume` continues it.
+            self.ms.archive_task()
+            if payload.get("reason", "clear") in END_REASONS:
+                self.ms.end_task()
             out = ""
         else:
             return f"error: unknown event {name!r}"

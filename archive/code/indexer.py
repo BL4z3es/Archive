@@ -22,7 +22,7 @@ import hashlib
 import os
 import time
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -273,8 +273,13 @@ def index_path(
     path: str | os.PathLike,
     *,
     repo: str | None = None,
+    run: Callable[[Callable[[], None]], object] = lambda fn: fn(),
 ) -> IndexReport:
-    """Index Python code under `path` (a file or a directory) into `store`."""
+    """Index Python code under `path` (a file or a directory) into `store`.
+
+    Parsing touches no store. Store work runs in steps of EMBED_BATCH items, each
+    through `run(step)`: the daemon passes its worker queue, so other agents' calls
+    run between the steps of a long index."""
     t0 = time.perf_counter()
     target = Path(path).expanduser().resolve()
     if not target.exists():
@@ -299,29 +304,29 @@ def index_path(
         seen_files.append(rel)
     report.files = len(seen_files)
 
-    # write nodes: new ones and changed ones are embedded in batches
-    pending: list[tuple[_Item, Node, Node | None]] = []
-    for item in items:
-        cur = store.get_node(item.id)
-        if cur is not None and cur.attrs.get("src_sha") == item.src_sha:
-            if cur.attrs.get("removed"):
-                attrs = dict(cur.attrs)
-                attrs.pop("removed", None)
-                store.update_node(item.id, attrs=attrs)
-                report.revised += 1
-            else:
-                report.unchanged += 1
-            continue
-        memo = str(cur.attrs.get("memo", "")) if cur is not None else ""
-        stale = bool(memo)
-        text = compose_text(item.type, item.path, item.signature, item.doc, memo)
-        node = Node(item.id, NodeKind.ENTITY, item.label, text, "en",
-                    _attrs(item, repo, memo, stale))  # fmt: skip
-        pending.append((item, node, cur))
-    for start in range(0, len(pending), EMBED_BATCH):
-        batch = pending[start : start + EMBED_BATCH]
-        vectors = embedder.embed([n.embed_text() for _, n, _ in batch])
-        for (_, node, cur), vec in zip(batch, vectors, strict=True):
+    # write nodes: new ones and changed ones are embedded, one batch per step
+    def write_nodes(batch: list[_Item]) -> None:
+        pending: list[tuple[Node, Node | None]] = []
+        for item in batch:
+            cur = store.get_node(item.id)
+            if cur is not None and cur.attrs.get("src_sha") == item.src_sha:
+                if cur.attrs.get("removed"):
+                    attrs = dict(cur.attrs)
+                    attrs.pop("removed", None)
+                    store.update_node(item.id, attrs=attrs)
+                    report.revised += 1
+                else:
+                    report.unchanged += 1
+                continue
+            memo = str(cur.attrs.get("memo", "")) if cur is not None else ""
+            text = compose_text(item.type, item.path, item.signature, item.doc, memo)
+            node = Node(item.id, NodeKind.ENTITY, item.label, text, "en",
+                        _attrs(item, repo, memo, bool(memo)))  # fmt: skip
+            pending.append((node, cur))
+        if not pending:
+            return
+        vectors = embedder.embed([n.embed_text() for n, _ in pending])
+        for (node, cur), vec in zip(pending, vectors, strict=True):
             if cur is None:
                 store.add_node(node, vec)
                 report.added += 1
@@ -331,6 +336,10 @@ def index_path(
                 )
                 report.revised += 1
 
+    for start in range(0, len(items), EMBED_BATCH):
+        chunk = items[start : start + EMBED_BATCH]
+        run(lambda chunk=chunk: write_nodes(chunk))
+
     # edges: structure, then calls resolved by name inside this scan
     top: dict[str, list[_Item]] = {}  # module-level functions and classes by name
     by_qual: dict[tuple[str, str], _Item] = {}
@@ -339,42 +348,51 @@ def index_path(
             by_qual[(item.path, item.qualname)] = item
             if "." not in item.qualname:
                 top.setdefault(item.qualname, []).append(item)
-    for item in items:
-        if item.type == "file":
-            continue
-        file_id = code_id(repo, item.path)
-        report.edges += _ensure_edge(store, item.id, "defined in", file_id, 1.0)
-        if item.parent is not None:
-            report.edges += _ensure_edge(store, item.id, "method of", item.parent, 1.0)
-        owner = item.qualname.rsplit(".", 1)[0] if item.parent is not None else None
-        for name in item.calls:
-            if name.startswith("self."):
-                hit = by_qual.get((item.path, f"{owner}.{name[5:]}")) if owner else None
-                pick = [hit] if hit is not None else []
-            else:
-                cands = top.get(name, [])
-                same_file = [c for c in cands if c.path == item.path]
-                pick = same_file if same_file else cands
-            if len(pick) == 1 and pick[0].id != item.id:
-                report.edges += _ensure_edge(store, item.id, "calls", pick[0].id, CALL_WEIGHT)
+
+    def write_edges(batch: list[_Item]) -> None:
+        for item in batch:
+            if item.type == "file":
+                continue
+            file_id = code_id(repo, item.path)
+            report.edges += _ensure_edge(store, item.id, "defined in", file_id, 1.0)
+            if item.parent is not None:
+                report.edges += _ensure_edge(store, item.id, "method of", item.parent, 1.0)
+            owner = item.qualname.rsplit(".", 1)[0] if item.parent is not None else None
+            for name in item.calls:
+                if name.startswith("self."):
+                    hit = by_qual.get((item.path, f"{owner}.{name[5:]}")) if owner else None
+                    pick = [hit] if hit is not None else []
+                else:
+                    cands = top.get(name, [])
+                    same_file = [c for c in cands if c.path == item.path]
+                    pick = same_file if same_file else cands
+                if len(pick) == 1 and pick[0].id != item.id:
+                    report.edges += _ensure_edge(store, item.id, "calls", pick[0].id, CALL_WEIGHT)
+
+    for start in range(0, len(items), 4 * EMBED_BATCH):
+        chunk = items[start : start + 4 * EMBED_BATCH]
+        run(lambda chunk=chunk: write_edges(chunk))
 
     # code that is gone (inside the scanned scope) is marked, never deleted (R4)
-    scope = _rel(root, target) if target != root else ""
-    live = {item.id for item in items}
-    parsed = set(seen_files)
-    for nid in store.node_ids([NodeKind.ENTITY]):
-        if not nid.startswith(f"{PREFIX}:{repo}:") or nid in live:
-            continue
-        node = store.get_node(nid)
-        if node is None or node.attrs.get("removed") or node.attrs.get("language") != "python":
-            continue
-        path_ = str(node.attrs.get("path", ""))
-        in_scope = not scope or path_ == scope or path_.startswith(f"{scope}/")
-        if not in_scope or (path_ in report.errors):
-            continue
-        if path_ in parsed or not (root / path_).exists():  # def gone, or file gone
-            store.update_node(nid, attrs={**node.attrs, "removed": True})
-            report.removed += 1
+    def mark_removed() -> None:
+        scope = _rel(root, target) if target != root else ""
+        live = {item.id for item in items}
+        parsed = set(seen_files)
+        for nid in store.node_ids([NodeKind.ENTITY]):
+            if not nid.startswith(f"{PREFIX}:{repo}:") or nid in live:
+                continue
+            node = store.get_node(nid)
+            if node is None or node.attrs.get("removed") or node.attrs.get("language") != "python":
+                continue
+            path_ = str(node.attrs.get("path", ""))
+            in_scope = not scope or path_ == scope or path_.startswith(f"{scope}/")
+            if not in_scope or (path_ in report.errors):
+                continue
+            if path_ in parsed or not (root / path_).exists():  # def gone, or file gone
+                store.update_node(nid, attrs={**node.attrs, "removed": True})
+                report.removed += 1
+
+    run(mark_removed)
 
     report.seconds = time.perf_counter() - t0
     return report

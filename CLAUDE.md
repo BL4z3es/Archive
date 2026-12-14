@@ -40,9 +40,10 @@ Archive/
 │   ├── core.py                MemorySystem facade
 │   ├── llm/                   optional OpenAI-compatible client + tool loop
 │   ├── service/               daemon, sessions, agent tools, client, MCP connector, hooks (ADR-0018)
-│   └── code/                  code memos: Python indexer (ADR-0018)
+│   ├── code/                  code memos: Python indexer (ADR-0018)
+│   └── integrations/          Hermes memory provider (ADR-0018)
 ├── evals/                     bench/ (TaskWorld), conditions/, public/ (LongMemEval, LoCoMo), run.py, reports/
-├── plugins/claude-code/       Claude Code plugin (MCP + hooks + skill); marketplace in .claude-plugin/
+├── plugins/                   claude-code/ (MCP + hooks + skills; marketplace in .claude-plugin/), hermes/, openclaw/
 ├── scripts/                   fetch_public.py
 ├── deploy/postgres-setup.sh   parked (ADR-0010)
 └── tests/                     unit/, contract/ (store contract), integration/, evals/

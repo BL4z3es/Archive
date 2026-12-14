@@ -32,18 +32,19 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, TypeVar
 
 from archive.context.tools import TOOL_SPECS
 from archive.contracts import Clock, Embedder, LongTermStore, utcnow
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
-from archive.service.config import Settings
+from archive.service.config import Settings, build_id
 from archive.service.sessions import SessionRegistry
 
 log = logging.getLogger("archive.daemon")
 T = TypeVar("T")
 MAX_BODY = 4 * 1024 * 1024
-EVENTS = frozenset({"session_start", "prompt", "response", "session_end"})
+EVENTS = frozenset({"session_start", "prompt", "response", "turn", "session_end", "file_changed"})
 
 
 def package_version() -> str:
@@ -68,6 +69,7 @@ class Engine:
         persist: bool = True,
     ) -> None:
         self.settings = settings
+        self.build = build_id()
         self.ready = threading.Event()
         self.error: str | None = None
         self.embedder_id: str | None = None
@@ -119,13 +121,73 @@ class Engine:
         return self.run(job)
 
     def call(self, session: str, tool: str, args: dict | str | None) -> str:
+        if tool == "code_index":
+            return self._index(args)
         return self._guarded(f"call {tool}", lambda: self._tools(session).call(tool, args))
 
+    def _index(self, args: dict | str | None) -> str:
+        """code_index off the worker: parsing here, store steps queued one by one, so
+        other agents' calls run between them."""
+        from archive.code import index_path
+
+        self.run(lambda: None)  # wait for the model load
+        if self.error is not None or self.registry is None:
+            return f"error: Archive daemon could not start: {self.error}"
+        try:
+            data = json.loads(args) if isinstance(args, str) else (args or {})
+            path = str(data["path"])
+        except (ValueError, TypeError, KeyError):
+            return 'error: bad arguments for code_index: give {"path": ...}'
+        reg = self.registry
+        try:
+            rep = index_path(reg.store, reg.embedder, path, run=self.run)
+        except (OSError, ValueError) as exc:
+            return f"error: {type(exc).__name__}: {exc}"
+        except Exception as exc:
+            log.error("code_index failed:\n%s", traceback.format_exc())
+            return f"error: internal {type(exc).__name__}: {exc}"
+        return f"ok: {rep.summary()}"
+
+    def file_changed(self, path: str) -> str:
+        """Re-index an edited Python file if its folder was indexed before."""
+        from archive.code import code_id, find_root, index_path
+
+        target = Path(path).expanduser()
+        if target.suffix != ".py" or not target.is_file():
+            return ""
+        self.run(lambda: None)
+        reg = self.registry
+        if reg is None:
+            return ""
+        root = find_root(target.resolve())
+
+        def indexed() -> bool:
+            for f in sorted(target.parent.glob("*.py")):
+                rel = f.resolve().relative_to(root.resolve()).as_posix()
+                if reg.store.get_node(code_id(root.name, rel)) is not None:
+                    return True
+            return False
+
+        try:
+            if self.run(indexed):
+                index_path(reg.store, reg.embedder, target, run=self.run)
+        except Exception:
+            log.error("re-index of %s failed:\n%s", path, traceback.format_exc())
+        return ""
+
     def event(self, session: str, name: str, payload: dict[str, Any]) -> str:
-        log_turns = self.settings.log_turns
+        if name == "file_changed":
+            path = str(payload.get("path", ""))
+            self._guarded("event edited",
+                          lambda: self._tools(session).event("edited", {"path": path},
+                                                             log_turns=False))  # fmt: skip
+            return self.file_changed(path)
+        log_turns, nudge = self.settings.log_turns, self.settings.stop_nudge
         return self._guarded(
             f"event {name}",
-            lambda: self._tools(session).event(name, payload, log_turns=log_turns),
+            lambda: self._tools(session).event(
+                name, payload, log_turns=log_turns, stop_nudge=nudge
+            ),
         )
 
     def sessions(self) -> int:
@@ -202,6 +264,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "version": package_version(),
                 "embedder": eng.embedder_id,
                 "pid": os.getpid(),
+                "build": eng.build,
                 "sessions": eng.sessions(),
             })  # fmt: skip
         elif self.path == "/v1/tools":

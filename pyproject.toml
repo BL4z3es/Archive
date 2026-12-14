@@ -17,6 +17,9 @@ mcp = ["mcp>=2.3"]
 [project.scripts]
 archive = "archive.__main__:main"
 
+[project.entry-points."hermes_agent.memory_providers"]
+archive = "archive.integrations.hermes:register"
+
 [tool.setuptools.packages.find]
 include = ["archive*", "evals*"]
 

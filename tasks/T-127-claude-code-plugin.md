@@ -56,3 +56,16 @@ Live checks (Claude Code 2.1.346, `claude -p --plugin-dir plugins/claude-code`, 
 - `claude plugin validate`: six hooks, skills `archive:archive-memory` and `archive:status` (inline shell `archive daemon status`).
 
 Notes: in auto permission mode, a changed tool input without a permission decision may be denied (docs); not tested. `/archive:status` run headless: reports embedder and sessions; without `archive` on PATH it fails visibly (`archive: command not found`), and Claude Code reports the hook failures (ENOENT).
+
+## Live behaviour without instructions (2026-12-14, Claude Code 2.1.346, EmbeddingGemma)
+Prompt "Implement slug(text) in utils.py properly." in a scratch repo; memory held "Slug rules" (underscores, not dashes). No mention of memory.
+
+| Version | Read the rule? | Wrote memory? | Started a task? |
+|---|---|---|---|
+| Guide + "call task_start" reminder only | no (tools were also blocked by a cached MCP failure, see below) | no | no |
+| + recall without a task | yes: code joins with `_` | no | no |
+| + end-of-turn memory check | yes | yes: a `code_memo` on `slug` with the Turkish-letter trap; did not duplicate the rule | no |
+
+- Auto permission mode (`--permission-mode auto`): Archive tools work; calls reach the conversation's session.
+- Claude Code caches a failed MCP start for about 15 minutes (`~/.claude/mcp-needs-auth-cache.json`); seen after a run with `archive` missing from PATH. Documented in the plugin README.
+- Claude never called `task_start` unprompted in these runs: Limbo is used only once a task is started.

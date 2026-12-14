@@ -32,6 +32,19 @@ Decisions taken by Unal in the 2026-12-14 session: daemon, agent writes via tool
 
 `pip download --only-binary=:all: --platform win_arm64 --python-version <v> mcp` resolved `mcp-2.3.0` with 28 packages for Python 3.11, 3.12 and 3.13. Native packages, all with win-arm64 wheels: `pydantic_core-2.50.5`, `rpds_py-2026.9.1`, `cffi-2.1.1`, `cryptography-51.0.1` (abi3). Everything else is pure Python.
 
+### Amendment (2026-12-14, after live tests in Claude Code 2.1.346)
+
+Headless runs with EmbeddingGemma and a normal coding prompt that did not mention memory showed: Claude Code never called `task_start`, never searched, and never wrote memory, even with the guide and a reminder injected. Changes:
+
+10. **Recall without a task**: when no task is active, the `prompt` event searches long-term memory with the prompt text (vector hits with cosine >= 0.4, lexical hits with cosine >= 0.25, RRF, 5 at most, each once per session) and injects them. Thresholds set from a few Gemma examples, not tuned on a benchmark. Limbo is unchanged; this path is outside the eval harness. After it: Claude followed a stored project rule it had not been told about.
+11. **End-of-turn memory check** (Claude Code Stop hook, `ARCHIVE_STOP_NUDGE`): if files were edited in the turn and no memory was written, the stop is blocked once with a short instruction to save lasting knowledge (`memory_remember`, `code_memo`). After it: Claude wrote a useful code memo and did not duplicate a known rule.
+12. **Sessions**: one per Claude Code conversation and per subagent (decision 8). A conversation that ends is archived but kept for `--resume` (new `MemorySystem.archive_task()`, additive); `/clear`, logout and subagent stop close it. Hosts without hooks keep `<host>:<cwd>`; a second window uses `archive mcp --session`.
+13. **Daemon**: `code_index` parses off the worker and queues store work in steps, so other agents' calls run between them; a client restarts a daemon running older code (`build` in health); prompt hooks restart a stopped daemon; Claude Code re-indexes an edited Python file when its folder was indexed (PostToolUse).
+14. **Secrets**: secret-shaped values are replaced by `[REDACTED:<kind>]` before any write (`archive/service/redact.py`). This narrows, does not remove, the R4 risk.
+15. **Adapters** (T-128): Hermes (`archive.integrations.hermes`, entry point `hermes_agent.memory_providers`) and OpenClaw (`plugins/openclaw/`). Both inject full relevant memory every turn (`fresh`), because their injected context may last one turn only. Not run inside real Hermes or OpenClaw.
+
+Still not decided by design: whether agents start tasks on their own. Without a task, memory arrives through recall, not Limbo.
+
 ## Consequences
 
 - Retrieval (Limbo scoring, packing, search, embedder) is unchanged: no eval gate (R11), v6 numbers stand. The plugin produces no benchmark number; its research value is real usage, kept in episodes and the access log (R4).

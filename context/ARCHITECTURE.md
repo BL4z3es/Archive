@@ -16,6 +16,7 @@
 | `archive/llm/` | Optional OpenAI-compatible client + tool loop | T-106 |
 | `archive/service/` | Daemon, sessions, agent tools, client, MCP connector, Claude Code hooks (ADR-0018) | T-126, T-127 |
 | `archive/code/` | Code memos: Python indexer, agent-written memos (ADR-0018) | T-126 |
+| `archive/integrations/`, `plugins/` | Hermes and OpenClaw adapters; Claude Code plugin (ADR-0018) | T-127, T-128 |
 | `evals/bench/`, `evals/conditions/`, `evals/metrics.py`, `evals/run.py` | TaskWorld, baselines, metrics, runner, reports | T-104 |
 | `evals/public/` | LongMemEval and LoCoMo adapters | T-105 |
 | `evals/conditions/limbo.py` | Limbo + ablations as eval conditions | T-106 |
@@ -173,4 +174,7 @@ flowchart LR
 - All store and embedder work runs on one worker thread, in arrival order. A long `code_index` delays every other call until it ends.
 - Each session has its own STM and Limbo; all share the graph. In Claude Code a session is one conversation, and each subagent has its own (the PreToolUse hook tags tool calls with the conversation and agent id). STM, pins and the shown-node set are saved after each change and restored after a restart.
 - Hosts that inject context every turn (Claude Code) get STM only when it changed and each Limbo node once per task, within `max_chars` (Claude Code: 10,000 characters).
+- Without an active task, a prompt gets a recall (long-term search with the prompt, cosine thresholds) instead of Limbo. Agents rarely start tasks on their own (ADR-0018 amendment).
+- Claude Code: if a turn edited files and saved no memory, the Stop hook asks once for memory writes.
+- `code_index` parses on the request thread and queues store work in steps, so other agents' calls interleave.
 - Retrieval (Limbo preload, refocus, packing, search) is the library code of §2 to §5, unchanged.

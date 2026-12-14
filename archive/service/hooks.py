@@ -29,6 +29,7 @@ EVENTS = {
     "Stop": "response",
     "SessionEnd": "session_end",
     "SubagentStop": "session_end",  # ends the subagent's own task
+    "PostToolUse": "file_changed",  # Edit/Write: noted for the turn; .py re-indexed if indexed
 }
 SESSION_ARG = "_archive_session"  # hidden tool argument, see module docstring
 TOOL_PREFIX = "mcp__plugin_archive_"
@@ -40,6 +41,7 @@ TIMEOUT = {
     "Stop": 8.0,
     "SessionEnd": 4.0,
     "SubagentStop": 4.0,
+    "PostToolUse": 8.0,
 }
 
 
@@ -67,6 +69,9 @@ def tag_tool_call(data: dict[str, Any], out: TextIO) -> None:
 
 
 def _emit(out: TextIO, event: str, text: str) -> None:
+    if event == "Stop" and text.strip():  # end-of-turn memory check: continue once
+        out.write(json.dumps({"decision": "block", "reason": text}, ensure_ascii=False))
+        return
     if event in INJECTS and text.strip():
         payload = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
         out.write(json.dumps(payload, ensure_ascii=False))
@@ -87,17 +92,28 @@ def handle(event: str, data: dict[str, Any], client: ArchiveClient, out: TextIO)
         payload["source"] = data.get("source")
     elif name == "prompt":
         payload["prompt"] = data.get("prompt", "")
-    elif event == "SubagentStop" and not data.get("agent_id"):
-        return
-    elif name == "response":
-        if data.get("stop_hook_active"):
+    elif event == "SubagentStop":
+        if not data.get("agent_id"):
             return
+        payload["reason"] = "subagent_stop"
+    elif event == "PostToolUse":
+        tool_input = data.get("tool_input")
+        path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
+        if not isinstance(path, str) or not path:
+            return
+        payload["path"] = path  # recorded for the end-of-turn check; .py files re-indexed
+    elif name == "response":
         payload["text"] = data.get("last_assistant_message") or ""
+        payload["nudge"] = not data.get("stop_hook_active")  # never ask twice in a row
+    elif event == "SessionEnd":
+        payload["reason"] = data.get("reason") or "other"
     health = client.health(timeout=1.0)
+    if health is not None and name == "session_start" and client._stale(health):
+        health = None  # stopped: it runs older code than this install; restarted below
     if health is None or not health.get("ready"):
+        if health is None and client.autostart and name in ("session_start", "prompt"):
+            client.spawn()  # (re)start in the background; later prompts get memory
         if name == "session_start":
-            if health is None and client.autostart:
-                client.spawn()  # loads in the background; later prompts get memory
             _emit(out, event, GUIDE)
         return
     _emit(out, event, client.event(claude_key(data), name, payload, timeout=TIMEOUT[event]))

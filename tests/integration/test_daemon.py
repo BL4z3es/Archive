@@ -149,7 +149,11 @@ def test_autostart_and_hook_processes(settings, tmp_path, monkeypatch):
         hook("Stop", {"hook_event_name": "Stop", "last_assistant_message": "Patched."})
         eps = client.call(key, "ltm_episodes", {"query": "patched"})
         assert "assistant: Patched." in eps
-        hook("SessionEnd", {"reason": "other"})
+        hook("SessionEnd", {"reason": "other"})  # exit: saved, kept for --resume
+        assert "Fix lidar drift" in client.call(key, "task_context", {})
+        tasks = client.call(key, "ltm_search", {"query": "Fix lidar drift", "kinds": ["task"]})
+        assert "[task] Fix lidar drift" in tasks
+        hook("SessionEnd", {"reason": "clear"})  # /clear: closed
         assert client.call(key, "task_context", {}) == "no active task: call task_start"
     finally:
         client.shutdown()
@@ -159,3 +163,39 @@ def test_autostart_and_hook_processes(settings, tmp_path, monkeypatch):
     # daemon down: a prompt hook is a fast no-op
     out, secs = hook("UserPromptSubmit", {"prompt": "x"})
     assert out == "" and secs < 3
+
+
+def test_index_interleaves_and_edit_reindexes(running, tmp_path):
+    client, server = running
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    for i in range(30):
+        body = "".join(f"def f{i}_{j}(x):\n    return x + {j}\n\n" for j in range(10))
+        (repo / f"m{i}.py").write_text(body)
+    steps = []
+    real_run = server.engine.run
+
+    def counting_run(fn):
+        steps.append(1)
+        return real_run(fn)
+
+    server.engine.run = counting_run
+    try:
+        out = client.call("a", "code_index", {"path": str(repo)})
+    finally:
+        server.engine.run = real_run
+    assert out.startswith("ok: indexed 30 files") and "added 330" in out
+    assert len(steps) >= 6  # store work went through the worker in several steps
+    # PostToolUse: an edit of an indexed file is re-indexed; others are ignored
+    (repo / "m0.py").write_text("def f0_0(x):\n    return x * 2\n")
+    assert client.event("a", "file_changed", {"path": str(repo / "m0.py")}) == ""
+    node = client.call("a", "ltm_node", {"node_id": "code:repo:m0.py:f0_0"})
+    assert "versions: 2" in node
+    gone = client.call("a", "ltm_node", {"node_id": "code:repo:m0.py:f0_1"})
+    assert "versions: 2" in gone  # marked removed, never deleted
+    other = tmp_path / "plain.py"
+    other.write_text("def g():\n    pass\n")
+    client.event("a", "file_changed", {"path": str(other)})
+    assert client.call(
+        "a", "ltm_node", {"node_id": "code:" + tmp_path.name + ":plain.py:g"}
+    ).startswith("not found")

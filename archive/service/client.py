@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from archive.service.config import Settings
+from archive.service.config import Settings, build_id
 
 # Never send local daemon traffic through HTTP(S)_PROXY.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -41,6 +41,7 @@ class ArchiveClient:
         self.autostart = autostart
         self.start_timeout = start_timeout
         self.timeout = timeout
+        self._checked_build = False
 
     # ------------------------------------------------------------ transport
     def _info(self) -> dict[str, Any] | None:
@@ -110,6 +111,8 @@ class ArchiveClient:
         wait=False returns at once (None if it had to be started). ready=True also
         waits for the embedder to load."""
         h = self.health()
+        if h is not None and self._stale(h):
+            h = None  # restarted below
         if h is not None and (h.get("ready") or not ready or h.get("error")):
             return h
         if h is None:
@@ -125,6 +128,19 @@ class ArchiveClient:
                 return h
             time.sleep(0.2)
         raise DaemonUnavailable(f"daemon did not start in {self.start_timeout:.0f}s")
+
+    def _stale(self, h: dict[str, Any]) -> bool:
+        """True (after stopping it) if the daemon runs older sources than this client."""
+        if self._checked_build or not self.autostart:
+            return False
+        self._checked_build = True
+        if int(h.get("build") or 0) >= build_id():
+            return False
+        self.shutdown()
+        deadline = time.monotonic() + 10
+        while self.health(timeout=0.5) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return True
 
     # ------------------------------------------------------------------- API
     def tools(self) -> list[dict]:

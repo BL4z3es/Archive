@@ -73,3 +73,16 @@ def test_settings_from_env(monkeypatch, tmp_path):
     s = Settings.from_env()
     assert (s.home, s.embedder, s.log_turns, s.profile) == (tmp_path, "hashing", False, "small-8k")
     assert s.db_path == tmp_path / "memory.sqlite3"
+
+
+def test_client_restarts_a_daemon_with_older_code(monkeypatch, tmp_path):
+    from archive.service import client as client_mod
+
+    c = client_mod.ArchiveClient(Settings(home=tmp_path))
+    calls = []
+    monkeypatch.setattr(c, "shutdown", lambda: calls.append("stop") or True)
+    monkeypatch.setattr(c, "health", lambda timeout=2.0: None)
+    assert c._stale({"build": 1}) is True and calls == ["stop"]
+    assert c._stale({"build": 1}) is False  # checked once per client
+    fresh = client_mod.ArchiveClient(Settings(home=tmp_path))
+    assert fresh._stale({"build": client_mod.build_id()}) is False

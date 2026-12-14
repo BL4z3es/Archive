@@ -30,8 +30,9 @@ The first session starts the Archive daemon. The first start downloads Embedding
 | MCP server `archive` | Tools: `task_start`, `step_*`, `task_*`, `memory_remember`, `memory_relate`, `memory_revise`, `ltm_search`, `ltm_node`, `ltm_history`, `ltm_episodes`, `limbo_pin`, `code_index`, `code_memo` |
 | `SessionStart` hook | Usage guide, and the current task and memory if the session has one (again after compaction) |
 | `PreToolUse` hook (Archive tools only) | Tags each Archive tool call with this conversation (and subagent), so the call reaches the right session |
-| `UserPromptSubmit` hook | Logs the prompt; adds the task and memory not shown before (at most 9,500 characters) |
-| `Stop` hook | Logs Claude's last reply |
+| `PostToolUse` hook (Edit, Write) | Notes edited files; re-indexes an edited Python file if its folder was indexed |
+| `UserPromptSubmit` hook | Logs the prompt. Task active: adds the task and the Limbo memory not shown before. No task: adds long-term memories relevant to the prompt. At most 9,500 characters |
+| `Stop` hook | Logs Claude's last reply. Memory check: if Claude edited files in this turn and saved nothing, it is asked once to save what is worth keeping (`memory_remember`, `code_memo`) |
 | `SubagentStop` hook | Archives the subagent's own task |
 | `SessionEnd` hook | Archives the task |
 | Skill `archive-memory` | When to start tasks, what to remember, how to write code memos |
@@ -49,5 +50,19 @@ If memory seems missing, run `/archive:status` first.
 | `ARCHIVE_LOG_TURNS` | `1` | `0`: do not log prompts and replies |
 | `ARCHIVE_PROFILE` | `small-8k` | Limbo size: a profile name or a window size in tokens |
 | `ARCHIVE_EMBEDDER` | `gemma` | Embedder; fixed for a memory file once it has data |
+| `ARCHIVE_STOP_NUDGE` | `1` | `0`: no end-of-turn memory check |
 
 Archive never deletes. Do not paste secrets into prompts while turn logging is on.
+
+Secret-shaped values (API keys, tokens, private keys, `password=...`) are replaced by `[REDACTED]` before anything is written. Plain-language secrets are not detected.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `/archive:status` fails with `archive: command not found` | Archive is not on PATH for Claude Code. Install it in an environment whose scripts folder is on PATH, then restart Claude Code |
+| Claude says the Archive server "failed to connect" | Claude Code caches a failed MCP start for about 15 minutes, even after the cause is fixed (seen with `archive` missing from PATH). Wait, or restart after fixing |
+| No memory appears before prompts | Run `/archive:status`. `"ready": false` means the model is still loading (the first start downloads it) |
+| Memory from an old Archive version | The SessionStart hook restarts a daemon that runs older code than the installed one |
+
+Claude rarely calls `task_start` on its own (seen in headless tests). Without a task, memory reaches Claude through the prompt recall; Limbo (task memory that follows the plan) is used once a task is started, by Claude or when you ask for it ("start an Archive task for this").

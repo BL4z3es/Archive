@@ -18,6 +18,19 @@ why, traps) with code_memo. Index a Python repository once with code_index.
 6. Call task_end when the work is finished."""
 
 NO_TASK = (
-    "Archive: no active task. If this message starts new work, call task_start first so the "
-    "relevant memory is loaded."
+    "Archive: no task is active. Use the memories above where they apply: they are this "
+    "user's and project's own rules and facts, and they override general conventions. If "
+    "this message starts real work, call task_start (title, steps) first; save new "
+    "decisions and facts with memory_remember."
+)
+
+STOP_NUDGE = (
+    "Archive memory check (once per turn): you changed files in this turn but saved nothing "
+    "to long-term memory. If this turn produced something worth keeping later (a decision "
+    "and its reason, a project rule, a fact about the user, a procedure that worked), save "
+    "it now with memory_remember, one idea per call. For each function you changed in a "
+    "meaningful way, write a code_memo (what it does, why, traps). Save lasting knowledge "
+    "only: not secrets, not things obvious from the code, not the state of this session "
+    "(what is untested, what you plan next). If nothing is worth keeping, do nothing and "
+    "finish."
 )

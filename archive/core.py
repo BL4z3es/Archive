@@ -201,6 +201,26 @@ class MemorySystem:
         self.limbo.clear()
         return self.limbo.preload(self.stm, self._rebudget().limbo_tokens)
 
+    def archive_task(self) -> str | None:
+        """Write the current task to long-term memory as a `task` node, or revise it if
+        it is already there, and link it to Limbo's nodes (`used`). The task stays
+        active (ADR-0018: a conversation that ends may be resumed). Returns its id."""
+        task = self.stm.task
+        if task is None or not self.archive_tasks:
+            return None
+        plan = "; ".join(f"[{s.status}] {s.text}" for s in self.stm.steps)
+        text = (task.instruction + (f" Plan: {plan}" if plan else "")).strip()
+        cur = self.store.get_node(task.id)
+        if cur is None:
+            self.remember(task.title, text, NodeKind.TASK, node_id=task.id)
+        elif cur.label != task.title or cur.text != text:
+            self.revise(task.id, label=task.title, text=text)
+        linked = {e.dst for e in self.store.edges_of(task.id, "out") if e.relation == "used"}
+        for nid in self.limbo.node_ids:
+            if nid not in linked and self.store.get_node(nid) is not None:
+                self.relate(task.id, "used", nid, 0.5)
+        return task.id
+
     def end_task(self) -> str | None:
         """Archive the current task (if `archive_tasks`) and clear STM and Limbo.
 
