@@ -2,6 +2,15 @@
 
 You are working on **Archive**, a research proof of concept of a three-tier memory system for LLM agents (short-term memory, Limbo, long-term graph), built for a paper and a TÜBİTAK 2204-A project (ADR-0010). The end goal is benchmark scores that show the system is worth using. Read this file fully, then `context/RULES.md`. Those two files override anything else you think you know.
 
+## The 2204-A branch is frozen (read before any commit)
+
+The branch `2204a` is the TÜBİTAK 2204-A paper line: Archive v6 as benchmarked, the benchmark harnesses and the retention evaluations. Scope and rules: `docs/2204A.md` on that branch.
+
+- **Never commit, push, merge or rebase onto `2204a`** unless Unal explicitly asks for that branch in the current session. Unal is to protect it on GitHub (pull requests only, no force-push, no deletion); until then this rule is the only guard.
+- New features (coding tasks, repo memory, integrations, storage formats) go to `main` or a feature branch, never to `2204a`.
+- Do not change the v6 config (`evals/amb/provider.py` `v6`, `evals/configs/frozen.json`, EmbeddingGemma float32 vectors) or reported numbers in `docs/RESULTS.md` on any branch without an ADR; the paper's numbers depend on them.
+- Changes flow `2204a` -> `main`, never `main` -> `2204a` wholesale.
+
 ## Read before you touch code
 
 | If you are doing... | Read |
