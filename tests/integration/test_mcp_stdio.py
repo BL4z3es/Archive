@@ -38,6 +38,15 @@ def test_mcp_round_trip(tmp_path):
             assert "windows-11-arm" in r.content[0].text
             r = await s.call_tool("memory_remember", {"label": ""})
             assert r.is_error
+            # a call tagged by the Claude Code PreToolUse hook goes to its own session
+            r = await s.call_tool(
+                "task_start", {"title": "Subagent work", "_archive_session": "cc:abc/agent:a1"}
+            )
+            assert r.content[0].text.startswith("ok: task")
+            r = await s.call_tool("task_context", {})
+            assert "Task: Fix flaky CI" in r.content[0].text
+            r = await s.call_tool("task_context", {"_archive_session": "cc:abc/agent:a1"})
+            assert "Task: Subagent work" in r.content[0].text
 
     try:
         anyio.run(main)

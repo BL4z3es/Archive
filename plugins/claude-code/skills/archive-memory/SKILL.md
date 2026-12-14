@@ -18,6 +18,7 @@ Archive has three tiers:
 - Call `task_start(title, instruction, steps)` when a distinct piece of work begins, and again when the work changes. This clears Limbo and loads what is relevant. A good title names the goal ("Fix flaky upload test"), not the conversation ("Help the user").
 - Keep the plan current: `step_add`, `step_focus` on the step you work on (memory follows the focus), `step_done` when finished.
 - Call `task_end` when the work is finished. The task is archived and linked to the memory it used.
+- Each conversation, and each subagent, has its own task. A subagent may call `task_start` for its own work; it does not change the main conversation's task. Everything shares one long-term graph.
 
 ## What to remember
 

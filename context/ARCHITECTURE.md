@@ -171,6 +171,6 @@ flowchart LR
 
 - One daemon per user, started by the first client; an OS file lock stops a second one. The HTTP server answers health while the model loads.
 - All store and embedder work runs on one worker thread, in arrival order. A long `code_index` delays every other call until it ends.
-- Each session has its own STM and Limbo; all share the graph. STM, pins and the shown-node set are saved after each change and restored after a restart.
+- Each session has its own STM and Limbo; all share the graph. In Claude Code a session is one conversation, and each subagent has its own (the PreToolUse hook tags tool calls with the conversation and agent id). STM, pins and the shown-node set are saved after each change and restored after a restart.
 - Hosts that inject context every turn (Claude Code) get STM only when it changed and each Limbo node once per task, within `max_chars` (Claude Code: 10,000 characters).
 - Retrieval (Limbo preload, refocus, packing, search) is the library code of §2 to §5, unchanged.

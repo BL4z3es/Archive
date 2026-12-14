@@ -3,6 +3,8 @@
 Every MCP host (Claude Code, Claude Desktop, Cursor, Codex, ...) starts this
 with a command such as `archive mcp --host cursor`. It starts the daemon if
 needed and maps `tools/list` and `tools/call` to `/v1/tools` and `/v1/call`.
+A call that carries `_archive_session` (added by the Claude Code PreToolUse
+hook) goes to that session; any other call to `--session` or `<host>:<cwd>`.
 Needs the optional extra: `pip install "archive-memory[mcp]"`.
 """
 
@@ -13,6 +15,8 @@ import anyio
 from archive.service.client import ArchiveClient, DaemonUnavailable
 from archive.service.config import session_key
 from archive.service.guide import GUIDE
+
+SESSION_ARG = "_archive_session"  # see archive.service.hooks
 
 
 def build_server(client: ArchiveClient, key: str):
@@ -35,8 +39,10 @@ def build_server(client: ArchiveClient, key: str):
 
     async def call_tool(ctx, params) -> types.CallToolResult:
         args = dict(params.arguments or {})
+        # set by the Claude Code PreToolUse hook: route to that conversation's session
+        target = str(args.pop(SESSION_ARG, "") or "").strip() or key
         try:
-            text = await anyio.to_thread.run_sync(lambda: client.call(key, params.name, args))
+            text = await anyio.to_thread.run_sync(lambda: client.call(target, params.name, args))
         except DaemonUnavailable as exc:
             text = f"error: Archive daemon unavailable: {exc}"
         return types.CallToolResult(

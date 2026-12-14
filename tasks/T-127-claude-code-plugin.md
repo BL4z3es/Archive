@@ -46,3 +46,13 @@ Install Archive in Claude Code with two commands. Memory is loaded before each p
 - Not run on Windows ARM64 (Unal: manual check). The plugin needs `archive` on PATH.
 - Hooks inject nothing while the model loads (first start downloads EmbeddingGemma).
 - `network.hosts` not declared in `plugin.json` (format not checked); the daemon reaches 127.0.0.1 and, for the first model download, huggingface.co.
+
+## Fix: one session per conversation and subagent (2026-12-14)
+Bug: the first version keyed the session on the project folder, so two windows in one project, or a subagent calling `task_start`, replaced each other's task. Fix: hooks key on `session_id` (+ `agent_id`); the PreToolUse hook (matcher `mcp__plugin_archive_archive__.*`) adds the key to each Archive tool call as `_archive_session` via `updatedInput`; `archive mcp` routes by it. SubagentStop ends the subagent's task. New skill `/archive:status`.
+
+Live checks (Claude Code 2.1.346, `claude -p --plugin-dir plugins/claude-code`, hashing embedder):
+- Main agent starts "Main task", a subagent starts "Sub task": afterwards the main `task_context` shows "Main task", the subagent's shows "Sub task". The daemon held exactly two sessions, `claude-code:<session_id>` and `claude-code:<session_id>/agent:<agent_id>`, and no project-folder session: `updatedInput` reaches the MCP tool (not stated in the docs). SubagentStop and SessionEnd archived both tasks.
+- Two runs at the same time in one project folder ("WindowA", "WindowB"): each saw only its own task; two sessions.
+- `claude plugin validate`: six hooks, skills `archive:archive-memory` and `archive:status` (inline shell `archive daemon status`).
+
+Notes: in auto permission mode, a changed tool input without a permission decision may be denied (docs); not tested. `/archive:status` run headless: reports embedder and sessions; without `archive` on PATH it fails visibly (`archive: command not found`), and Claude Code reports the hook failures (ENOENT).

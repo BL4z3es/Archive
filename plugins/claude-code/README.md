@@ -29,12 +29,17 @@ The first session starts the Archive daemon. The first start downloads Embedding
 |---|---|
 | MCP server `archive` | Tools: `task_start`, `step_*`, `task_*`, `memory_remember`, `memory_relate`, `memory_revise`, `ltm_search`, `ltm_node`, `ltm_history`, `ltm_episodes`, `limbo_pin`, `code_index`, `code_memo` |
 | `SessionStart` hook | Usage guide, and the current task and memory if the session has one (again after compaction) |
+| `PreToolUse` hook (Archive tools only) | Tags each Archive tool call with this conversation (and subagent), so the call reaches the right session |
 | `UserPromptSubmit` hook | Logs the prompt; adds the task and memory not shown before (at most 9,500 characters) |
 | `Stop` hook | Logs Claude's last reply |
+| `SubagentStop` hook | Archives the subagent's own task |
 | `SessionEnd` hook | Archives the task |
 | Skill `archive-memory` | When to start tasks, what to remember, how to write code memos |
+| Skill `/archive:status` | Shows whether the daemon runs and the model is ready; fails visibly if `archive` is not on PATH |
 
-One Claude Code project = one Archive session (key: the project directory). All projects and agents share one long-term graph.
+One Claude Code conversation = one Archive session with its own task; each subagent gets its own session too. Two windows in the same project do not touch each other's task. All conversations, projects and agents share one long-term graph.
+
+If memory seems missing, run `/archive:status` first.
 
 ## Settings (environment)
 

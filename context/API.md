@@ -148,7 +148,7 @@ class MemorySystem:
 
 `ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `daemon.log`, `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_LOG_TURNS` (default `1`), `ARCHIVE_SESSION`.
 
-Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CLAUDE_PROJECT_DIR`; else `<host>:<realpath(cwd)>` (`archive.service.config.session_key`).
+Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CLAUDE_PROJECT_DIR`; else `<host>:<realpath(cwd)>` (`archive.service.config.session_key`). Claude Code overrides this per conversation: hooks use `claude-code:<session_id>[/agent:<agent_id>]` (`archive.service.hooks.claude_key`), and the PreToolUse hook adds that key to every Archive tool call as the hidden argument `_archive_session`, which `archive mcp` removes and routes by.
 
 ### 7.2 Daemon HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
 
@@ -188,5 +188,5 @@ Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers
 |---|---|
 | `archive.service.client.ArchiveClient` | Python agents; `.session(key).call(tool, **args)`; starts the daemon if needed |
 | `archive mcp [--host NAME] [--session KEY]` | stdio MCP server for any MCP host (extra `mcp`) |
-| `archive hook <Event>` | Claude Code hooks (SessionStart, UserPromptSubmit, Stop, SessionEnd) |
+| `archive hook <Event>` | Claude Code hooks (SessionStart, UserPromptSubmit, PreToolUse, Stop, SubagentStop, SessionEnd) |
 | `archive call <tool> [JSON]`, `archive index <path>`, `archive daemon run\|start\|stop\|status` | CLI |

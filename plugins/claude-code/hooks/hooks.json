@@ -1,26 +1,97 @@
 {
-  "description": "Archive: load task memory into context and log turns as episodes (ADR-0018).",
+  "description": "Archive: one memory session per conversation and subagent, task memory in context, turns logged (ADR-0018).",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "SessionStart"], "timeout": 15 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "SessionStart"
+            ],
+            "timeout": 15
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
       {
-        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "UserPromptSubmit"], "timeout": 15 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "UserPromptSubmit"
+            ],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_archive_archive__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "PreToolUse"
+            ],
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "Stop"], "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "Stop"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "SubagentStop"
+            ],
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [
       {
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": "archive", "args": ["hook", "SessionEnd"], "timeout": 5 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "archive",
+            "args": [
+              "hook",
+              "SessionEnd"
+            ],
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

@@ -78,3 +78,40 @@ def test_run_never_fails(monkeypatch, tmp_path):
     assert hooks.run("UserPromptSubmit", io.StringIO("[1]"), out) == 0
     assert hooks.run("UserPromptSubmit", io.StringIO('{"prompt": "x"}'), out) == 0
     assert out.getvalue() == ""
+
+
+def test_claude_key_per_session_and_subagent(monkeypatch):
+    monkeypatch.delenv("ARCHIVE_SESSION", raising=False)
+    assert hooks.claude_key({"session_id": "abc"}) == "claude-code:abc"
+    assert hooks.claude_key({"session_id": "abc", "agent_id": "a1"}) == "claude-code:abc/agent:a1"
+    monkeypatch.setenv("ARCHIVE_SESSION", "fallback")
+    assert hooks.claude_key({}) == "fallback"  # no session id: the project rule
+
+
+def test_pretooluse_tags_archive_calls_without_daemon():
+    c = FakeClient(None)
+    data = {
+        "session_id": "abc",
+        "agent_id": "a1",
+        "tool_name": "mcp__plugin_archive_archive__task_start",
+        "tool_input": {"title": "Sub task"},
+    }
+    out = json.loads(_run("PreToolUse", data, c))["hookSpecificOutput"]
+    assert out["hookEventName"] == "PreToolUse" and "permissionDecision" not in out
+    assert out["updatedInput"] == {
+        "title": "Sub task",
+        "_archive_session": "claude-code:abc/agent:a1",
+    }
+    assert c.events == [] and c.spawned == 0
+    assert _run("PreToolUse", {**data, "tool_name": "Bash"}, c) == ""
+    assert _run("PreToolUse", {**data, "tool_input": "x"}, c) == ""
+
+
+def test_subagent_stop_ends_only_the_subagent_task():
+    c = FakeClient({"ready": True})
+    assert _run("SubagentStop", {"session_id": "abc", "agent_id": "a1"}, c) == ""
+    assert c.events == [("claude-code:abc/agent:a1", "session_end", {"max_chars": hooks.MAX_CHARS})]
+    _run("SubagentStop", {"session_id": "abc"}, c)  # no agent id: never end the main task
+    assert len(c.events) == 1
+    _run("UserPromptSubmit", {"session_id": "abc", "prompt": "hi"}, c)
+    assert c.events[-1][0] == "claude-code:abc"
