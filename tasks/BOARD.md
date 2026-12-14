@@ -23,6 +23,9 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-117](T-117-improve-answers.md) | Raise AMB answer accuracy: dev-only diagnosis and fixes | manager | T-116 | in_progress |
 | [T-124](T-124-embeddinggemma-default.md) | Embedder comparison; Archive v6 = EmbeddingGemma default, optional two-stage rerank (ADR-0017); held-out AMB runs of v6 (`docs/RESULTS.md` §10) | manager | T-120 | done (code); held-out queue running |
 | [T-125](T-125-graph-temporal.md) | Graph and temporal improvements for v7: graph ablation, rule-based date resolution, date and topic nodes (dev only) | manager | T-124 | in_progress |
+| [T-126](T-126-plugin-core.md) | Plugin core (ADR-0018): daemon, agent write tools, MCP connector, Python client, code memos | manager | T-106 | in_progress |
+| [T-127](T-127-claude-code-plugin.md) | Claude Code plugin: MCP connector, hooks that inject Limbo and log turns, skill, marketplace | manager | T-126 | in_progress |
+| [T-128](T-128-agent-adapters.md) | Hermes and OpenClaw adapters over the daemon API | manager | T-126 | todo |
 
 ## Approvals log
 
@@ -40,6 +43,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-12-12 | Held-out queue order: LoCoMo and LongMemEval 32k ahead of the Qdrant and BM25 baselines | Accepted | Unal |
 | 2026-12-12 | Next work: graph and temporal improvements (T-125), tuned on dev only, frozen as v7 before any held-out run | Accepted | Unal |
 | 2026-12-14 | Branch `2204a` cut from `main` at `a8decbe`: the TÜBİTAK 2204-A line (benchmarks and retention only; new features go to `main`); rule in CLAUDE.md; GitHub branch protection to be set by Unal | Accepted | Unal |
+| 2026-12-14 | ADR-0018: plugin core (daemon, agent write tools, official `mcp` package as extra `mcp`, code memos, Claude Code plugin); steps 1 and 2 now, Hermes/OpenClaw later; never touch branch `2204a` | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
@@ -53,3 +57,4 @@ Single source of truth for task status. Only the manager edits this file. Status
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
 | manager | Run the v7 candidate's answer-side changes (date-ordered slot, resolved dates) on a small dev API sample before freezing | T-125 |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
+| manager | Eval: do code nodes (T-126 indexer) crowd Limbo on non-code tasks? TaskWorld dev with an indexed repo added to the graph | Proposed |
