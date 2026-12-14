@@ -24,6 +24,7 @@ cd $env:TEMP\archive-src
 git checkout claude/nifty-sagan-egu98r
 Invoke-WebRequest https://raw.githubusercontent.com/BL4z3es/installer/main/installer.py -OutFile installer.py
 py installer.py
+"installer exit code: $LASTEXITCODE"
 env\Scripts\python main.py
 $env:PATH = "$PWD\env\Scripts;$env:PATH"
 archive --help
@@ -31,7 +32,7 @@ archive --help
 
 `installer.py` (BL4z3es/installer) creates `env\`, installs `requirements.txt` and runs `main.py`. If it asks for a package name, accept the suggestion and report it.
 
-PASS if the install finishes without building any package from source (look for "Building wheel" in the output), `main.py` ends with "Archive environment is ready." and `archive --help` lists `demo, daemon, mcp, hook, call, index`. Record `py --version` and `python -c "import platform; print(platform.machine())"`.
+PASS if the installer exit code is 0, the install finishes without building any package from source (look for "Building wheel" in the output), `main.py` ends with "Archive environment is ready." and `archive --help` lists `demo, daemon, mcp, hook, call, index`. Record `py --version` and `python -c "import platform; print(platform.machine())"`.
 
 ## 2. Test suite
 
