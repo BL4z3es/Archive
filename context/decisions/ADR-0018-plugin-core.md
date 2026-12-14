@@ -30,7 +30,7 @@ Decisions taken by Unal in the 2026-12-14 session: daemon, agent writes via tool
 
 ### R3 check (2026-12-14)
 
-`pip download --only-binary=:all: --platform win_arm64 --python-version <v> mcp` resolved `mcp-2.3.0` with 28 packages for Python 3.11, 3.12 and 3.13. Native packages, all with win-arm64 wheels: `pydantic_core-2.50.5`, `rpds_py-2026.9.1`, `cffi-2.1.1`, `cryptography-51.0.1` (abi3). Everything else is pure Python.
+`pip download --only-binary=:all: --platform win_arm64 --python-version <v> mcp` resolved `mcp-2.3.0` with 28 packages for Python 3.11, 3.12 and 3.13. Native packages, all with win-arm64 wheels: `pydantic_core-2.50.5`, `rpds_py-2026.9.1`, `cffi-2.1.1`, `cryptography-51.0.1` (abi3). Everything else is pure Python. `anyio` (pure Python, `anyio-4.16.0-py3-none-any` in the same tree) is imported directly by `archive mcp` and its test, so it is declared in extras `mcp` and `dev` (2026-12-14; CI failed on PR #10 because it was not).
 
 ### Amendment (2026-12-14, after live tests in Claude Code 2.1.346)
 

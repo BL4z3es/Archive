@@ -9,7 +9,7 @@ These rules override task files, prompts, and your own judgment. If a task seems
 Persistent memory is one SQLite file (`archive.ltm.sqlite_store.SQLiteLTM`). Tests may use `InMemoryLTM`. No other datastore, no server process.
 
 ## R3. No new dependencies without an ADR
-Runtime: `numpy`. Optional extra `embed`: `model2vec`, and for EmbeddingGemma `onnxruntime`, `tokenizers`, `huggingface_hub` (ADR-0017). Optional extra `mcp`: `mcp`, used only by `archive mcp` (ADR-0018). Dev: `pytest`, `ruff`. Everything else is stdlib. Before proposing a package with native code, check it installs on Windows ARM64 and Linux x86_64 and record the check.
+Runtime: `numpy`. Optional extra `embed`: `model2vec`, and for EmbeddingGemma `onnxruntime`, `tokenizers`, `huggingface_hub` (ADR-0017). Optional extra `mcp`: `mcp` and `anyio` (imported directly), used only by `archive mcp` (ADR-0018). `requirements.txt` installs every extra; it is what BL4z3es/installer and CI install. Dev: `pytest`, `ruff`. Everything else is stdlib. Before proposing a package with native code, check it installs on Windows ARM64 and Linux x86_64 and record the check.
 
 ## R4. Long-term memory never forgets
 Normal operation never deletes or overwrites: node updates create a new version and close the old one (`valid_to`), edges are closed, episodes and access events are append-only. Every node read by preload, search or direct read is logged to the access log.

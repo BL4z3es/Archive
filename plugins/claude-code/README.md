@@ -10,7 +10,7 @@ Gives Claude Code the Archive three-tier memory (ADR-0018): one long-term graph 
    pip install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"
    ```
 
-   Windows: run this in the Python environment whose `Scripts` folder is on PATH, or use `pipx install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"`. Check with `archive daemon status`.
+   Windows: run this in the Python environment whose `Scripts` folder is on PATH, or use `pipx install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"`. From a clone of the repository, `py installer.py` ([BL4z3es/installer](https://github.com/BL4z3es/installer)) sets up `env\` with everything, and `env\Scripts\python main.py` checks it; then put `env\Scripts` on PATH. Check with `archive daemon status`.
 
 2. In Claude Code:
 

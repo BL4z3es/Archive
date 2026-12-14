@@ -54,14 +54,17 @@ Archive/
 No containers (R14). Python 3.11+.
 
 ```bash
-python3 -m venv env && env/bin/pip install -e ".[dev,embed]"
+python3 installer.py                           # BL4z3es/installer (download: README Quick start): env/ + requirements.txt + main.py check
+python3 -m venv env && env/bin/pip install -r requirements.txt   # same, without the installer
 env/bin/python -m ruff check . && env/bin/python -m ruff format --check .
 env/bin/python -m pytest                       # all; -m "not slow" skips model downloads
 env/bin/python -m evals.run --suite smoke      # writes evals/reports/<date>-<sha>-smoke.md
 env/bin/python scripts/fetch_public.py longmemeval locomo
 ```
 
-Windows (Unal's laptop, ARM64): `py -m venv env`, then `env\Scripts\python -m ...` with the same arguments.
+Windows (Unal's laptop, ARM64): `py installer.py` (or `py -m venv env` and `env\Scripts\pip install -r requirements.txt`), then `env\Scripts\python -m ...` with the same arguments.
+
+CI (`.github/workflows/check.yml`): `check` installs `requirements.txt` and runs `main.py`, ruff, pytest and the smoke eval; `minimal` installs only `.[dev]` (optional parts must skip, not fail); `windows-arm64` runs the tests on Unal's platform. A new dependency goes into `pyproject.toml` (an ADR first, R3) and is then installed everywhere through `requirements.txt`.
 
 ## How work is organised
 

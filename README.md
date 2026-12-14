@@ -40,9 +40,17 @@ Clearing Limbo on task change is the largest single effect (LoCoMo 4k recall 0.6
 
 ## Quick start
 
+Setup with [BL4z3es/installer](https://github.com/BL4z3es/installer): it creates `env/`, installs `requirements.txt` (everything: dev, embed, mcp), then runs `main.py`, which checks every dependency and names any that is missing.
+
 ```bash
-python3 -m venv env
-env/bin/pip install -e ".[dev,embed]"
+curl -fsSLo installer.py https://raw.githubusercontent.com/BL4z3es/installer/main/installer.py
+python3 installer.py                    # Windows: py installer.py
+env/bin/python main.py                  # "Archive environment is ready."
+```
+
+Without the installer: `python3 -m venv env && env/bin/pip install -r requirements.txt`.
+
+```bash
 env/bin/python -m pytest
 env/bin/python -m evals.run --suite smoke
 env/bin/python -m archive demo          # the three tiers on a small bilingual scenario
