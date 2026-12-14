@@ -6,7 +6,7 @@ You are working on **Archive**, a research proof of concept of a three-tier memo
 
 The branch `2204a` is the TÜBİTAK 2204-A paper line: Archive v6 as benchmarked, the benchmark harnesses and the retention evaluations. Scope and rules: `docs/2204A.md` on that branch.
 
-- **Never commit, push, merge or rebase onto `2204a`** unless Unal explicitly asks for that branch in the current session. It is protected on GitHub (pull requests only, no force-push, no deletion).
+- **Never commit, push, merge or rebase onto `2204a`** unless Unal explicitly asks for that branch in the current session. Unal is to protect it on GitHub (pull requests only, no force-push, no deletion); until then this rule is the only guard.
 - New features (coding tasks, repo memory, integrations, storage formats) go to `main` or a feature branch, never to `2204a`.
 - Do not change the v6 config (`evals/amb/provider.py` `v6`, `evals/configs/frozen.json`, EmbeddingGemma float32 vectors) or reported numbers in `docs/RESULTS.md` on any branch without an ADR; the paper's numbers depend on them.
 - Changes flow `2204a` -> `main`, never `main` -> `2204a` wholesale.
