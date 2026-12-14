@@ -183,15 +183,36 @@ The preload hot path was profiled and rebuilt (search indexes and read caches; `
 
 Archive v6 (EmbeddingGemma, ADR-0017; locked 2026-12-08) as AMB provider `archive`. Held-out data only: LoCoMo conversations 3-10 (1,307 questions), LongMemEval test split (399 questions, ADR-0015). Answer model Kimi K3.1 Pro, judge Mistral Large 4 (NVIDIA NIM, low reasoning effort); the baselines run with the same models on the same questions. Outputs: `/home/user/amb-runs/outputs` (not committed: they contain benchmark text).
 
-| Run | Window | LoCoMo (1,307) | LongMemEval (399) | Median context tokens |
+| Run | Window | LoCoMo (1,307) | LongMemEval (399) | Median context tokens (LoCoMo / LME) |
 |---|---|---|---|---|
 | **Archive v6** | 16k | **0.913** (1,193) | **0.950** (379) | 10,328 / 8,803 |
+| Archive v6 | 32k | 0.914 (1,195) | 0.945 (377) | 19,856 / 16,866 |
 | Archive v3 | 8k | 0.843 (1,102) | - | 4,999 |
-| AMB bm25 | 8k | 0.657 (858) | queued | 4,989 |
-| Qdrant hybrid | 8k | queued | - | - |
-| Archive v6 | 4k / 8k / 32k | queued (32k running) | queued | - |
+| Qdrant hybrid (AMB, dense + sparse) | 8k | 0.707 | - | 4,366 |
+| AMB bm25 | 8k | 0.657 (858) | 0.629 | 4,989 / 5,071 |
+| Archive v6 | 8k / 4k | running / queued | queued | - |
 
-Paired on the same LoCoMo questions: v6 16k vs bm25 8k, 361 only-v6 correct vs 26 only-bm25; v6 vs v3, 115 fixed vs 24 broken.
+Doubling the window from 16k to 32k changes nothing (LoCoMo 20 fixed / 18 broken, LongMemEval 5 / 7): accuracy plateaus at about 9-10k tokens of context. Baselines ran at 8k; the equal-window comparison is v6 at 8k (running).
+
+By category, held-out, same models:
+
+| LoCoMo category | Qdrant 8k | bm25 8k | Archive v6 16k |
+|---|---|---|---|
+| open-domain (727) | 0.883 | 0.849 | 0.964 |
+| temporal (258) | 0.252 | 0.213 | 0.853 |
+| "single-hop" = multi-evidence (239) | 0.707 | 0.590 | 0.912 |
+| "multi-hop" = inference (83) | 0.578 | 0.542 | 0.651 |
+
+| LongMemEval type | bm25 8k | Archive v6 16k |
+|---|---|---|
+| multi-session (106) | 0.481 | 0.915 |
+| temporal-reasoning (106) | 0.406 | 0.915 |
+| knowledge-update (62) | 0.790 | 0.968 |
+| single-session user / assistant / preference | 0.946 / 0.889 / 0.625 | 1.000 / 1.000 / 1.000 |
+
+The temporal gap to the baselines is partly a property of what each system shows the model: Archive's blocks carry the date each turn was said; AMB's chunk baselines pass raw text without session dates. Report it as such.
+
+Paired on the same LoCoMo questions: v6 16k vs bm25 8k, 361 only-v6 correct vs 26 only-bm25; v6 16k vs Qdrant 8k, 291 vs 22; v6 vs v3, 115 fixed vs 24 broken.
 
 **Reference only (different models).** Hindsight's published AMB answer files (Gemini 3.1 Pro answers, Gemini 2.5 Flash-Lite judges), restricted to the same questions: LoCoMo 0.918 at 37.5k mean context tokens, LongMemEval 0.942 at 43.6k. Archive v6 reaches comparable accuracy at about a quarter of the context. The models differ, so this is not a ranking; a same-model run needs Gemini access (Proposed, OpenRouter).
 
