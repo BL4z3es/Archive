@@ -12,6 +12,9 @@ Judge: OMB_JUDGE_LLM / OMB_JUDGE_MODEL, exactly as `evals.amb.run`; pacing by th
 same process-wide OMB_RPM throttle. The judge prompt is the dataset's own (AMB's
 `get_judge_prompt_fn` or `build_judge_prompt`), as in a normal run. Resumable: an
 existing <out.json> is read and its graded questions are skipped.
+
+REJUDGE_ONLY_DEFERRED=1 grades only rows a deferred-judge run left as "DEFERRED"
+(`OMB_JUDGE_LLM=defer`) and keeps every other verdict as it is.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.amb.run import ENDPOINTS, _compat_llm, stub_optional
+from evals.amb.run import DEFERRED, ENDPOINTS, _compat_llm, stub_optional
 
 
 def _judge_and_prompt(dataset_name: str):
@@ -60,11 +63,14 @@ def main(argv: list[str] | None = None) -> int:
             done = {r["query_id"]: r for r in json.load(fh)["results"]}
     lock = threading.Lock()
     rows = data["results"]
+    only_deferred = os.environ.get("REJUDGE_ONLY_DEFERRED") == "1"
 
     def grade(row: dict) -> dict:
         if row["query_id"] in done:
             return done[row["query_id"]]
         out = dict(row, correct_prev=row.get("correct"), judge_reason_prev=row.get("judge_reason"))
+        if only_deferred and row.get("judge_reason") != DEFERRED:
+            return out  # graded at answer time by the current judge
         if not (row.get("context") or "").strip() and data.get("mode") == "rag":
             return out  # AMB marks an empty context wrong without asking the judge
         res = judge.score(

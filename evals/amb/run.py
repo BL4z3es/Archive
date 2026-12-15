@@ -77,19 +77,85 @@ LENIENT = {"rewind", "nvidia"}
 _TRANSIENT = ("429", "rate", "502", "503", "504", "timeout", "overloaded", "quota", "connection")
 
 # Requests per minute the endpoint allows (NIM: 20). Enforced before each call, so
-# threads queue instead of hitting 429s; process-wide, shared by answer and judge.
+# threads queue instead of hitting 429s. NIM limits each model separately, so the
+# throttle is per model: OMB_RPM is the default and OMB_RPM_MODELS="model=rpm,..."
+# overrides it. With OMB_RPM_DIR set, the slots live in one small file per model,
+# shared by every process on the machine (flock), so parallel runs share the quota
+# instead of each taking it whole.
 _RPM_LOCK = threading.Lock()
-_NEXT_SLOT = [0.0]
+_NEXT_SLOT: dict[str, float] = {}
 
 
-def _throttle(rpm: float) -> None:
-    interval = 60.0 / rpm
-    with _RPM_LOCK:
-        now = time.monotonic()
-        start = max(now, _NEXT_SLOT[0])
-        _NEXT_SLOT[0] = start + interval
+def _model_rpm(model: str, rpm: float) -> float:
+    for item in os.environ.get("OMB_RPM_MODELS", "").split(","):
+        name, _, value = item.rpartition("=")
+        if name and name == model:
+            return float(value)
+    return rpm
+
+
+def _slot_file(model: str) -> str | None:
+    shared = os.environ.get("OMB_RPM_DIR")
+    if not shared:
+        return None
+    import hashlib
+
+    os.makedirs(shared, exist_ok=True)
+    return os.path.join(shared, hashlib.sha1(model.encode()).hexdigest()[:16])
+
+
+def _slots(model: str, rpm: float, update) -> tuple[float, float]:
+    """Read and update (next_slot, interval, last_widened) for `model` under a lock,
+    shared by every process when OMB_RPM_DIR is set. `update(state, floor)` returns the
+    new state; the result is (next_slot, interval) as they were before it."""
+    floor = 60.0 / _model_rpm(model, rpm)
+    path = _slot_file(model)
+    if path is None:
+        with _RPM_LOCK:
+            cur = _NEXT_SLOT.get(model) or (0.0, floor, 0.0)
+            _NEXT_SLOT[model] = update(cur, floor)
+        return cur[0], cur[1]
+    import fcntl
+
+    with _RPM_LOCK, open(path, "a+", encoding="ascii") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.seek(0)
+        try:
+            vals = [float(x) for x in fh.read().split()]
+            cur = (vals[0], max(vals[1], floor), vals[2] if len(vals) > 2 else 0.0)
+        except (ValueError, IndexError):
+            cur = (0.0, floor, 0.0)
+        new = update(cur, floor)
+        fh.seek(0)
+        fh.truncate()
+        fh.write(" ".join(repr(x) for x in new))
+    return cur[0], cur[1]
+
+
+def _throttle(rpm: float, model: str = "") -> None:
+    """Wait for this model's next request slot. The spacing adapts: a 429 widens it by
+    half (at most once per current interval, so a burst of in-flight failures counts
+    once), each success narrows it by 10% down to the OMB_RPM floor. A run settles at
+    whatever rate the endpoint really allows instead of burning retries."""
+    now = time.time()
+    nxt, _ = _slots(model, rpm, lambda c, f: (max(time.time(), c[0]) + c[1], c[1], c[2]))
+    start = max(now, nxt)
     if start > now:
         time.sleep(start - now)
+
+
+def _widen(c, f):
+    now = time.time()
+    if now - c[2] < c[1]:
+        return c
+    return (c[0], min(c[1] * 1.5, 60.0), now)
+
+
+def _rate_feedback(rpm: float, model: str, limited: bool) -> None:
+    if limited:
+        _slots(model, rpm, _widen)
+    else:
+        _slots(model, rpm, lambda c, f: (c[0], max(f, c[1] * 0.9), c[2]))
 
 
 # OMB_REPLY_CACHE=<sqlite file>: every valid parsed reply is stored under a hash of
@@ -167,7 +233,7 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int | No
     # whole run under sustained NVIDIA 429s (2026-12-14); backoff is capped at 300 s.
     attempts = attempts or int(os.environ.get("OMB_ATTEMPTS", "20"))
     for attempt in range(attempts):
-        _throttle(rpm)
+        _throttle(rpm, model)
         try:
             r = client.chat.completions.create(
                 model=model,
@@ -176,6 +242,7 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int | No
                 response_format=body,
                 extra_body=extra or None,
             )
+            _rate_feedback(rpm, model, False)
             data = parse_reply(r.choices[0].message.content or "")
             if isinstance(data, dict) and all(k in data for k in schema.required):
                 _cache_put(key, data)
@@ -207,11 +274,36 @@ def lenient_generate(client, model: str, prompt: str, schema, attempts: int | No
                     time.sleep(delay)
                     continue
                 raise
+            if "429" in str(e) or "rate" in str(e).lower():
+                _rate_feedback(rpm, model, True)
             resp = getattr(e, "response", None)
             wait = resp.headers.get("retry-after") if resp is not None else None
             time.sleep(min(float(wait), 3600.0) if wait and wait.isdigit() else delay)
             delay = min(delay * 2, 300.0)
     raise RuntimeError(f"{model}: failed after {attempts} attempts: {last}")
+
+
+DEFERRED = "DEFERRED"
+
+
+class DeferredJudgeLLM:
+    """OMB_JUDGE_LLM=defer: answer now, grade later (ADR-0018).
+
+    Every verdict is `correct=False, reason="DEFERRED"`; `python -m evals.amb.rejudge`
+    with REJUDGE_ONLY_DEFERRED=1 grades exactly those rows with the real judge. This
+    lets answer runs use an answer model's whole rate limit while the judge, limited
+    separately, catches up from the stored answers.
+    """
+
+    def __init__(self, model: str | None = None) -> None:
+        self._model = model or "deferred"
+
+    @property
+    def model_id(self) -> str:
+        return "defer:deferred"
+
+    def generate(self, prompt, schema):
+        return {"correct": False, "reason": DEFERRED}
 
 
 def _compat_llm(name: str):
@@ -306,6 +398,7 @@ def main() -> None:
     from evals.amb.claude_llm import ClaudeAgentLLM
 
     amb_llm.REGISTRY["claude"] = ClaudeAgentLLM
+    amb_llm.REGISTRY["defer"] = DeferredJudgeLLM
     from memory_bench.cli import app
 
     app(prog_name="python -m evals.amb.run")
