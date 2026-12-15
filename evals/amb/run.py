@@ -152,6 +152,11 @@ def _widen(c, f):
 
 
 def _rate_feedback(rpm: float, model: str, limited: bool) -> None:
+    # OMB_RPM_ADAPT=0 keeps the spacing fixed. Use it when the endpoint's 429s come from
+    # its own load rather than from this client's rate (NIM, Dec 15: 429s even at one
+    # request a minute), where slowing down only lowers throughput.
+    if os.environ.get("OMB_RPM_ADAPT", "1") == "0":
+        return
     if limited:
         _slots(model, rpm, _widen)
     else:
