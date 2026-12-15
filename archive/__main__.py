@@ -140,6 +140,9 @@ def daemon(action: str) -> int:
         return serve(settings)
     client = ArchiveClient(settings, autostart=action == "start")
     if action == "stop":
+        if settings.remote:
+            print(f"hosted daemon at {settings.url}: stop it where it runs")
+            return 1
         print("stopped" if client.shutdown() else "not running")
         return 0
     try:

@@ -5,6 +5,9 @@ mem = ArchiveClient().session("my-agent")       # starts the daemon if needed
 mem.call("task_start", title="Fix the flaky CI test", steps=["Reproduce", "Patch"])
 mem.call("memory_remember", label="CI runner", text="GitHub Actions, ubuntu-24.04")
 print(mem.call("ltm_search", query="CI"))
+
+With `ARCHIVE_URL` (and `ARCHIVE_TOKEN`) set, the client uses that hosted daemon:
+it never starts, restarts or stops one.
 """
 
 from __future__ import annotations
@@ -22,6 +25,8 @@ from archive.service.config import Settings, build_id
 
 # Never send local daemon traffic through HTTP(S)_PROXY.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# A hosted daemon (ARCHIVE_URL) is a normal remote service: proxies apply.
+_REMOTE_OPENER = urllib.request.build_opener()
 
 
 class DaemonUnavailable(RuntimeError):
@@ -38,7 +43,7 @@ class ArchiveClient:
         timeout: float = 300.0,
     ) -> None:
         self.settings = settings or Settings.from_env()
-        self.autostart = autostart
+        self.autostart = autostart and not self.settings.remote
         self.start_timeout = start_timeout
         self.timeout = timeout
         self._checked_build = False
@@ -53,20 +58,25 @@ class ArchiveClient:
     def _request(
         self, method: str, path: str, body: dict | None = None, timeout: float | None = None
     ) -> dict[str, Any]:
-        info = self._info()
-        if not info:
-            raise DaemonUnavailable(f"no daemon ({self.settings.info_path} missing)")
+        if self.settings.remote:
+            base, token, opener = self.settings.url, self.settings.token, _REMOTE_OPENER
+        else:
+            info = self._info()
+            if not info:
+                raise DaemonUnavailable(f"no daemon ({self.settings.info_path} missing)")
+            base, token = f"http://127.0.0.1:{int(info['port'])}", info["token"]
+            opener = _OPENER
         req = urllib.request.Request(
-            f"http://127.0.0.1:{int(info['port'])}{path}",
+            f"{base}{path}",
             data=None if body is None else json.dumps(body).encode("utf-8"),
             method=method,
             headers={
-                "Authorization": f"Bearer {info['token']}",
+                "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
             },
         )
         try:
-            with _OPENER.open(req, timeout=timeout or self.timeout) as resp:
+            with opener.open(req, timeout=timeout or self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")
@@ -131,7 +141,7 @@ class ArchiveClient:
 
     def _stale(self, h: dict[str, Any]) -> bool:
         """True (after stopping it) if the daemon runs older sources than this client."""
-        if self._checked_build or not self.autostart:
+        if self._checked_build or not self.autostart or self.settings.remote:
             return False
         self._checked_build = True
         if int(h.get("build") or 0) >= build_id():
@@ -159,6 +169,8 @@ class ArchiveClient:
         return str(self._request("POST", f"/v1/hook/{name}", body, timeout=timeout)["context"])
 
     def shutdown(self) -> bool:
+        if self.settings.remote:
+            return False  # a hosted daemon is stopped where it runs, not by its clients
         try:
             self._request("POST", "/v1/shutdown", {}, timeout=5.0)
             return True

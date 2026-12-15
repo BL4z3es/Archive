@@ -4,6 +4,9 @@
 
 Listens on 127.0.0.1 (random port) and writes `daemon.json` (pid, port, token)
 to `ARCHIVE_HOME`. Every request needs `Authorization: Bearer <token>`.
+Hosted (`ARCHIVE_PORT` and `ARCHIVE_TOKEN` set, a reverse proxy in front, clients
+with `ARCHIVE_URL`): the port and token are fixed and `/v1/shutdown` is refused,
+so a client cannot stop the daemon its service manager runs.
 All store and embedder work runs on one worker thread: the SQLite connection
 is bound to the thread that made it, and one writer keeps results
 deterministic (R6). The model loads on that thread while the HTTP server
@@ -209,6 +212,7 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     engine: Engine
     token: str
+    hosted: bool = False
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -293,6 +297,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, {"context": eng.event(session, name, data)})
         elif self.path == "/v1/shutdown":
+            if self.server.hosted:
+                self._send(403, {"error": "hosted daemon: stop it with its service manager"})
+                return
             self._send(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
         else:
@@ -360,9 +367,10 @@ def serve(
         lock.release()
         return 0
     engine = Engine(settings, **engine_kwargs)
-    server = _Server(("127.0.0.1", port), _Handler)
+    server = _Server(("127.0.0.1", port or settings.port), _Handler)
     server.engine = engine
-    server.token = secrets.token_urlsafe(32)
+    server.token = settings.token or secrets.token_urlsafe(32)
+    server.hosted = bool(settings.token)
     info = {
         "pid": os.getpid(),
         "port": server.server_address[1],

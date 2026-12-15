@@ -74,6 +74,8 @@ pip install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"
 | OpenClaw | memory plugin, see [`plugins/openclaw/README.md`](plugins/openclaw/README.md) |
 | Python agents | `from archive.service.client import ArchiveClient`; `ArchiveClient().session("my-agent").call("task_start", title=...)` |
 
+**Hosted Archive** (one memory on a server, agents on your other machines): run `archive daemon run` there under systemd with `ARCHIVE_PORT` and `ARCHIVE_TOKEN` behind an HTTPS proxy, then set `ARCHIVE_URL=https://<server>/<prefix>` and `ARCHIVE_TOKEN` where the agents run (the plugin and `archive mcp` pick them up). See [`context/API.md`](context/API.md) §7.1.
+
 The daemon starts on first use (`archive daemon status` shows it). Memory lives in `~/.archive` (`ARCHIVE_HOME`), outside the repository. Archive never deletes: do not paste secrets into logged turns (`ARCHIVE_LOG_TURNS=0` stops turn logging). Index a Python repository with `archive index <path>`. API: [`context/API.md`](context/API.md) §7.
 
 ## Read order

@@ -149,6 +149,8 @@ class MemorySystem:
 
 `ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `daemon.log`, `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_LOG_TURNS` (default `1`), `ARCHIVE_STOP_NUDGE` (default `1`), `ARCHIVE_SESSION`.
 
+Hosted daemon (one Archive on a server, agents on other machines): the daemon runs under a service manager with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN` (fixed token), behind an HTTPS reverse proxy; it then refuses `/v1/shutdown` (403). Clients (`archive mcp`, hooks, `archive call`, `ArchiveClient`) set `ARCHIVE_URL` (the proxied base URL, a path prefix is fine) and `ARCHIVE_TOKEN`: they never start, restart or stop a daemon and need no local `ARCHIVE_HOME`. `code_index` and `file_changed` paths are read on the server, so code indexing covers only repositories checked out there.
+
 Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CLAUDE_PROJECT_DIR`; else `<host>:<realpath(cwd)>` (`archive.service.config.session_key`). Claude Code overrides this per conversation: hooks use `claude-code:<session_id>[/agent:<agent_id>]` (`archive.service.hooks.claude_key`), and the PreToolUse hook adds that key to every Archive tool call as the hidden argument `_archive_session`, which `archive mcp` removes and routes by.
 
 ### 7.2 Daemon HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
@@ -159,7 +161,7 @@ Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CL
 | `GET /v1/tools` | - | `{tools: [OpenAI function specs]}` = `TOOL_SPECS` + `AGENT_SPECS` |
 | `POST /v1/call` | `{session, tool, args}` | `{text}`; never an HTTP error for bad model input ("error: ...") |
 | `POST /v1/hook/{event}` | `{session, max_chars?, ...}` | `{context}`; events below |
-| `POST /v1/shutdown` | - | `{ok}` |
+| `POST /v1/shutdown` | - | `{ok}`; 403 on a hosted daemon (`ARCHIVE_TOKEN` set) |
 
 Errors: 401 bad token, 400 bad body, 404 unknown route or event, 413 body over 4 MiB.
 

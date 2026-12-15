@@ -211,3 +211,48 @@ def test_index_interleaves_and_edit_reindexes(running, tmp_path):
     assert client.call(
         "a", "ltm_node", {"node_id": "code:" + tmp_path.name + ":plain.py:g"}
     ).startswith("not found")
+
+
+def test_hosted_daemon_and_remote_client(tmp_path):
+    """ARCHIVE_PORT/ARCHIVE_TOKEN on the daemon, ARCHIVE_URL/ARCHIVE_TOKEN on the client."""
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    hosted = Settings(home=tmp_path / "srv", embedder="hashing", token="fixed-token", port=port)
+    t, server = _start(hosted)
+    assert server.server_address[1] == port and server.token == "fixed-token"
+    try:
+        remote = Settings(
+            home=tmp_path / "client", url=f"http://127.0.0.1:{port}", token="fixed-token"
+        )
+        client = ArchiveClient(remote)  # autostart requested, but a remote client never spawns
+        assert client.autostart is False
+        assert client.ensure()["ready"]
+        assert "memory_remember" in {f["function"]["name"] for f in client.tools()}
+        assert not client.call("s1", "memory_remember", {"label": "x", "text": "y"}).startswith(
+            "error:"
+        )
+        assert client.shutdown() is False  # clients never stop a hosted daemon
+        assert not (tmp_path / "client").exists()  # nothing local: no daemon.json, no spawn
+        wrong = ArchiveClient(Settings(home=tmp_path / "c2", url=remote.url, token="nope"))
+        assert wrong.health() is None
+        with pytest.raises(DaemonUnavailable, match="403"):
+            client._request("POST", "/v1/shutdown", {})
+        assert client.health() is not None
+    finally:
+        server.shutdown()
+        t.join(10)
+
+
+def test_remote_settings_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("ARCHIVE_HOME", str(tmp_path))
+    monkeypatch.setenv("ARCHIVE_URL", "https://mcp.example.com/archive/")
+    monkeypatch.setenv("ARCHIVE_TOKEN", " t0k ")
+    monkeypatch.setenv("ARCHIVE_PORT", "8042")
+    s = Settings.from_env()
+    assert (s.url, s.token, s.port) == ("https://mcp.example.com/archive", "t0k", 8042)
+    assert s.remote
+    monkeypatch.delenv("ARCHIVE_URL")
+    assert Settings.from_env().remote is False

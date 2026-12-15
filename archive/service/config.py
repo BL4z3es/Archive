@@ -10,6 +10,9 @@ Stdlib only: hooks import this module and must start fast (no numpy).
 | `ARCHIVE_LOG_TURNS` | `1` | `0` stops hooks from logging prompts and replies as episodes |
 | `ARCHIVE_STOP_NUDGE` | `1` | `0` stops the end-of-turn memory check (Claude Code Stop hook) |
 | `ARCHIVE_SESSION` | unset | session key; else `<host>:<project dir or cwd>` |
+| `ARCHIVE_URL` | unset | client: use the hosted daemon at this URL; never start one |
+| `ARCHIVE_TOKEN` | unset | client: token for `ARCHIVE_URL`; daemon: fixed token (hosted) |
+| `ARCHIVE_PORT` | `0` (random) | daemon: fixed 127.0.0.1 port for a reverse proxy (hosted) |
 """
 
 from __future__ import annotations
@@ -35,6 +38,9 @@ class Settings:
     profile: str = DEFAULT_PROFILE
     log_turns: bool = True
     stop_nudge: bool = True
+    url: str = ""
+    token: str = ""
+    port: int = 0
 
     @classmethod
     def from_env(cls, home: str | os.PathLike | None = None) -> Settings:
@@ -45,7 +51,15 @@ class Settings:
             profile=os.environ.get("ARCHIVE_PROFILE", "").strip() or DEFAULT_PROFILE,
             log_turns=_flag(os.environ.get("ARCHIVE_LOG_TURNS"), True),
             stop_nudge=_flag(os.environ.get("ARCHIVE_STOP_NUDGE"), True),
+            url=os.environ.get("ARCHIVE_URL", "").strip().rstrip("/"),
+            token=os.environ.get("ARCHIVE_TOKEN", "").strip(),
+            port=int(os.environ.get("ARCHIVE_PORT", "").strip() or 0),
         )
+
+    @property
+    def remote(self) -> bool:
+        """True when clients talk to a hosted daemon at `url` instead of a local one."""
+        return bool(self.url)
 
     @property
     def db_path(self) -> Path:
