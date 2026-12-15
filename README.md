@@ -40,15 +40,41 @@ Clearing Limbo on task change is the largest single effect (LoCoMo 4k recall 0.6
 
 ## Quick start
 
+Setup with [BL4z3es/installer](https://github.com/BL4z3es/installer): it creates `env/`, installs `requirements.txt` (everything: dev, embed, mcp), then runs `main.py`, which checks every dependency and names any that is missing.
+
 ```bash
-python3 -m venv env
-env/bin/pip install -e ".[dev,embed]"
+curl -fsSLo installer.py https://raw.githubusercontent.com/BL4z3es/installer/main/installer.py
+python3 installer.py                    # Windows: py installer.py
+env/bin/python main.py                  # "Archive environment is ready."
+```
+
+Without the installer: `python3 -m venv env && env/bin/pip install -r requirements.txt`.
+
+```bash
 env/bin/python -m pytest
 env/bin/python -m evals.run --suite smoke
 env/bin/python -m archive demo          # the three tiers on a small bilingual scenario
 ```
 
 Windows: `py -m venv env`, then `env\Scripts\pip ...` and `env\Scripts\python ...` with the same arguments.
+
+## Use as a plugin (ADR-0018)
+
+One background Archive per user holds one long-term graph for all your agents. Each agent session gets its own short-term memory and Limbo.
+
+```bash
+pip install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"   # puts `archive` on PATH
+```
+
+| Host | Setup |
+|---|---|
+| Claude Code | `/plugin marketplace add BL4z3es/Archive`, then `/plugin install archive@archive` (MCP tools + hooks that load memory before each prompt), see [`plugins/claude-code/README.md`](plugins/claude-code/README.md) |
+| Any MCP host (Cursor, Codex, Claude Desktop, ...) | stdio server: command `archive`, args `["mcp", "--host", "<host name>"]` |
+| Hermes Agent | `memory.provider: archive` in its config.yaml, see [`plugins/hermes/README.md`](plugins/hermes/README.md) |
+| OpenClaw | memory plugin, see [`plugins/openclaw/README.md`](plugins/openclaw/README.md) |
+| Python agents | `from archive.service.client import ArchiveClient`; `ArchiveClient().session("my-agent").call("task_start", title=...)` |
+
+The daemon starts on first use (`archive daemon status` shows it). Memory lives in `~/.archive` (`ARCHIVE_HOME`), outside the repository. Archive never deletes: do not paste secrets into logged turns (`ARCHIVE_LOG_TURNS=0` stops turn logging). Index a Python repository with `archive index <path>`. API: [`context/API.md`](context/API.md) §7.
 
 ## Read order
 

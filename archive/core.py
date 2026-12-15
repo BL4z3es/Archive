@@ -73,6 +73,7 @@ class MemorySystem:
         self.profile = profile
         self.counter = counter
         self.archive_tasks = archive_tasks
+        self._clock = clock
         self.stm = ShortTermMemory(clock=clock)
         self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
@@ -199,6 +200,39 @@ class MemorySystem:
         self.stm.start(task, built)
         self.limbo.clear()
         return self.limbo.preload(self.stm, self._rebudget().limbo_tokens)
+
+    def archive_task(self) -> str | None:
+        """Write the current task to long-term memory as a `task` node, or revise it if
+        it is already there, and link it to Limbo's nodes (`used`). The task stays
+        active (ADR-0018: a conversation that ends may be resumed). Returns its id."""
+        task = self.stm.task
+        if task is None or not self.archive_tasks:
+            return None
+        plan = "; ".join(f"[{s.status}] {s.text}" for s in self.stm.steps)
+        text = (task.instruction + (f" Plan: {plan}" if plan else "")).strip()
+        cur = self.store.get_node(task.id)
+        if cur is None:
+            self.remember(task.title, text, NodeKind.TASK, node_id=task.id)
+        elif cur.label != task.title or cur.text != text:
+            self.revise(task.id, label=task.title, text=text)
+        linked = {e.dst for e in self.store.edges_of(task.id, "out") if e.relation == "used"}
+        for nid in self.limbo.node_ids:
+            if nid not in linked and self.store.get_node(nid) is not None:
+                self.relate(task.id, "used", nid, 0.5)
+        return task.id
+
+    def end_task(self) -> str | None:
+        """Archive the current task (if `archive_tasks`) and clear STM and Limbo.
+
+        Returns the ended task's id, or None if no task was active (ADR-0018)."""
+        task = self.stm.task
+        if task is None:
+            return None
+        self._archive_current()
+        self.stm = ShortTermMemory(clock=self._clock)
+        self.limbo.clear()
+        self._budget = None
+        return task.id
 
     def add_step(self, text: str, *, refs: Sequence[str] = (), position: int | None = None) -> Step:
         self._require_task()

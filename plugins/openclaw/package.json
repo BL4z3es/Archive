@@ -1,0 +1,15 @@
+{
+  "name": "openclaw-archive-memory",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Archive memory plugin for OpenClaw (needs the archive daemon: pip install archive-memory[embed])",
+  "peerDependencies": {
+    "openclaw": ">=2026.3.24-beta.2"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ]
+  }
+}

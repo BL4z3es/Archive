@@ -1,19 +1,32 @@
-"""python -m archive demo [--embedder hashing|model2vec] [--profile small-8k]
+"""archive <command> (also `python -m archive <command>`)
 
-Walks a small bilingual scenario through the three tiers and prints what the
-model would see at each point: two tasks, a step refocus, a long-term search
-and the access history that long-term memory keeps.
+| Command | What it does |
+|---|---|
+| `demo [--embedder hashing] [--profile small-8k]` | Bilingual scenario through the three tiers |
+| `daemon {run,start,stop,status}` | The shared background Archive (ADR-0018) |
+| `mcp [--host NAME] [--session KEY]` | stdio MCP server for any MCP host; needs the `mcp` extra |
+| `hook <Event>` | Claude Code hook adapter: JSON on stdin, context on stdout |
+| `call <tool> [JSON args] [--session KEY]` | One tool call through the daemon |
+| `index <path> [--session KEY]` | Index Python code under `path` as code memos |
+
+Imports are lazy: `hook` must start fast and never loads numpy.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import sys
+from typing import TYPE_CHECKING
 
-from archive.contracts import NodeKind
-from archive.core import MemorySystem
+if TYPE_CHECKING:
+    from archive.core import MemorySystem
 
 
 def build(ms: MemorySystem) -> None:
+    from archive.contracts import NodeKind
+
     r = ms.remember
     r(
         "Orion projesi",
@@ -88,14 +101,10 @@ def show(title: str, ms: MemorySystem) -> None:
     print(pack.text)
 
 
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="python -m archive")
-    p.add_argument("command", choices=["demo"])
-    p.add_argument("--embedder", default="hashing")
-    p.add_argument("--profile", default="small-8k")
-    a = p.parse_args(argv)
+def demo(embedder: str, profile: str) -> int:
+    from archive.core import MemorySystem
 
-    ms = MemorySystem.open(None, embedder=a.embedder, profile=a.profile)
+    ms = MemorySystem.open(None, embedder=embedder, profile=profile)
     build(ms)
     ms.start_task(
         "Orion rover lidar kayması",
@@ -113,6 +122,88 @@ def main(argv: list[str] | None = None) -> int:
     print(ms.tools.call("ltm_history", {"node_id": "lidar_cal"}))
     ms.close()
     return 0
+
+
+def daemon(action: str) -> int:
+    from archive.service.client import ArchiveClient, DaemonUnavailable
+    from archive.service.config import Settings
+
+    settings = Settings.from_env()
+    if action == "run":
+        import logging
+
+        from archive.service.daemon import serve
+
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+        )
+        return serve(settings)
+    client = ArchiveClient(settings, autostart=action == "start")
+    if action == "stop":
+        print("stopped" if client.shutdown() else "not running")
+        return 0
+    try:
+        health = client.ensure() if action == "start" else client.health()
+    except DaemonUnavailable as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(health, indent=2) if health else "not running")
+    return 0 if health or action == "status" else 1
+
+
+def call(tool: str, args: str, session: str | None) -> int:
+    from archive.service.client import ArchiveClient, DaemonUnavailable
+    from archive.service.config import session_key
+
+    try:
+        parsed = json.loads(args) if args else {}
+        out = ArchiveClient().call(session or session_key("cli"), tool, parsed)
+    except (ValueError, DaemonUnavailable) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(out)
+    return 1 if out.startswith("error:") else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="archive")
+    sub = p.add_subparsers(dest="command", required=True)
+    d = sub.add_parser("demo", help="walk the three tiers in memory")
+    d.add_argument("--embedder", default="hashing")
+    d.add_argument("--profile", default="small-8k")
+    dm = sub.add_parser("daemon", help="the shared background Archive")
+    dm.add_argument("action", choices=["run", "start", "stop", "status"])
+    m = sub.add_parser("mcp", help="stdio MCP server (needs the mcp extra)")
+    m.add_argument("--host", default="mcp", help="host name used in the session key")
+    m.add_argument("--session", default=None)
+    h = sub.add_parser("hook", help="Claude Code hook adapter")
+    h.add_argument("event")
+    c = sub.add_parser("call", help="one tool call through the daemon")
+    c.add_argument("tool")
+    c.add_argument("args", nargs="?", default="")
+    c.add_argument("--session", default=None)
+    ix = sub.add_parser("index", help="index Python code as code memos")
+    ix.add_argument("path")
+    ix.add_argument("--session", default=None)
+    a = p.parse_args(argv)
+
+    if a.command == "demo":
+        return demo(a.embedder, a.profile)
+    if a.command == "daemon":
+        return daemon(a.action)
+    if a.command == "mcp":
+        from archive.service.mcp_server import run
+
+        return run(a.host, a.session)
+    if a.command == "hook":
+        from archive.service.hooks import run
+
+        return run(a.event)
+    if a.command == "call":
+        return call(a.tool, a.args, a.session)
+    if a.command == "index":
+        return call("code_index", json.dumps({"path": os.path.abspath(a.path)}), a.session)
+    return 2
 
 
 if __name__ == "__main__":

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "archive": {
+      "command": "archive",
+      "args": ["mcp", "--host", "claude-code"]
+    }
+  }
+}
