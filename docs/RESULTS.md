@@ -250,8 +250,14 @@ context 3,989 vs 3,851 tokens. Multi-session 0.745 -> 0.802, temporal 0.877 -> 0
 stricter judge); the four lost preference answers are near-identical to v6's and were marked wrong for adding
 details, which Mistral accepted. At 4k, held-out LongMemEval: **0.860** (343) vs v6 0.840 (335), 26 fixed / 18
 broken, median context 1,440 vs 1,396 tokens; multi-session 0.613 -> 0.717, knowledge update 0.935 -> 0.968,
-temporal 0.830 -> 0.840, preference 0.958 -> 0.708 (the same judge pattern as at 8k). LoCoMo and the larger
-windows are running (answers first, grading deferred).
+temporal 0.830 -> 0.840, preference 0.958 -> 0.708 (the same judge pattern as at 8k).
+
+On held-out LoCoMo at 8k, with both versions graded by Nemotron, v7 does **not** improve on v6: 0.887 (1,159)
+vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,532 vs 4,501 tokens. By category:
+single fact 0.955 vs 0.957, temporal 0.872 vs 0.872, multi-evidence 0.799 vs 0.795, inference 0.590 vs 0.627.
+The date resolution and time ordering that were meant to close the temporal gap leave LoCoMo temporal
+unchanged. v7's gains are on LongMemEval (multi-session); report v7 as a LongMemEval improvement, not a
+general one. LoCoMo 4k and the 16k and 32k windows are running.
 
 **Answer-model study** (`context/research/answer-model-study.md`). The same stored Archive v6 contexts,
 answered by Kimi K3.1 Pro (about 2.8T parameters) and by Qwen 4 35B-A3B (about 3B active), both graded by
