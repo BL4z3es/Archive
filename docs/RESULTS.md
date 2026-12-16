@@ -243,6 +243,21 @@ agreement 0.972. Nemotron is stricter only on long or partial answers (multi-evi
 inference 0.663 -> 0.627); single fact and temporal are unchanged. Comparisons hold under either judge;
 absolute numbers move by about one point.
 
+**Every stored held-out run under both judges** (re-grade complete 2026-12-16; same answers, same questions):
+
+| Run | Window | LoCoMo Mistral / Nemotron (agreement) | LongMemEval Mistral / Nemotron (agreement) |
+|---|---|---|---|
+| Archive v6 | 4k | 0.873 / 0.849 (0.962) | 0.840 / 0.815 (0.970) |
+| Archive v6 | 8k | 0.897 / 0.890 (0.972) | 0.895 / 0.882 (0.982) |
+| Archive v6 | 16k | 0.913 / 0.897 (0.974) | 0.950 / 0.922 (0.972) |
+| Archive v6 | 32k | 0.914 / 0.903 (0.975) | 0.945 / 0.920 (0.975) |
+| Archive v3 | 8k | 0.843 / 0.822 (0.968) | - |
+| Qdrant hybrid | 8k | 0.707 / 0.681 (0.960) | - |
+| BM25 | 8k | 0.656 / 0.635 (0.965) | 0.629 / 0.614 (0.980) |
+
+Nemotron is 0.7 to 2.8 points stricter on every run; the ranking and every gap between systems hold under
+either judge. Runs after 2026-12-15 (Archive v7) have Nemotron verdicts only.
+
 **Archive v7** (frozen in ADR-0018: value-per-token packing, relative dates resolved, slot in time order),
 held-out LongMemEval at 8k, 399 questions: **0.915** (365) vs v6 0.895 (357), 20 fixed / 12 broken, median
 context 3,989 vs 3,851 tokens. Multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, preference 1.000 ->
