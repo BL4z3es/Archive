@@ -255,7 +255,9 @@ temporal 0.830 -> 0.840, preference 0.958 -> 0.708 (the same judge pattern as at
 With v6's LongMemEval 8k answers re-graded by Nemotron (0.882; agreement with Mistral 0.983), the
 same-judge comparison at 8k is **v7 0.915 vs v6 0.882**, 21 fixed / 8 broken (sign test p = 0.024):
 multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, knowledge update 0.968 -> 0.984, preference 0.833 ->
-0.833. The apparent preference drop above was the judge change, not v7.
+0.833. The apparent preference drop above was the judge change, not v7. At 4k, same judge: **v7 0.860 vs
+v6 0.815** (v6 re-graded 0.815 vs Mistral 0.840), 30 fixed / 12 broken (p = 0.008): multi-session 0.585 ->
+0.717, knowledge update 0.919 -> 0.968, temporal 0.811 -> 0.840, preference 0.792 -> 0.708.
 
 On held-out LoCoMo at 8k, with both versions graded by Nemotron, v7 does **not** improve on v6: 0.887 (1,159)
 vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,532 vs 4,501 tokens. By category:
