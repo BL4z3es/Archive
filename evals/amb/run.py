@@ -74,7 +74,12 @@ ENDPOINTS = {
 # DeepSeek V4 Flash answers LoCoMo prompts in prose): the schema also goes into the
 # prompt, the reply is parsed leniently, and malformed replies are retried.
 LENIENT = {"rewind", "nvidia"}
-_TRANSIENT = ("429", "rate", "502", "503", "504", "timeout", "overloaded", "quota", "connection")
+# 500 counts too: NIM answers "Inference connection error" with a 500 under load
+# (2026-12-16), and one such reply used to end a whole run.
+_TRANSIENT = (
+    "429", "rate", "500", "502", "503", "504", "timeout", "overloaded", "quota", "connection",
+    "internal server error",
+)  # fmt: skip
 
 # Requests per minute the endpoint allows (NIM: 20). Enforced before each call, so
 # threads queue instead of hitting 429s. NIM limits each model separately, so the
