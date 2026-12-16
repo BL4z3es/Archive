@@ -21,9 +21,10 @@
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ARCHIVE_AMB_WINDOW` | `8192` | model window the Limbo budget is derived from (8192 -> ~4,790 tokens) |
-| `ARCHIVE_AMB_CONFIG` | `v1` | frozen dev config; `v2` adds `seed_tokens=250, backfill_k=200` (ADR-0011) |
-| `ARCHIVE_AMB_EMBEDDER` | `model2vec` | Archive's embedder (R7) |
+| `ARCHIVE_AMB_WINDOW` | `8192` | model window the Limbo budget is derived from (8192 -> ~4,790 tokens). This is Archive's budget, not the answer model's context: see "Local inference servers" |
+| `ARCHIVE_AMB_CONFIG` | `v6` | `v6` is the system under test for the 2204-A paper (ADR-0017). `v7` is the ADR-0018 candidate. `v1`..`v5` are history: do not use them for new runs |
+| `ARCHIVE_AMB_EMBEDDER` | `gemma` for `v6`/`v7` | EmbeddingGemma-300m (ONNX, CPU), needs the `embed` extra; the first run downloads it, set `HF_HUB_OFFLINE=1` only afterwards. Older configs default to `model2vec`. Do not set this for paper runs |
+| `ARCHIVE_AMB_EMBED_CACHE` | unset | optional SQLite file shared by runs so each text is embedded once |
 
 ## Setup (separate environment)
 
@@ -59,7 +60,9 @@ export OMB_JUDGE_LLM=claude OMB_JUDGE_MODEL=claude-haiku-5-5
 export OMB_CLAUDE_EFFORT=medium OMB_CLAUDE_LOG=claude-calls.jsonl   # optional
 amb-env/bin/python -m evals.amb.run run --dataset locomo --split locomo10 \
   --category conv-41,conv-42,conv-43,conv-44,conv-47,conv-48,conv-49,conv-50 --memory archive
-# LongMemEval held-out: point AMB at items 100-499 of longmemeval_s_cleaned.json
+# LongMemEval held-out (ADR-0015): the 399 questions of longmemeval_s_cleaned.json whose
+# question_id is NOT in evals/configs/longmemeval_split.json "dev_question_ids" (101 dev questions).
+# Not "items 100-499": that was the old split and mixes dev questions in.
 LONGMEMEVAL_DATA_PATH=longmemeval_s_test.json amb-env/bin/python -m evals.amb.run run \
   --dataset longmemeval --split s --memory archive
 ```
@@ -73,6 +76,25 @@ env/bin/python -m evals.amb.report --conversation conv-41 \
   --runs outputs/locomo/archive/rag/locomo10.json outputs/locomo/bm25/rag/locomo10.json \
   --published amb/outputs/locomo/*/rag/locomo10.json.gz --out evals/reports/<name>.md
 ```
+
+## Local inference servers (vLLM, LM Studio, llama.cpp, Ollama)
+
+`ENDPOINTS` in `run.py` lists hosted APIs only. To use a local OpenAI-compatible server, add an entry
+(`"local": ("http://localhost:8000/v1", "LOCAL_API_KEY")`) and add `"local"` to `LENIENT`, so that replies in
+prose or with malformed JSON are parsed leniently and retried instead of failing the question. Then check:
+
+| Check | Why |
+|---|---|
+| Server context >= `ARCHIVE_AMB_WINDOW` + 4,096 | The answer prompt is about 4.5-6k tokens at an 8k window, 10-11k at 16k, about 20k at 32k (measured with the Gemma tokenizer), and the harness asks for up to 4,096 output tokens. A smaller server context (LM Studio often defaults to 4,096) cuts or rejects the prompt, and a middle cut removes the memories. Set vLLM `--max-model-len`, LM Studio context length or llama.cpp `-c` accordingly |
+| Thinking models | Reasoning can use up the 4,096 output tokens or wrap the JSON in `<think>` tags. Count empty or truncated answers; turn thinking off or raise the limit, the same way for every system |
+| Judge | A separate, capable model, the same for every system and run, reported with the numbers. Never the answer model grading itself |
+| Baselines | `bm25` (and `qdrant`) with the same answer model, judge, window and questions; compare paired by question. The public leaderboard used Gemini 3.1 Pro answers and Gemini 2.5 Flash-Lite judges, so a small local model ranks low there whatever the memory does |
+| Output sanity | In `outputs/<dataset>/<run>/rag/*.json`: Archive's median `context_tokens` should be about 4.5k at 8k and 10k at 16k (near zero means ingest or retrieval failed); `context` should hold dated blocks like `[memory] Name @ 2023-05-04 (#1)` |
+
+Reference (ADR-0018 study): on the same stored Archive v6 contexts, Qwen 4 35B-A3B (about 3B active
+parameters) answered as accurately as Kimi K3.1 Pro (0.895 vs 0.882 over 688 paired answers), and with it
+Archive stayed 18-25 points ahead of BM25 and Qdrant. A correctly configured small model should not put
+Archive behind the baselines; if it does, check the table above first.
 
 ## Rules for reported numbers
 
