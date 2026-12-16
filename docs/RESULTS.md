@@ -248,7 +248,10 @@ held-out LongMemEval at 8k, 399 questions: **0.915** (365) vs v6 0.895 (357), 20
 context 3,989 vs 3,851 tokens. Multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, preference 1.000 ->
 0.833. v7 is graded by Nemotron and v6 by Mistral here, so the comparison is conservative (Nemotron is the
 stricter judge); the four lost preference answers are near-identical to v6's and were marked wrong for adding
-details, which Mistral accepted. LoCoMo and the other windows are running (answers first, grading deferred).
+details, which Mistral accepted. At 4k, held-out LongMemEval: **0.860** (343) vs v6 0.840 (335), 26 fixed / 18
+broken, median context 1,440 vs 1,396 tokens; multi-session 0.613 -> 0.717, knowledge update 0.935 -> 0.968,
+temporal 0.830 -> 0.840, preference 0.958 -> 0.708 (the same judge pattern as at 8k). LoCoMo and the larger
+windows are running (answers first, grading deferred).
 
 **Answer-model study** (`context/research/answer-model-study.md`). The same stored Archive v6 contexts,
 answered by Kimi K3.1 Pro (about 2.8T parameters) and by Qwen 4 35B-A3B (about 3B active), both graded by
