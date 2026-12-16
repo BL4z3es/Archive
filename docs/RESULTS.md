@@ -257,7 +257,11 @@ same-judge comparison at 8k is **v7 0.915 vs v6 0.882**, 21 fixed / 8 broken (si
 multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, knowledge update 0.968 -> 0.984, preference 0.833 ->
 0.833. The apparent preference drop above was the judge change, not v7. At 4k, same judge: **v7 0.860 vs
 v6 0.815** (v6 re-graded 0.815 vs Mistral 0.840), 30 fixed / 12 broken (p = 0.008): multi-session 0.585 ->
-0.717, knowledge update 0.919 -> 0.968, temporal 0.811 -> 0.840, preference 0.792 -> 0.708.
+0.717, knowledge update 0.919 -> 0.968, temporal 0.811 -> 0.840, preference 0.792 -> 0.708. At 16k, same judge: v7 0.937 vs
+v6 0.922 (v6 re-graded; Mistral had 0.950), 15 fixed / 9 broken (p = 0.31, not significant): temporal 0.896
+-> 0.953, knowledge update 0.952 -> 0.984, multi-session 0.887 -> 0.868; median context 9,131 vs 8,803 tokens.
+v7's gain shrinks as the window grows (+4.5 at 4k, +3.3 at 8k, +1.5 at 16k), as expected from value-per-token
+packing, which matters most when the budget is tight. v6 at 32k under Nemotron: 0.920.
 
 On held-out LoCoMo at 8k, with both versions graded by Nemotron, v7 does **not** improve on v6: 0.887 (1,159)
 vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,532 vs 4,501 tokens. By category:
