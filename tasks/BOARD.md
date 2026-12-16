@@ -39,7 +39,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-12-08 | Archive v6 (standalone Gemma) locked for the held-out AMB runs at 4k/8k/16k/32k | Accepted | Unal |
 | 2026-12-12 | Held-out queue order: LoCoMo and LongMemEval 32k ahead of the Qdrant and BM25 baselines | Accepted | Unal |
 | 2026-12-12 | Next work: graph and temporal improvements (T-125), tuned on dev only, frozen as v7 before any held-out run | Accepted | Unal |
-| 2026-12-14 | Branch `2204a` cut from `main` at `a8decbe`: the TÜBİTAK 2204-A line (benchmarks and retention only; new features go to `main`), see `docs/2204A.md` | Accepted | Unal |
+| 2026-12-14 | Branch `2204a` cut from `main` at `a8decbe`: the TÜBİTAK 2204-A line (benchmarks and retention only; new features go to `main`); rule in CLAUDE.md; GitHub branch protection to be set by Unal | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
