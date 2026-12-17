@@ -2,7 +2,25 @@
 
 Gives Claude Code the Archive three-tier memory (ADR-0018): one long-term graph shared by all your agents, a task-scoped Limbo loaded before each prompt, and code memos.
 
-## Install
+## No install: connect by URL
+
+The hosted daemon serves MCP itself (T-129). Any MCP host connects with a URL and the daemon's token; nothing is installed on your machine.
+
+```bash
+claude mcp add --scope user --transport http archive https://mcp.nebula-studios.net/archive/mcp --header "Authorization: Bearer <ARCHIVE_TOKEN>"
+```
+
+| Host | How |
+|---|---|
+| Claude Code | The command above (`--scope user`: every project) |
+| Other hosts with headers (Cursor, Codex, ...) | URL `https://.../archive/mcp`, header `Authorization: Bearer <token>` |
+| Hosts without headers | URL `https://.../archive/mcp/<token>`. The token is in the URL: it shows in proxy logs and history. Treat the URL as a password |
+
+What you get: all Archive tools and the usage guide. What you do not get: the hooks (memory loaded before each prompt, turn logging, the memory check). Those need the local install below. Without hooks, memory reaches the model only when it calls a tool.
+
+The token is `ARCHIVE_TOKEN` in `/etc/archive/archive.env` on the server.
+
+## Install (full plugin, with hooks)
 
 1. Install Archive so the `archive` command is on your PATH (Python 3.11+):
 

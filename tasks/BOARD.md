@@ -26,6 +26,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-126](T-126-plugin-core.md) | Plugin core (ADR-0018): daemon, agent write tools, MCP connector, Python client, code memos | manager | T-106 | review |
 | [T-127](T-127-claude-code-plugin.md) | Claude Code plugin: MCP connector, hooks that inject Limbo and log turns, skill, marketplace | manager | T-126 | review |
 | [T-128](T-128-agent-adapters.md) | Hermes and OpenClaw adapters over the daemon API | manager | T-126 | review |
+| [T-129](T-129-remote-mcp.md) | Remote MCP: the daemon serves MCP over Streamable HTTP, no client install | manager | T-126 | review |
 
 ## Approvals log
 
