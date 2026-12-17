@@ -276,7 +276,9 @@ v6 0.815** (v6 re-graded 0.815 vs Mistral 0.840), 30 fixed / 12 broken (p = 0.00
 v6 0.922 (v6 re-graded; Mistral had 0.950), 15 fixed / 9 broken (p = 0.31, not significant): temporal 0.896
 -> 0.953, knowledge update 0.952 -> 0.984, multi-session 0.887 -> 0.868; median context 9,131 vs 8,803 tokens.
 v7's gain shrinks as the window grows (+4.5 at 4k, +3.3 at 8k, +1.5 at 16k), as expected from value-per-token
-packing, which matters most when the budget is tight. v6 at 32k under Nemotron: 0.920.
+packing, which matters most when the budget is tight. At 32k, same judge: v7 0.917 vs v6 0.920, 10 fixed / 11
+broken (p = 1.0): no difference once the window holds nearly the whole relevant history. LongMemEval summary
+(v7 minus v6, Nemotron): +4.5 at 4k (p = 0.008), +3.3 at 8k (p = 0.024), +1.5 at 16k (n.s.), -0.3 at 32k (n.s.).
 
 On held-out LoCoMo at 8k, with both versions graded by Nemotron, v7 does **not** improve on v6: 0.887 (1,159)
 vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,532 vs 4,501 tokens. By category:
