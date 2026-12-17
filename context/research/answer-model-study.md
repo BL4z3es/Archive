@@ -1,7 +1,6 @@
 # Answer-model study: does a 100x smaller model still reason over Archive's context?
 
-Status: Archive v6 part complete (8 sets, 688 paired answers). Baselines (BM25, Qdrant), v7 at 8k and the
-4,096-token cut sets are still being graded; their rows are marked pending. Date: 2026-12-16. ADR-0018 context.
+Status: complete except one 4,096-token cut set (BM25), held up by Qwen rate limits. Date: 2026-12-16. ADR-0018 context.
 
 ## Question
 
@@ -87,14 +86,36 @@ favours the more verbose model.
   length: every 8k prompt is 4.5k to 6k Gemma tokens, above LM Studio's usual 4,096-token default. The
   4,096-token cut sets below test that directly.
 
-## Pending (filled in when graded)
+## Baselines and v7 under both answer models
 
-| Set | Kimi | Qwen 4 |
-|---|---|---|
-| LoCoMo BM25 8k | 61.8 | pending |
-| LoCoMo Qdrant 8k | pending | pending |
-| LongMemEval BM25 8k | pending | pending |
-| LongMemEval Archive v7 8k | pending | pending |
-| LoCoMo Archive v6 8k, prompt cut to 4,096 tokens (Qwen only) | n/a | pending |
-| LoCoMo Archive v6 16k, prompt cut to 4,096 tokens (Qwen only) | n/a | pending |
-| LoCoMo BM25 8k, prompt cut to 4,096 tokens (Qwen only) | n/a | pending |
+Same 10% sample, same judge (Nemotron):
+
+| Set | Questions | Kimi K3.1 Pro | Qwen 4 35B-A3B |
+|---|---|---|---|
+| LoCoMo Archive v6 8k | 131 | 90.8 | 91.6 |
+| LoCoMo Qdrant hybrid 8k | 131 | 72.5 | 72.5 |
+| LoCoMo BM25 8k | 131 | 61.8 | 60.3 |
+| LongMemEval Archive v6 8k | 41 | 85.4 | 87.8 |
+| LongMemEval Archive v7 8k | 41 | 87.8 | 87.8 |
+| LongMemEval BM25 8k | 41 | 61.0 | 61.0 |
+
+The ranking does not depend on the answer model: with the 100x smaller model Archive leads Qdrant by about 19
+points and BM25 by about 27 to 31, as with Kimi. Baselines lose no more than Archive does from the smaller
+model, so the small model does not favour any system.
+
+## A small local context (LM Studio's default 4,096 tokens)
+
+Qwen answering, the prompt cut in the middle to fit a 4,096-token context with 1,024 tokens kept for the
+answer (head and tail kept, Gemma tokenizer), against the same prompt uncut:
+
+| Set | Prompt (median tokens) | Uncut | Cut to 4,096 | Only uncut right | Only cut right |
+|---|---|---|---|---|---|
+| LoCoMo Archive v6 8k | about 5.6k | 91.6 | 86.3 | 8 | 2 |
+| LoCoMo Archive v6 16k | 12.4k | 90.8 | 82.4 | 13 | 2 |
+| LoCoMo BM25 8k | about 5.8k | 60.3 | pending (Qwen rate-limited) | | |
+
+A too-small local context costs Archive 5 to 8 points, more the larger the window it is given, because the cut
+removes the middle of the memory block. It does not come close to explaining a last-place result: cut to
+4,096 tokens, Archive still answers 82 to 86% against BM25's 60% uncut. A run that put Archive below the
+baselines needs another cause (failed or unparsed answers counted as wrong, thinking text breaking the JSON
+answer, the wrong Archive config, or a comparison against leaderboard entries that used other models).
