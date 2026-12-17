@@ -285,7 +285,11 @@ vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,53
 single fact 0.955 vs 0.957, temporal 0.872 vs 0.872, multi-evidence 0.799 vs 0.795, inference 0.590 vs 0.627.
 The date resolution and time ordering that were meant to close the temporal gap leave LoCoMo temporal
 unchanged. v7's gains are on LongMemEval (multi-session); report v7 as a LongMemEval improvement, not a
-general one. LoCoMo 4k and the 16k and 32k windows are running.
+general one. At LoCoMo 4k, same judge: v7 0.850 (1,111) vs v6 0.849 (1,109), 29 fixed / 27 broken (p = 0.89):
+multi-evidence 0.649 -> 0.674, temporal 0.837 -> 0.849, single fact 0.948 -> 0.941, inference 0.590 -> 0.566.
+Value-per-token packing, which lifts LongMemEval at 4k, does not move LoCoMo even at the tightest budget:
+LoCoMo turns are short and similar in length, so ranking by value per token picks almost the same set as
+ranking by value. LoCoMo 16k and 32k are running.
 
 **Answer-model study** (`context/research/answer-model-study.md`). The same stored Archive v6 contexts,
 answered by Kimi K3.1 Pro (about 2.8T parameters) and by Qwen 4 35B-A3B (about 3B active), both graded by
