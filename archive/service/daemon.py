@@ -19,6 +19,7 @@ already answers `/v1/health` (with `ready: false`).
 | `POST /v1/call` | `{session, tool, args}` | `{text}` |
 | `POST /v1/hook/<event>` | `{session, ...payload}` | `{context}` |
 | `POST /v1/shutdown` | - | `{ok}` |
+| `POST /mcp`, `POST /mcp/<token>` | JSON-RPC | MCP, Streamable HTTP (`mcp_http`) |
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from archive.context.tools import TOOL_SPECS
 from archive.contracts import Clock, Embedder, LongTermStore, utcnow
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
 from archive.service.config import Settings, build_id
+from archive.service.mcp_http import McpHandler
 from archive.service.sessions import SessionRegistry
 
 log = logging.getLogger("archive.daemon")
@@ -213,6 +215,10 @@ class _Server(ThreadingHTTPServer):
     engine: Engine
     token: str
     hosted: bool = False
+    mcp: McpHandler
+
+
+_LOCAL_ORIGINS = ("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -237,6 +243,74 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(401, {"error": "unauthorized"})
         return False
 
+    # ----------------------------------------------------------------- MCP
+    def _mcp_route(self) -> bool | None:
+        """None: not an MCP path. Else whether the caller may use it (401 sent if not)."""
+        path = self.path.split("?", 1)[0]
+        if path in ("/mcp", "/mcp/"):
+            return self._authorized()
+        if path.startswith("/mcp/"):
+            got = path.removeprefix("/mcp/").strip("/")
+            if hmac.compare_digest(got.encode(), self.server.token.encode()):
+                return True
+            self._send(401, {"error": "unauthorized"})
+            return False
+        return None
+
+    def _origin_ok(self) -> bool:
+        """Local daemon: refuse browser pages from other sites (DNS rebinding)."""
+        origin = self.headers.get("Origin")
+        if self.server.hosted or not origin or origin.startswith(_LOCAL_ORIGINS):
+            return True
+        self._send(403, {"error": "origin not allowed"})
+        return False
+
+    def _mcp_post(self) -> None:
+        if not self._origin_ok():
+            return
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = -1
+        if n < 0 or n > MAX_BODY:
+            self._send(413, {"error": "body too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(n) if n else b"")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._send(400, {"jsonrpc": "2.0", "id": None,
+                             "error": {"code": -32700, "message": "parse error"}})  # fmt: skip
+            return
+        sid = self.headers.get("Mcp-Session-Id") or None
+        resp, new_sid = self.server.mcp.handle_body(body, sid)
+        if resp is None:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        out = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(out)))
+        if new_sid:
+            self.send_header("Mcp-Session-Id", new_sid)
+        self.end_headers()
+        self.wfile.write(out)
+
+    def _mcp_no_stream(self) -> None:
+        """GET (server stream) and DELETE (end session): nothing to do here."""
+        ok = self._mcp_route()
+        if ok is None:
+            self._send(404, {"error": f"no route {self.path}"})
+        elif ok:
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    def do_DELETE(self) -> None:
+        self._mcp_no_stream()
+
     def _body(self) -> dict[str, Any] | None:
         try:
             n = int(self.headers.get("Content-Length", "0"))
@@ -257,6 +331,9 @@ class _Handler(BaseHTTPRequestHandler):
         return data
 
     def do_GET(self) -> None:
+        if self.path.split("?", 1)[0].startswith("/mcp"):
+            self._mcp_no_stream()
+            return
         if not self._authorized():
             return
         eng = self.server.engine
@@ -277,6 +354,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": f"no route {self.path}"})
 
     def do_POST(self) -> None:
+        mcp = self._mcp_route()
+        if mcp is not None:
+            if mcp:
+                self._mcp_post()
+            return
         if not self._authorized():
             return
         data = self._body()
@@ -371,6 +453,7 @@ def serve(
     server.engine = engine
     server.token = settings.token or secrets.token_urlsafe(32)
     server.hosted = bool(settings.token)
+    server.mcp = McpHandler(engine.specs, engine.call, package_version())
     info = {
         "pid": os.getpid(),
         "port": server.server_address[1],
