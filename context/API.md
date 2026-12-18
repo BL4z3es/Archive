@@ -170,7 +170,7 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `GET /connect/s/<code>/poll` | `X-Connect-Secret` | the state; the first poll after a choice also carries `token` (then dropped) |
 | `POST /connect/s/<code>/result` | `X-Connect-Secret` | `{ok: true | false | null, message, url}`: done, failed (back to waiting) or progress |
 
-MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
+MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). MCP replies to `POST /mcp` use `Transfer-Encoding: chunked` with real framing (T-133); other replies send `Content-Length`. Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
 Every write tool passes `archive.service.redact.redact` first.
 
