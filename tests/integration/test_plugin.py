@@ -371,3 +371,26 @@ def test_http_still_decodes_real_chunking(plugin):
 def test_dechunk_leaves_plain_bodies_alone(plugin):
     assert plugin.dechunk(b'{"a":\r\n1}') == b'{"a":\r\n1}'
     assert plugin.dechunk(b"3\r\nabc\r\n0\r\n\r\n") == b"abc"
+
+
+def test_update_notice_once_a_day(plugin, monkeypatch):
+    calls = []
+
+    def fake(method, url, body=None, headers=None, timeout=10.0):
+        calls.append(url)
+        return 200, {"version": "9.0.0"}, {}
+
+    monkeypatch.setattr(plugin, "http_json", fake)
+    note = plugin.update_notice(now=1000.0)
+    assert "9.0.0 is available" in note and "claude plugin update archive@archive" in note
+    assert plugin.update_notice(now=2000.0) == note and len(calls) == 1  # cached for a day
+    monkeypatch.setattr(plugin, "VERSION", "9.0.0")
+    assert plugin.update_notice(now=3000.0) == ""
+
+
+def test_update_notice_survives_no_network(plugin, monkeypatch):
+    def down(*a, **k):
+        raise plugin.ArchiveError("offline")
+
+    monkeypatch.setattr(plugin, "http_json", down)
+    assert plugin.update_notice(now=1000.0) == ""
