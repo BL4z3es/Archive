@@ -322,3 +322,52 @@ def test_import_scan_and_mark(plugin, tmp_path, capsys):
         and "sessions: 0 to import" in out
         and "repos: 0 to import" in out
     )
+
+
+def _raw_server(reply: bytes, keep_open: bool):
+    """A one-shot HTTP server that sends `reply` verbatim (mimics a broken middlebox)."""
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def run():
+        conn, _ = srv.accept()
+        conn.recv(65536)
+        conn.sendall(reply)
+        if keep_open:
+            time.sleep(5)
+        conn.close()
+        srv.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return f"http://127.0.0.1:{srv.getsockname()[1]}/mcp"
+
+
+@pytest.mark.parametrize("keep_open", [False, True])
+def test_http_reads_a_reply_mislabelled_as_chunked(plugin, keep_open):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "x"}]}}).encode()
+    head = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+    url = _raw_server(head + body, keep_open)
+    t0 = time.time()
+    status, data, _ = plugin.http_json("POST", url, {"x": 1}, timeout=10)
+    assert status == 200 and data["result"]["tools"][0]["name"] == "x"
+    assert time.time() - t0 < 3  # stops at complete JSON, does not wait for the close
+
+
+def test_http_still_decodes_real_chunking(plugin):
+    body = b'{"ok": true, "n": 12345}'
+    framed = b"%x\r\n%s\r\n%x\r\n%s\r\n0\r\n\r\n" % (10, body[:10], len(body) - 10, body[10:])
+    head = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+    _, data, _ = plugin.http_json("GET", _raw_server(head + framed, True), timeout=10)
+    assert data == {"ok": True, "n": 12345}
+
+
+def test_dechunk_leaves_plain_bodies_alone(plugin):
+    assert plugin.dechunk(b'{"a":\r\n1}') == b'{"a":\r\n1}'
+    assert plugin.dechunk(b"3\r\nabc\r\n0\r\n\r\n") == b"abc"

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -32,6 +33,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from collections.abc import Iterable, Iterator
@@ -39,7 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DEFAULT_SERVER = "https://mcp.nebula-studios.net/archive"
 PACKAGE = "archive-memory[embed] @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
 PACKAGE_PLAIN = "archive-memory @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
@@ -95,34 +97,103 @@ class ArchiveError(Exception):
     pass
 
 
-def http_json(method: str, url: str, body: Any = None, headers: dict[str, str] | None = None,
-              timeout: float = 10.0) -> tuple[int, Any, dict[str, str]]:  # fmt: skip
-    data = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("User-Agent", UA)
-    req.add_header("Accept", "application/json, text/event-stream")
-    if data is not None:
-        req.add_header("Content-Type", "application/json")
-    for k, v in (headers or {}).items():
-        req.add_header(k, v)
+def dechunk(raw: bytes) -> bytes:
+    """Decode a chunked body, or return it unchanged if it is not really chunked.
+
+    Some HTTPS-scanning antivirus proxies (seen with Norton on Windows, 2026-12-18)
+    label a reply `Transfer-Encoding: chunked` but pass the body through unframed;
+    Python's own decoder then fails. The Archive server always sends Content-Length."""
+    out, pos = [], 0
+    while True:
+        end = raw.find(b"\r\n", pos)
+        if end < 0:
+            return raw
+        try:
+            size = int(raw[pos:end].split(b";", 1)[0].strip(), 16)
+        except ValueError:
+            return raw
+        if size == 0:
+            return b"".join(out)
+        start = end + 2
+        if start + size > len(raw):
+            return raw
+        out.append(raw[start : start + size])
+        pos = start + size
+        if raw[pos : pos + 2] == b"\r\n":
+            pos += 2
+
+
+def _complete(buf: bytes) -> bool:
+    if buf.endswith(b"0\r\n\r\n"):
+        return True
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
-            status, hdrs = resp.status, dict(resp.headers)
-    except urllib.error.HTTPError as exc:
-        raw, status, hdrs = exc.read(), exc.code, dict(exc.headers or {})
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        json.loads(dechunk(buf).decode("utf-8"))
+        return True
+    except ValueError:
+        return False
+
+
+def _read_raw_chunked(resp: http.client.HTTPResponse) -> bytes:
+    """Read a reply labelled chunked as raw bytes, stopping at the end marker or as soon as
+    the body is complete JSON (a proxy may keep the connection open), then dechunk it."""
+    buf = b""
+    while True:
+        piece = resp.fp.read1(65536) if resp.fp else b""
+        if not piece:
+            break
+        buf += piece
+        if _complete(buf):
+            break
+    return dechunk(buf)
+
+
+def _send(method: str, url: str, data: bytes | None, headers: dict[str, str],
+          timeout: float) -> tuple[int, bytes, Any]:  # fmt: skip
+    """One request. Reads the body to EOF and decodes chunking leniently (see dechunk)."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"not an http(s) URL: {url}")
+    if urllib.request.getproxies().get(u.scheme) and not urllib.request.proxy_bypass(u.hostname):
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    conn = cls(u.hostname, u.port, timeout=timeout)
+    try:
+        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        conn.request(method, path, body=data, headers={**headers, "Connection": "close"})
+        resp = conn.getresponse()
+        if "chunked" not in (resp.headers.get("Transfer-Encoding") or "").lower():
+            return resp.status, resp.read(), resp.headers
+        return resp.status, _read_raw_chunked(resp), resp.headers
+    finally:
+        conn.close()
+
+
+def http_json(method: str, url: str, body: Any = None, headers: dict[str, str] | None = None,
+              timeout: float = 10.0) -> tuple[int, Any, Any]:  # fmt: skip
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    hdrs = {"User-Agent": UA, "Accept": "application/json, text/event-stream"}
+    if data is not None:
+        hdrs["Content-Type"] = "application/json"
+    hdrs.update(headers or {})
+    try:
+        status, raw, resp_headers = _send(method, url, data, hdrs, timeout)
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
         raise ArchiveError(f"cannot reach {url}: {reason}") from exc
     text = raw.decode("utf-8", "replace")
-    if "text/event-stream" in hdrs.get("Content-Type", ""):
+    if "text/event-stream" in (resp_headers.get("Content-Type") or ""):
         lines = [ln[5:].strip() for ln in text.splitlines() if ln.startswith("data:")]
         text = lines[-1] if lines else ""
     try:
         parsed = json.loads(text) if text.strip() else None
     except ValueError:
         parsed = text
-    return status, parsed, hdrs
+    return status, parsed, resp_headers
 
 
 class Mcp:
