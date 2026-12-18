@@ -166,3 +166,33 @@ def test_error_reply_closes_kept_alive_connection(daemon):
     r = conn.getresponse()
     assert r.status == 200 and json.loads(r.read())["result"] == {}
     conn.close()
+
+
+def test_mcp_replies_are_really_chunked(daemon):
+    """T-133: MCP replies use real chunked framing (a proxy mangled Content-Length ones)."""
+    import socket
+
+    base, token = daemon
+    host, port = base.removeprefix("http://").split(":")
+    body = json.dumps(_rpc("tools/list")).encode()
+    with socket.create_connection((host, int(port)), timeout=10) as s:
+        s.sendall(
+            b"POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+            + f"Authorization: Bearer {token}\r\nContent-Length: {len(body)}\r\n".encode()
+            + b"Connection: close\r\n\r\n"
+            + body
+        )
+        raw = b""
+        while chunk := s.recv(65536):
+            raw += chunk
+    head, _, rest = raw.partition(b"\r\n\r\n")
+    assert b"transfer-encoding: chunked" in head.lower() and b"content-length" not in head.lower()
+    out, pos = b"", 0
+    while True:
+        end = rest.index(b"\r\n", pos)
+        size = int(rest[pos:end], 16)
+        if size == 0:
+            break
+        out += rest[end + 2 : end + 2 + size]
+        pos = end + 2 + size + 2
+    assert len(json.loads(out)["result"]["tools"]) >= 17

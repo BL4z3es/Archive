@@ -314,11 +314,23 @@ class _Handler(BaseHTTPRequestHandler):
         out = json.dumps(resp, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(out)))
         if new_sid:
             self.send_header("Mcp-Session-Id", new_sid)
+        self._write_chunked(out)
+
+    def _write_chunked(self, data: bytes) -> None:
+        """Send `data` with real chunked framing instead of Content-Length (T-133).
+
+        An HTTPS-scanning antivirus (Norton on Windows) turned Content-Length replies into
+        `Transfer-Encoding: chunked` without framing the body, so strict clients (Claude
+        Code) failed; replies that were chunked at the source passed through it intact.
+        Chunked framing is plain HTTP/1.1 that every client and Caddy handle."""
+        self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        self.wfile.write(out)
+        for i in range(0, len(data), 16384):
+            piece = data[i : i + 16384]
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+        self.wfile.write(b"0\r\n\r\n")
 
     def _mcp_no_stream(self) -> None:
         """GET (server stream) and DELETE (end session): nothing to do here."""

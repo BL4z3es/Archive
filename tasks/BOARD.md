@@ -30,6 +30,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-130](T-130-mcp-service-only.md) | MCP service only (ADR-0019): remove plugins, clients and hooks | manager | T-129 | review |
 | [T-131](T-131-remote-plugin.md) | Remote-only Claude Code plugin: connect page, hooks, skills, import (ADR-0020) | manager | T-130 | review |
 | [T-132](T-132-oauth.md) | OAuth 2.1 on the MCP endpoint for Claude Desktop and claude.ai (ADR-0021) | manager | T-131 | review |
+| [T-133](T-133-chunked-replies.md) | MCP replies with real chunked framing (Norton on the PC broke Content-Length replies) | manager | T-131 | review |
 
 ## Approvals log
 
