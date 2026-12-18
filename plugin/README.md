@@ -20,6 +20,17 @@ Without a browser: `/archive:connect --url <URL> --token <TOKEN>` or `/archive:c
 
 Needs Python 3.9+ on the machine (3.11+ for a local install). On Windows, Claude Code runs the plugin through Git Bash, and Python from python.org (the `py` launcher) works.
 
+## Updating
+
+Claude Code does not refresh third-party marketplaces by itself. The plugin checks once a day and tells you at session start when a new version is out. To update:
+
+```bash
+claude plugin marketplace update archive
+claude plugin update archive@archive
+```
+
+Then restart Claude Code.
+
 ## Claude Desktop
 
 Desktop signs in with OAuth instead of a header: when it asks to connect or reconnect Archive, approve on the page that opens by pasting the Archive token. For the Chat tab, add a custom connector (Settings, Connectors) with the URL `https://mcp.nebula-studios.net/archive/mcp`.

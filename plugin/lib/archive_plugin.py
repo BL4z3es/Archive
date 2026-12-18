@@ -41,7 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 DEFAULT_SERVER = "https://mcp.nebula-studios.net/archive"
 PACKAGE = "archive-memory[embed] @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
 PACKAGE_PLAIN = "archive-memory @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
@@ -718,10 +718,50 @@ def _project_query(cwd: str) -> str:
     return f"{root.name} project" if root.name else ""
 
 
+LATEST_URL = (
+    "https://raw.githubusercontent.com/BL4z3es/Archive/main/plugin/.claude-plugin/plugin.json"
+)
+UPDATE_HINT = "claude plugin marketplace update archive && claude plugin update archive@archive"
+
+
+def _version(v: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in v.strip().split("."))
+    except ValueError:
+        return (0,)
+
+
+def update_notice(now: float | None = None) -> str:
+    """A one-line notice when a newer plugin is published (checked at most once a day).
+    Claude Code does not refresh third-party marketplaces by itself."""
+    now = time.time() if now is None else now
+    path = home() / "update-check.json"
+    state = _read_json(path, {}) or {}
+    last = state.get("checked")
+    if last is None or now - float(last) > 24 * 3600:
+        try:
+            status, data, _ = http_json("GET", LATEST_URL, timeout=2)
+            if status == 200 and isinstance(data, dict) and data.get("version"):
+                state = {"checked": now, "latest": str(data["version"])}
+            else:
+                state = {**state, "checked": now}
+        except ArchiveError:
+            state = {**state, "checked": now}
+        try:
+            _write_json(path, state)
+        except OSError:
+            pass
+    latest = str(state.get("latest") or "")
+    if latest and _version(latest) > _version(VERSION):
+        return f"Archive plugin {latest} is available (you have {VERSION}). Update: {UPDATE_HINT}, then restart Claude Code."
+    return ""
+
+
 def hook_session_start(data: dict[str, Any], cfg: dict[str, Any]) -> None:
+    notice = update_notice()
     if not connected(cfg):
-        _hook_out("SessionStart", NOT_CONNECTED,
-                  "Archive memory is installed but not connected: run /archive:connect")  # fmt: skip
+        msg = "Archive memory is installed but not connected: run /archive:connect"
+        _hook_out("SessionStart", NOT_CONNECTED, "\n".join(x for x in (msg, notice) if x))
         return
     notes = []
     if cfg.get("mode") == "local" and not local_health(cfg, 0.8):
@@ -743,7 +783,7 @@ def hook_session_start(data: dict[str, Any], cfg: dict[str, Any]) -> None:
                     f"- {s} (id {i})" for i, s in hits)  # fmt: skip
         except ArchiveError as exc:
             notes.append(f"(Archive did not answer: {exc}.)")
-    _hook_out("SessionStart", "\n".join([ctx, *notes]))
+    _hook_out("SessionStart", "\n".join([ctx, *notes]), notice)
 
 
 def hook_user_prompt(data: dict[str, Any], cfg: dict[str, Any]) -> None:
