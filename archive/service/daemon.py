@@ -18,6 +18,10 @@ already answers `/v1/health` (with `ready: false`).
 | `POST /mcp`, `POST /mcp/<token>` | JSON-RPC | MCP, Streamable HTTP (`mcp_http`) |
 | `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` (deploy check) |
 | `/connect...` (no auth) | JSON | the plugin's connect page and pairing (`connect`, ADR-0020) |
+| `/.well-known/oauth-*`, `/oauth/*` | form, JSON | OAuth 2.1 for Desktop, claude.ai (ADR-0021) |
+
+`/mcp` also accepts OAuth access tokens; a 401 there names the resource metadata
+(`WWW-Authenticate: Bearer resource_metadata=...`) so OAuth clients can sign in.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ from archive.service.config import Settings, build_id
 from archive.service.connect import PairingStore
 from archive.service.connect import handle as connect_handle
 from archive.service.mcp_http import McpHandler
+from archive.service.oauth import OAuth, metadata_url, resource_url
 from archive.service.sessions import SessionRegistry
 
 log = logging.getLogger("archive.daemon")
@@ -182,6 +187,7 @@ class _Server(ThreadingHTTPServer):
     hosted: bool = False
     mcp: McpHandler
     pairings: PairingStore
+    oauth: OAuth
 
 
 _PAGE_CSP = (
@@ -206,11 +212,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.close_connection = True
 
-    def _send(self, code: int, obj: dict[str, Any]) -> None:
+    def _send(self, code: int, obj: dict[str, Any], headers: dict[str, str] | None = None) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self._close_on_error(code)
         self.end_headers()
         self.wfile.write(body)
@@ -219,8 +227,44 @@ class _Handler(BaseHTTPRequestHandler):
         got = self.headers.get("Authorization", "")
         if hmac.compare_digest(got.encode(), f"Bearer {self.server.token}".encode()):
             return True
-        self._send(401, {"error": "unauthorized"})
+        bearer = got[7:].strip() if got[:7].lower() == "bearer " else ""
+        if bearer and self.server.oauth.access_ok(bearer, resource_url(self.headers)):
+            return True
+        challenge = 'Bearer realm="archive"'
+        meta = metadata_url(self.headers)
+        if meta:
+            challenge += f', resource_metadata="{meta}"'
+        self._send(401, {"error": "unauthorized"}, {"WWW-Authenticate": challenge})
         return False
+
+    def _oauth(self, method: str) -> bool:
+        """OAuth discovery, registration, consent and token routes (ADR-0021)."""
+        from archive.service.oauth import PATHS
+
+        if self.path.split("?", 1)[0].rstrip("/") not in PATHS:
+            return False
+        body = b""
+        if method == "POST":
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = -1
+            if n < 0 or n > 64 * 1024:
+                self._send(413, {"error": "body too large"})
+                return True
+            body = self.rfile.read(n) if n else b""
+        reply = self.server.oauth.handle(method, self.path, self.headers, body)
+        if reply is None:
+            return False
+        status, headers, data = reply
+        self.send_response(status)
+        for k, v in headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(data)))
+        self._close_on_error(status)
+        self.end_headers()
+        self.wfile.write(data)
+        return True
 
     # ----------------------------------------------------------------- MCP
     def _mcp_route(self) -> bool | None:
@@ -327,7 +371,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._mcp_no_stream()
 
     def do_GET(self) -> None:
-        if self._connect("GET"):
+        if self._oauth("GET") or self._connect("GET"):
             return
         if self.path.split("?", 1)[0].startswith("/mcp"):
             self._mcp_no_stream()
@@ -350,7 +394,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": f"no route {self.path}"})
 
     def do_POST(self) -> None:
-        if self._connect("POST"):
+        if self._oauth("POST") or self._connect("POST"):
             return
         mcp = self._mcp_route()
         if mcp is None:
@@ -427,6 +471,7 @@ def serve(
     server.hosted = bool(settings.token)
     server.mcp = McpHandler(engine.specs, engine.call, package_version())
     server.pairings = PairingStore()
+    server.oauth = OAuth(settings.home / "oauth.json", server.token)
     info = {
         "pid": os.getpid(),
         "port": server.server_address[1],

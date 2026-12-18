@@ -20,6 +20,10 @@ Without a browser: `/archive:connect --url <URL> --token <TOKEN>` or `/archive:c
 
 Needs Python 3.9+ on the machine (3.11+ for a local install). On Windows, Claude Code runs the plugin through Git Bash, and Python from python.org (the `py` launcher) works.
 
+## Claude Desktop
+
+Desktop signs in with OAuth instead of a header: when it asks to connect or reconnect Archive, approve on the page that opens by pasting the Archive token. For the Chat tab, add a custom connector (Settings, Connectors) with the URL `https://mcp.nebula-studios.net/archive/mcp`.
+
 ## What it does
 
 | Part | What |
