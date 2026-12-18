@@ -1,0 +1,36 @@
+# Archive plugin for Claude Code
+
+Makes an [Archive](https://github.com/BL4z3es/Archive) server Claude Code's memory: one long-term memory shared by all your sessions, machines and agents, instead of local memory files.
+
+## Install and connect (about a minute)
+
+```bash
+claude plugin marketplace add BL4z3es/Archive
+claude plugin install archive@archive
+```
+
+Start Claude Code and run `/archive:connect`. It opens a page with two choices:
+
+- **Connect to a server**: paste the server URL (for example `https://mcp.nebula-studios.net/archive/mcp`) and its token.
+- **Install locally**: the plugin installs Archive on your machine, runs it on 127.0.0.1 and connects to it (a few minutes the first time: it downloads the embedding model).
+
+The plugin checks the server, saves the settings in `~/.archive/client.json` and adds the `archive` MCP server to Claude Code. Start a new session and it is live.
+
+Without a browser: `/archive:connect --url <URL> --token <TOKEN>` or `/archive:connect --local`.
+
+Needs Python 3.9+ on the machine (3.11+ for a local install). On Windows, Claude Code runs the plugin through Git Bash, and Python from python.org (the `py` launcher) works.
+
+## What it does
+
+| Part | What |
+|---|---|
+| MCP server `archive` | all Archive tools (`ltm_search`, `memory_remember`, `task_start`, `code_memo`, ...) |
+| SessionStart hook | tells the model to use Archive, shows memory about the current project; starts the local server in local mode |
+| UserPromptSubmit hook | searches Archive for each prompt and shows up to 3 new relevant memories |
+| PreToolUse hook | blocks writes to `~/.claude/projects/*/memory/` and points to `memory_remember` |
+| Stop hook | after a turn with real work and nothing saved, asks once whether something is worth saving |
+| Skills | `memory`, `tasks`, `code` (how to use Archive well), `connect`, `status`, `disconnect`, `import` |
+
+`/archive:import` brings existing memory into Archive: local memory files, CLAUDE.md files, past Claude Code sessions, repositories (Python ones are indexed), and a claude.ai data export if you give its path. It is incremental: run it again later and only new material is processed.
+
+Switch a hook off: `sh ~/.claude/plugins/.../bin/archive set recall off` (or ask Claude: "turn off Archive recall"). Keys: `recall`, `block_local_memory`, `stop_nudge`.

@@ -143,7 +143,7 @@ class MemorySystem:
     def close(self) -> None
 ```
 
-## 7. Service: hosted MCP, agent tools (ADR-0018, ADR-0019, T-126, T-129, T-130)
+## 7. Service: hosted MCP, agent tools, plugin (ADR-0018, ADR-0019, ADR-0020, T-126, T-129, T-130, T-131)
 
 ### 7.1 Files and settings
 
@@ -161,6 +161,12 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `POST /mcp/<token>` | token in the path | same, for hosts that cannot send headers |
 | `GET /mcp`, `DELETE /mcp` | as above | 405 (no server stream, sessions need no teardown) |
 | `GET /v1/health` | bearer | `{ok, ready, error, version, embedder, pid, build, sessions}` (deploy check) |
+| `GET /connect` | none | the plugin's connect page (`?code=XXXX-XXXX`), ADR-0020 |
+| `POST /connect/new` | none | `{code, secret, expires_in}`: a pairing (15 min, at most 500 open) |
+| `GET /connect/s/<code>` | none | `{state, mode, url, message, code}` for the page (never the token) |
+| `POST /connect/s/<code>/choose` | none | `{mode: "local"}` or `{mode: "remote", url, token}`; one choice until a failure reopens it |
+| `GET /connect/s/<code>/poll` | `X-Connect-Secret` | the state; the first poll after a choice also carries `token` (then dropped) |
+| `POST /connect/s/<code>/result` | `X-Connect-Secret` | `{ok: true | false | null, message, url}`: done, failed (back to waiting) or progress |
 
 MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). Errors: 401 bad token, 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
@@ -177,7 +183,8 @@ Every write tool passes `archive.service.redact.redact` first.
 | `step_add`, `step_focus`, `step_done`, `task_note` | | STM changes; focus and done return newly loaded memory |
 | `task_context` | `full` | STM + Limbo, or only what was not shown yet |
 | `task_end` | | `MemorySystem.end_task` |
-| `code_index` | `path` | `archive.code.index_path` |
+| `code_index` | `path` | `archive.code.index_path` (paths on the server) |
+| `code_index_files` | `repo`, `files` [{`path`, `source`}] | `archive.code.index_sources` for files a client sends: at most 200 files and 3 MiB per call, relative `.py` paths; deleted files are not detected |
 | `code_memo` | `path`, `qualname`, `memo`, `language` | `archive.code.write_memo` |
 
 Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers which Limbo nodes it has shown, so refocus results and `task_context` show a node once per task.
@@ -185,3 +192,7 @@ Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers
 ### 7.4 Code nodes (`archive.code`)
 
 `entity` nodes, id `code:<repo>:<path>[:<qualname>]`, attrs `type` (file, class, function), `repo`, `path`, `qualname`, `lineno`, `signature`, `doc`, `src_sha`, `language`, `memo`, `memo_stale`, `removed`. Edges `defined in`, `method of`, `calls` (weight 0.5).
+
+### 7.5 Claude Code plugin (`plugin/`, ADR-0020)
+
+A thin client, stdlib Python 3.9+ behind `plugin/bin/archive` (sh). State in `~/.archive` (`ARCHIVE_CLIENT_HOME`): `client.json` (`mode` remote|local, `url`, `token`, `local` {port, data, embedder}, hook switches `recall`, `block_local_memory`, `stop_nudge`; mode 600), `pending.json`, `local/` (venv, data, log), `import-state.json` (imported item id -> content key), `recall/` (node ids shown per conversation). Commands: `connect start|wait`, `connect --url --token`, `connect --local`, `status`, `disconnect`, `local start|stop|status`, `set`, `index`, `import scan|mark`, `hook <Event>`. The MCP entry is registered with `claude mcp add --scope user`.

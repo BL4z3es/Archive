@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from archive.casefold import fold
-from archive.code.indexer import index_path, write_memo
+from archive.code.indexer import index_path, index_sources, parse_index_files, write_memo
 from archive.contracts import Edge, NodeKind
 from archive.errors import ArchiveError
 from archive.service.redact import redact_value
@@ -115,6 +115,27 @@ AGENT_SPECS: list[dict] = [
         "function. Re-run after changes; unchanged code is skipped.",
         {"path": _STR},
         ["path"],
+    ),
+    _fn(
+        "code_index_files",
+        "Index Python files sent by the client, for a repository the server cannot read "
+        "(remote clients). One node per file, class and function; unchanged code is "
+        "skipped. Send at most 200 files per call; repeat for the rest.",
+        {
+            "repo": {"type": "string", "description": "Repository name, e.g. 'Archive'."},
+            "files": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Path inside the repo."},
+                        "source": {"type": "string"},
+                    },
+                    "required": ["path", "source"],
+                },
+            },
+        },
+        ["repo", "files"],
     ),
     _fn(
         "code_memo",
@@ -287,6 +308,11 @@ class AgentTools:
     # -------------------------------------------------------------- code
     def _t_code_index(self, path: str) -> str:
         rep = index_path(self.ms.store, self.ms.embedder, str(path))
+        return f"ok: {rep.summary()}"
+
+    def _t_code_index_files(self, repo: str, files: list) -> str:
+        repo_, sources = parse_index_files(repo, files)
+        rep = index_sources(self.ms.store, self.ms.embedder, repo_, sources)
         return f"ok: {rep.summary()}"
 
     def _t_code_memo(

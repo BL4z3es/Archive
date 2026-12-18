@@ -1,0 +1,28 @@
+{
+  "name": "archive",
+  "version": "0.2.0",
+  "description": "Archive as Claude Code's memory: connect to an Archive server (or install one locally) in under a minute, recall relevant memory before each prompt, save to Archive instead of local memory files, import existing memory, sessions and repos.",
+  "repository": "https://github.com/BL4z3es/Archive",
+  "homepage": "https://mcp.nebula-studios.net/archive/connect",
+  "license": "UNLICENSED",
+  "keywords": [
+    "memory",
+    "long-term memory",
+    "knowledge graph",
+    "mcp"
+  ],
+  "author": {
+    "name": "BL4z3es"
+  },
+  "network": {
+    "hosts": [
+      "mcp.nebula-studios.net",
+      "127.0.0.1",
+      "github.com",
+      "codeload.github.com",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "huggingface.co"
+    ]
+  }
+}

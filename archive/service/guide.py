@@ -11,5 +11,6 @@ loads the memory relevant to the task ("Limbo"). Call it again when the work cha
 project, preferences, procedures that worked. One idea per node. Link nodes with \
 memory_relate. Never store secrets (keys, passwords, tokens).
 5. After you read or change a function, write a short memo (1 to 3 sentences: what it does, \
-why, traps) with code_memo. Index a Python repository once with code_index.
+why, traps) with code_memo. Index a Python repository once: code_index(path) for \
+folders on the server, code_index_files(repo, files) to send files from your machine.
 6. Call task_end when the work is finished."""

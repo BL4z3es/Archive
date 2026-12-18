@@ -280,25 +280,60 @@ def index_path(
     Parsing touches no store. Store work runs in steps of EMBED_BATCH items, each
     through `run(step)`: the daemon passes its worker queue, so other agents' calls
     run between the steps of a long index."""
-    t0 = time.perf_counter()
     target = Path(path).expanduser().resolve()
     if not target.exists():
         raise FileNotFoundError(str(target))
     root = find_root(target)
     repo = repo or root.name
-    report = IndexReport(repo, str(root))
+    sources: list[tuple[str, str | None]] = []
+    truncated = False
+    for i, file in enumerate(_python_files(root, target)):
+        if i >= MAX_FILES:
+            truncated = True
+            break
+        try:
+            sources.append((_rel(root, file), file.read_text(encoding="utf-8")))
+        except (UnicodeDecodeError, ValueError):
+            sources.append((_rel(root, file), None))
+    scope = _rel(root, target) if target != root else ""
+    report = index_sources(
+        store, embedder, repo, sources, where=str(root), scope=scope,
+        exists=lambda rel: (root / rel).exists(), run=run,
+    )  # fmt: skip
+    report.truncated = report.truncated or truncated
+    return report
 
+
+def index_sources(
+    store: LongTermStore,
+    embedder: Embedder,
+    repo: str,
+    sources: Iterable[tuple[str, str | None]],
+    *,
+    where: str = "",
+    scope: str = "",
+    exists: Callable[[str], bool] = lambda rel: True,
+    run: Callable[[Callable[[], None]], object] = lambda fn: fn(),
+) -> IndexReport:
+    """Index Python sources given as (repository-relative path, text) pairs.
+
+    `index_path` reads them from disk; `code_index_files` (T-131) receives them from a
+    client whose files the server cannot see. A text of None counts as unreadable.
+    Code gone from a parsed file is marked removed; a whole file is marked removed only
+    when `exists(rel)` says it is gone (a client sending batches cannot say that)."""
+    t0 = time.perf_counter()
+    report = IndexReport(repo, where or repo)
     items: list[_Item] = []
     seen_files: list[str] = []
-    for i, file in enumerate(_python_files(root, target)):
+    for i, (rel, source) in enumerate(sources):
         if i >= MAX_FILES:
             report.truncated = True
             break
-        rel = _rel(root, file)
         try:
-            source = file.read_text(encoding="utf-8")
+            if source is None:
+                raise ValueError(rel)
             items.extend(parse_file(repo, rel, source))
-        except (SyntaxError, UnicodeDecodeError, ValueError):
+        except (SyntaxError, ValueError):
             report.errors.append(rel)
             continue
         seen_files.append(rel)
@@ -375,7 +410,6 @@ def index_path(
 
     # code that is gone (inside the scanned scope) is marked, never deleted (R4)
     def mark_removed() -> None:
-        scope = _rel(root, target) if target != root else ""
         live = {item.id for item in items}
         parsed = set(seen_files)
         for nid in store.node_ids([NodeKind.ENTITY]):
@@ -388,7 +422,7 @@ def index_path(
             in_scope = not scope or path_ == scope or path_.startswith(f"{scope}/")
             if not in_scope or (path_ in report.errors):
                 continue
-            if path_ in parsed or not (root / path_).exists():  # def gone, or file gone
+            if path_ in parsed or not exists(path_):  # def gone, or file gone
                 store.update_node(nid, attrs={**node.attrs, "removed": True})
                 report.removed += 1
 
@@ -396,6 +430,35 @@ def index_path(
 
     report.seconds = time.perf_counter() - t0
     return report
+
+
+MAX_SENT_FILES = 200
+MAX_SENT_BYTES = 3 * 1024 * 1024
+
+
+def parse_index_files(repo: Any, files: Any) -> tuple[str, list[tuple[str, str | None]]]:
+    """Check `code_index_files` arguments: a plain repo name and relative .py paths."""
+    name = str(repo or "").strip()
+    if not name or len(name) > 100 or any(c in name for c in "/\\:") or name in (".", ".."):
+        raise ValueError("repo must be a plain name like 'Archive'")
+    if not isinstance(files, list) or not files:
+        raise ValueError("files must be a non-empty list of {path, source}")
+    if len(files) > MAX_SENT_FILES:
+        raise ValueError(f"at most {MAX_SENT_FILES} files per call")
+    out: list[tuple[str, str | None]] = []
+    total = 0
+    for f in files:
+        if not isinstance(f, dict) or not isinstance(f.get("path"), str):
+            raise ValueError("each file needs a path and a source")
+        rel = PurePosixPath(f["path"].replace("\\", "/").lstrip("/")).as_posix()
+        if ".." in PurePosixPath(rel).parts or not rel.endswith(".py"):
+            raise ValueError(f"bad path {f['path']!r}: relative .py paths only")
+        src = f.get("source")
+        total += len(src) if isinstance(src, str) else 0
+        out.append((rel, src if isinstance(src, str) else None))
+    if total > MAX_SENT_BYTES:
+        raise ValueError("files too large for one call: send fewer per call")
+    return name, out
 
 
 def write_memo(

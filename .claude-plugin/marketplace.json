@@ -1,0 +1,12 @@
+{
+  "name": "archive",
+  "description": "Archive: long-term memory for your agents, on your own server",
+  "owner": { "name": "BL4z3es" },
+  "plugins": [
+    {
+      "name": "archive",
+      "source": "./plugin",
+      "description": "Use an Archive server as Claude Code's memory instead of local memory files: connect in a minute, recall before each prompt, import your existing memory"
+    }
+  ]
+}
