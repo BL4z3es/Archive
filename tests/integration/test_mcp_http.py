@@ -1,4 +1,4 @@
-"""MCP over Streamable HTTP on the daemon (T-129): auth, lifecycle, tools, sessions."""
+"""MCP over Streamable HTTP (T-129, ADR-0019): auth, lifecycle, tools, sessions."""
 
 import json
 import threading
@@ -7,7 +7,6 @@ import urllib.request
 
 import pytest
 
-from archive.service.client import ArchiveClient
 from archive.service.config import Settings
 from archive.service.daemon import serve
 from archive.service.mcp_http import McpHandler
@@ -27,11 +26,10 @@ def daemon(tmp_path):
     t = threading.Thread(target=serve, args=(settings,), kwargs={"on_ready": on_ready}, daemon=True)
     t.start()
     assert ready.wait(10)
-    client = ArchiveClient(settings, autostart=False)
-    assert client.ensure()["ready"]
     server = box["server"]
+    assert server.engine.ready.wait(30)
     yield f"http://127.0.0.1:{server.server_address[1]}", server.token
-    client.shutdown()
+    server.shutdown()
     t.join(10)
 
 
@@ -143,9 +141,28 @@ def test_handler_session_routing():
     h = McpHandler(lambda: [], call, "0")
     h.handle(_rpc("tools/call", name="ltm_search", arguments={"query": "x"}), None)
     h.handle(_rpc("tools/call", name="ltm_search", arguments={"query": "x"}), "abc")
-    h.handle(_rpc("tools/call", name="ltm_search",
-                  arguments={"query": "x", "_archive_session": "cc:1"}), "abc")  # fmt: skip
-    assert [s for s, _, _ in seen] == ["mcp:remote", "mcp:abc", "cc:1"]
-    assert seen[2][2] == {"query": "x"}
+    assert [s for s, _, _ in seen] == ["mcp:remote", "mcp:abc"]
+    assert seen[1][2] == {"query": "x"}
     r, _ = h.handle(_rpc("initialize", protocolVersion="1999-01-01"), None)
     assert r["result"]["protocolVersion"] == "2025-06-18"
+
+
+def test_error_reply_closes_kept_alive_connection(daemon):
+    """A 401 leaves the body unread; the next request on that connection must not 501."""
+    import http.client
+
+    base, token = daemon
+    port = int(base.rsplit(":", 1)[1])
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    body = json.dumps(_rpc("ping")).encode()
+    conn.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
+    r = conn.getresponse()
+    r.read()
+    assert r.status == 401 and r.getheader("Connection") == "close"
+    # http.client reconnects after Connection: close, as a proxy does
+    conn.request("POST", "/mcp", body=body,
+                 headers={"Content-Type": "application/json",
+                          "Authorization": f"Bearer {token}"})  # fmt: skip
+    r = conn.getresponse()
+    assert r.status == 200 and json.loads(r.read())["result"] == {}
+    conn.close()

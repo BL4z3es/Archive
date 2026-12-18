@@ -13,7 +13,8 @@
 | [0009](ADR-0009-deployment.md) | Native Postgres clusters, easy-deploy, Remote Manager | Parked by ADR-0010 |
 | [0010](ADR-0010-research-poc.md) | Research PoC: three-tier memory (STM, Limbo, LTM), SQLite, public-benchmark evidence | Accepted |
 | [0011](ADR-0011-budget-backfill.md) | Limbo v2: budget backfill so the loaded amount grows with the window (post-hoc) | Accepted |
-| [0018](ADR-0018-plugin-core.md) | Plugin core: one local daemon, agent write tools, MCP connector, code memos | Accepted |
+| [0018](ADR-0018-plugin-core.md) | Plugin core: one local daemon, agent write tools, MCP connector, code memos | Accepted; partly superseded by 0019 |
+| [0019](ADR-0019-mcp-service-only.md) | Archive is a hosted MCP service only | Accepted |
 
 ## Template
 

@@ -7,7 +7,6 @@ from archive.embed import get_embedder
 from archive.ltm import InMemoryLTM
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
 from archive.service.config import Settings
-from archive.service.guide import GUIDE, NO_TASK
 from archive.service.sessions import SessionRegistry
 
 
@@ -128,25 +127,6 @@ def test_sessions_are_separate_over_one_graph(reg):
     assert a.ms.stm.task.title == "Task A" and b.ms.stm.task.title == "Task B"
 
 
-def test_events_log_turns_and_inject(tools):
-    _world(tools)
-    assert tools.event("prompt", {"prompt": "hello"}, log_turns=True) == NO_TASK
-    assert tools.event("prompt", {"prompt": "secret"}, log_turns=False) == NO_TASK
-    eps = tools.ms.store.episodes(limit=10)
-    assert [e.content for e in eps] == ["hello"]
-    tools.call("task_start", {"title": "Rover lidar calibration"})
-    assert tools.event("prompt", {"prompt": "go on"}, log_turns=True) == ""  # all shown
-    tools.event("response", {"text": "done"}, log_turns=True)
-    assert tools.ms.store.episodes(limit=10)[-1].role == "assistant"
-    start = tools.event("session_start", {"source": "startup"}, log_turns=True)
-    assert start.startswith(GUIDE) and "## Short-term memory" in start
-    tools.event("session_start", {"source": "compact"}, log_turns=True)
-    assert tools.s.shown  # re-shown after compaction
-    tools.event("session_end", {}, log_turns=True)
-    assert tools.ms.stm.task is None
-    assert tools.event("bogus", {}, log_turns=True).startswith("error: unknown event")
-
-
 def test_injection_respects_max_chars(tools):
     for i in range(40):
         tools.call(
@@ -162,31 +142,6 @@ def test_injection_respects_max_chars(tools):
     assert shown < tools.s.shown  # the rest comes in later turns, never twice
 
 
-def test_session_end_keeps_task_for_resume_unless_cleared(tools):
-    _world(tools)
-    tools.call("task_start", {"title": "Rover lidar calibration", "steps": ["measure"]})
-    tid = tools.ms.stm.task.id
-    tools.event("session_end", {"reason": "prompt_input_exit"}, log_turns=True)
-    assert tools.ms.stm.task.id == tid  # kept for --resume
-    assert tools.ms.store.get_node(tid).text == "Plan: [todo] measure"
-    tools.call("step_done", {"step_id": "s1"})
-    tools.event("session_end", {"reason": "clear"}, log_turns=True)
-    assert tools.ms.stm.task is None
-    assert tools.ms.store.get_node(tid).text == "Plan: [done] measure"  # revised, not stale
-    assert len(tools.ms.store.node_history(tid)) == 2
-
-
-def test_recall_without_task(tools):
-    ids = _world(tools)
-    out = tools.event("prompt", {"prompt": "rover lidar calibration"}, log_turns=True)
-    assert out.startswith("## Archive: long-term memories") and out.endswith(NO_TASK)
-    assert ids["Lidar calibration"] in out
-    assert "Science fair poster" not in out
-    again = tools.event("prompt", {"prompt": "rover lidar calibration"}, log_turns=True)
-    assert again == NO_TASK  # each memory once
-    assert tools.event("prompt", {"prompt": "zzz qqq"}, log_turns=True) == NO_TASK
-
-
 def test_secrets_never_reach_memory(tools):
     out = tools.call(
         "memory_remember",
@@ -195,26 +150,3 @@ def test_secrets_never_reach_memory(tools):
     assert "1 secret-like value(s) were replaced" in out
     nid = out.split()[3]
     assert tools.ms.store.get_node(nid).text == "use [REDACTED:github-token]"
-    tools.event("prompt", {"prompt": "my key is AKIAABCDEFGHIJKLMNOP"}, log_turns=True)
-    assert tools.ms.store.episodes(limit=5)[-1].content == "my key is [REDACTED:aws-key-id]"
-
-
-def test_end_of_turn_memory_check(tools):
-    from archive.service.guide import STOP_NUDGE
-
-    ev = lambda name, payload: tools.event(name, payload, log_turns=True, stop_nudge=True)  # noqa: E731
-    ev("prompt", {"prompt": "fix it"})
-    assert ev("response", {"text": "done", "nudge": True}) == ""  # no edits: no check
-    ev("prompt", {"prompt": "fix it"})
-    ev("edited", {"path": "/r/a.py"})
-    assert ev("response", {"text": "done", "nudge": True}) == STOP_NUDGE
-    assert ev("response", {"text": "done", "nudge": True}) == ""  # once per turn
-    ev("prompt", {"prompt": "again"})
-    ev("edited", {"path": "/r/a.py"})
-    tools.call("memory_remember", {"label": "Rule", "text": "x"})
-    assert ev("response", {"text": "done", "nudge": True}) == ""  # already saved
-    ev("prompt", {"prompt": "again"})
-    ev("edited", {"path": "/r/a.py"})
-    assert ev("response", {"text": "done", "nudge": False}) == ""  # stop_hook_active
-    off = tools.event("response", {"text": "d", "nudge": True}, log_turns=True, stop_nudge=False)
-    assert off == ""

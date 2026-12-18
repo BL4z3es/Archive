@@ -5,7 +5,7 @@ import pytest
 from archive.embed import get_embedder
 from archive.ltm.sqlite_store import SQLiteLTM
 from archive.service.agent_tools import AgentTools
-from archive.service.config import Settings, session_file, session_key
+from archive.service.config import Settings, session_file
 from archive.service.sessions import SessionRegistry, resolve_profile
 
 
@@ -52,37 +52,9 @@ def test_resolve_profile():
         resolve_profile("huge")
 
 
-def test_session_key_precedence(monkeypatch, tmp_path):
-    monkeypatch.delenv("ARCHIVE_SESSION", raising=False)
-    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
-    assert session_key("cursor", tmp_path) == f"cursor:{tmp_path.resolve()}"
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    sub = tmp_path / "sub"
-    sub.mkdir()
-    # Claude Code: hooks (cwd may move) and the MCP server agree on the project root
-    assert session_key("claude-code", sub) == f"claude-code:{tmp_path.resolve()}"
-    assert session_key("cursor", sub) == f"cursor:{sub.resolve()}"
-    monkeypatch.setenv("ARCHIVE_SESSION", "fixed")
-    assert session_key("claude-code", sub) == "fixed"
-
-
 def test_settings_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("ARCHIVE_HOME", str(tmp_path))
     monkeypatch.setenv("ARCHIVE_EMBEDDER", "hashing")
-    monkeypatch.setenv("ARCHIVE_LOG_TURNS", "off")
     s = Settings.from_env()
-    assert (s.home, s.embedder, s.log_turns, s.profile) == (tmp_path, "hashing", False, "small-8k")
+    assert (s.home, s.embedder, s.profile) == (tmp_path, "hashing", "small-8k")
     assert s.db_path == tmp_path / "memory.sqlite3"
-
-
-def test_client_restarts_a_daemon_with_older_code(monkeypatch, tmp_path):
-    from archive.service import client as client_mod
-
-    c = client_mod.ArchiveClient(Settings(home=tmp_path))
-    calls = []
-    monkeypatch.setattr(c, "shutdown", lambda: calls.append("stop") or True)
-    monkeypatch.setattr(c, "health", lambda timeout=2.0: None)
-    assert c._stale({"build": 1}) is True and calls == ["stop"]
-    assert c._stale({"build": 1}) is False  # checked once per client
-    fresh = client_mod.ArchiveClient(Settings(home=tmp_path))
-    assert fresh._stale({"build": client_mod.build_id()}) is False

@@ -1,12 +1,13 @@
-"""The Archive daemon: one local process per user that all agents share (ADR-0018).
+"""The Archive MCP service: one process that every agent connects to by URL (ADR-0019).
 
-    archive daemon run        # foreground; clients start it on demand
+    archive serve             # foreground, under systemd on the server
 
-Listens on 127.0.0.1 (random port) and writes `daemon.json` (pid, port, token)
-to `ARCHIVE_HOME`. Every request needs `Authorization: Bearer <token>`.
-Hosted (`ARCHIVE_PORT` and `ARCHIVE_TOKEN` set, a reverse proxy in front, clients
-with `ARCHIVE_URL`): the port and token are fixed and `/v1/shutdown` is refused,
-so a client cannot stop the daemon its service manager runs.
+Listens on 127.0.0.1 and speaks MCP over Streamable HTTP (`mcp_http`); a reverse
+proxy (Caddy) serves it publicly. Every request needs `Authorization: Bearer
+<token>` (or the token as the last path part of `/mcp/<token>`, for hosts that
+cannot send headers). Hosted: `ARCHIVE_PORT` and `ARCHIVE_TOKEN` fix the port and
+token. Without them (tests, a quick local run) the port and token are random and
+written to `daemon.json` in `ARCHIVE_HOME`.
 All store and embedder work runs on one worker thread: the SQLite connection
 is bound to the thread that made it, and one writer keeps results
 deterministic (R6). The model loads on that thread while the HTTP server
@@ -14,12 +15,8 @@ already answers `/v1/health` (with `ready: false`).
 
 | Route | Body | Returns |
 |---|---|---|
-| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` |
-| `GET /v1/tools` | - | `{tools: [OpenAI function specs]}` |
-| `POST /v1/call` | `{session, tool, args}` | `{text}` |
-| `POST /v1/hook/<event>` | `{session, ...payload}` | `{context}` |
-| `POST /v1/shutdown` | - | `{ok}` |
 | `POST /mcp`, `POST /mcp/<token>` | JSON-RPC | MCP, Streamable HTTP (`mcp_http`) |
+| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` (deploy check) |
 """
 
 from __future__ import annotations
@@ -36,7 +33,6 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any, TypeVar
 
 from archive.context.tools import TOOL_SPECS
@@ -49,7 +45,6 @@ from archive.service.sessions import SessionRegistry
 log = logging.getLogger("archive.daemon")
 T = TypeVar("T")
 MAX_BODY = 4 * 1024 * 1024
-EVENTS = frozenset({"session_start", "prompt", "response", "turn", "session_end", "file_changed"})
 
 
 def package_version() -> str:
@@ -153,48 +148,6 @@ class Engine:
             return f"error: internal {type(exc).__name__}: {exc}"
         return f"ok: {rep.summary()}"
 
-    def file_changed(self, path: str) -> str:
-        """Re-index an edited Python file if its folder was indexed before."""
-        from archive.code import code_id, find_root, index_path
-
-        target = Path(path).expanduser()
-        if target.suffix != ".py" or not target.is_file():
-            return ""
-        self.run(lambda: None)
-        reg = self.registry
-        if reg is None:
-            return ""
-        root = find_root(target.resolve())
-
-        def indexed() -> bool:
-            for f in sorted(target.parent.glob("*.py")):
-                rel = f.resolve().relative_to(root.resolve()).as_posix()
-                if reg.store.get_node(code_id(root.name, rel)) is not None:
-                    return True
-            return False
-
-        try:
-            if self.run(indexed):
-                index_path(reg.store, reg.embedder, target, run=self.run)
-        except Exception:
-            log.error("re-index of %s failed:\n%s", path, traceback.format_exc())
-        return ""
-
-    def event(self, session: str, name: str, payload: dict[str, Any]) -> str:
-        if name == "file_changed":
-            path = str(payload.get("path", ""))
-            self._guarded("event edited",
-                          lambda: self._tools(session).event("edited", {"path": path},
-                                                             log_turns=False))  # fmt: skip
-            return self.file_changed(path)
-        log_turns, nudge = self.settings.log_turns, self.settings.stop_nudge
-        return self._guarded(
-            f"event {name}",
-            lambda: self._tools(session).event(
-                name, payload, log_turns=log_turns, stop_nudge=nudge
-            ),
-        )
-
     def sessions(self) -> int:
         return 0 if self.registry is None else len(self.registry.keys())
 
@@ -228,11 +181,20 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         log.debug("%s " + format, self.address_string(), *args)
 
+    def _close_on_error(self, code: int) -> None:
+        """An error reply may leave the request body unread. On a kept-alive connection
+        (a reverse proxy reuses them) those bytes would be parsed as the next request
+        line (501), so close the connection instead."""
+        if code >= 400:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+
     def _send(self, code: int, obj: dict[str, Any]) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self._close_on_error(code)
         self.end_headers()
         self.wfile.write(body)
 
@@ -306,29 +268,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(405)
             self.send_header("Allow", "POST")
             self.send_header("Content-Length", "0")
+            self._close_on_error(405)
             self.end_headers()
 
     def do_DELETE(self) -> None:
         self._mcp_no_stream()
-
-    def _body(self) -> dict[str, Any] | None:
-        try:
-            n = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            n = -1
-        if n < 0 or n > MAX_BODY:
-            self._send(413, {"error": "body too large"})
-            return None
-        raw = self.rfile.read(n) if n else b"{}"
-        try:
-            data = json.loads(raw or b"{}")
-        except json.JSONDecodeError:
-            self._send(400, {"error": "body is not JSON"})
-            return None
-        if not isinstance(data, dict):
-            self._send(400, {"error": "body must be a JSON object"})
-            return None
-        return data
 
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0].startswith("/mcp"):
@@ -348,44 +292,16 @@ class _Handler(BaseHTTPRequestHandler):
                 "build": eng.build,
                 "sessions": eng.sessions(),
             })  # fmt: skip
-        elif self.path == "/v1/tools":
-            self._send(200, {"tools": eng.specs()})
         else:
             self._send(404, {"error": f"no route {self.path}"})
 
     def do_POST(self) -> None:
         mcp = self._mcp_route()
-        if mcp is not None:
-            if mcp:
-                self._mcp_post()
-            return
-        if not self._authorized():
-            return
-        data = self._body()
-        if data is None:
-            return
-        eng = self.server.engine
-        session = str(data.get("session") or "default")
-        if self.path == "/v1/call":
-            tool = data.get("tool")
-            if not isinstance(tool, str) or not tool:
-                self._send(400, {"error": "tool is required"})
-                return
-            self._send(200, {"text": eng.call(session, tool, data.get("args"))})
-        elif self.path.startswith("/v1/hook/"):
-            name = self.path.removeprefix("/v1/hook/")
-            if name not in EVENTS:
-                self._send(404, {"error": f"unknown event {name!r}"})
-                return
-            self._send(200, {"context": eng.event(session, name, data)})
-        elif self.path == "/v1/shutdown":
-            if self.server.hosted:
-                self._send(403, {"error": "hosted daemon: stop it with its service manager"})
-                return
-            self._send(200, {"ok": True})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
-        else:
-            self._send(404, {"error": f"no route {self.path}"})
+        if mcp is None:
+            if self._authorized():
+                self._send(404, {"error": f"no route {self.path}"})
+        elif mcp:
+            self._mcp_post()
 
 
 # --------------------------------------------------------------------- lock
@@ -441,7 +357,7 @@ def serve(
     on_ready: Callable[[_Server], None] | None = None,
     **engine_kwargs: Any,
 ) -> int:
-    """Run the daemon until /v1/shutdown or SIGTERM. Returns an exit code."""
+    """Run the service until SIGTERM (or `server.shutdown()`). Returns an exit code."""
     settings.home.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = SingleInstance(settings.lock_path)
     if not lock.acquire():

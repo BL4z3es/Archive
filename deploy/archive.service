@@ -1,10 +1,10 @@
-# Archive (BL4z3es/Archive): the hosted memory daemon, one long-term graph for
-# every agent that connects with ARCHIVE_URL=https://mcp.nebula-studios.net/archive.
+# Archive (BL4z3es/Archive): the hosted MCP service, one long-term graph for every
+# agent that connects to https://mcp.nebula-studios.net/archive/mcp (bearer token).
 # Installed by deploy/install.sh (easy-deploy); a deploy reports drift, never writes /etc.
 # Loopback only; Caddy (mcp-hub.caddy) is the only way in.
 
 [Unit]
-Description=Archive memory daemon (hosted)
+Description=Archive memory MCP service (hosted)
 After=network.target
 Before=caddy.service
 
@@ -15,9 +15,9 @@ WorkingDirectory=/srv/archive
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 Environment=ARCHIVE_HOME=/var/lib/archive HF_HOME=/var/lib/archive/hf
 Environment=ARCHIVE_PORT=8042
-# ARCHIVE_TOKEN (fixed bearer token; with it the daemon refuses /v1/shutdown)
+# ARCHIVE_TOKEN: the fixed bearer token MCP clients send
 EnvironmentFile=/etc/archive/archive.env
-ExecStart=/srv/archive/env/bin/archive daemon run
+ExecStart=/srv/archive/env/bin/archive serve
 Restart=on-failure
 RestartSec=5s
 # EmbeddingGemma (300M, ONNX float32): ~1.9 GB resident after load

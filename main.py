@@ -10,7 +10,6 @@ installs. Loads no model and makes no network call. Exit 0 = ready.
 from __future__ import annotations
 
 import importlib
-import shutil
 import sys
 
 # (module, what needs it); module names install under the same pip name
@@ -20,13 +19,11 @@ MODULES = [
     ("tokenizers", "embed: EmbeddingGemma"),
     ("huggingface_hub", "embed: model download"),
     ("model2vec", "embed: model2vec"),
-    ("mcp", "mcp: `archive mcp`"),
-    ("anyio", "mcp: `archive mcp`"),
     ("pytest", "dev: tests"),
     ("ruff", "dev: lint"),
 ]
-ARCHIVE_MODULES = ["archive.core", "archive.service.daemon", "archive.service.mcp_server",
-                   "archive.service.hooks", "archive.code"]  # fmt: skip
+ARCHIVE_MODULES = ["archive.core", "archive.service.daemon", "archive.service.mcp_http",
+                   "archive.code"]  # fmt: skip
 
 
 def version(mod) -> str:
@@ -43,11 +40,6 @@ def main() -> int:
     for name in ARCHIVE_MODULES:
         importlib.import_module(name)
     print(f"ok  archive          python {sys.version.split()[0]}")
-    if shutil.which("archive") is None:
-        print("note: the `archive` command is not on PATH. Add this environment's scripts folder")
-        print(
-            "      (env\\Scripts on Windows, env/bin elsewhere) to PATH for the Claude Code plugin."
-        )
     print("Archive environment is ready.")
     return 0
 

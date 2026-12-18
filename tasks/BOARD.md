@@ -27,6 +27,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-127](T-127-claude-code-plugin.md) | Claude Code plugin: MCP connector, hooks that inject Limbo and log turns, skill, marketplace | manager | T-126 | review |
 | [T-128](T-128-agent-adapters.md) | Hermes and OpenClaw adapters over the daemon API | manager | T-126 | review |
 | [T-129](T-129-remote-mcp.md) | Remote MCP: the daemon serves MCP over Streamable HTTP, no client install | manager | T-126 | review |
+| [T-130](T-130-mcp-service-only.md) | MCP service only (ADR-0019): remove plugins, clients and hooks | manager | T-129 | review |
 
 ## Approvals log
 

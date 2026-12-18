@@ -143,38 +143,28 @@ class MemorySystem:
     def close(self) -> None
 ```
 
-## 7. Service: daemon, agent tools, MCP, hooks (ADR-0018, T-126, T-127)
+## 7. Service: hosted MCP, agent tools (ADR-0018, ADR-0019, T-126, T-129, T-130)
 
 ### 7.1 Files and settings
 
-`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `daemon.log`, `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_LOG_TURNS` (default `1`), `ARCHIVE_STOP_NUDGE` (default `1`), `ARCHIVE_SESSION`.
+`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token; default random, written to `daemon.json`).
 
-Hosted daemon (one Archive on a server, agents on other machines): the daemon runs under a service manager with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN` (fixed token), behind an HTTPS reverse proxy; it then refuses `/v1/shutdown` (403). Clients (`archive mcp`, hooks, `archive call`, `ArchiveClient`) set `ARCHIVE_URL` (the proxied base URL, a path prefix is fine) and `ARCHIVE_TOKEN`: they never start, restart or stop a daemon and need no local `ARCHIVE_HOME`. `code_index` and `file_changed` paths are read on the server, so code indexing covers only repositories checked out there.
+Hosted: `archive serve` runs under a service manager with `ARCHIVE_PORT` and `ARCHIVE_TOKEN`, behind an HTTPS reverse proxy that forwards a public path (e.g. `/archive/mcp`) to `/mcp`. `code_index` paths are read on the server.
 
-Session key: `ARCHIVE_SESSION`; else for host `claude-code` the project root `CLAUDE_PROJECT_DIR`; else `<host>:<realpath(cwd)>` (`archive.service.config.session_key`). Claude Code overrides this per conversation: hooks use `claude-code:<session_id>[/agent:<agent_id>]` (`archive.service.hooks.claude_key`), and the PreToolUse hook adds that key to every Archive tool call as the hidden argument `_archive_session`, which `archive mcp` removes and routes by.
+Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), else `mcp:remote`.
 
-### 7.2 Daemon HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
+### 7.2 HTTP routes (127.0.0.1)
 
-| Route | Body | Returns |
+| Route | Auth | Body / returns |
 |---|---|---|
-| `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, build, sessions}` |
-| `GET /v1/tools` | - | `{tools: [OpenAI function specs]}` = `TOOL_SPECS` + `AGENT_SPECS` |
-| `POST /v1/call` | `{session, tool, args}` | `{text}`; never an HTTP error for bad model input ("error: ...") |
-| `POST /v1/hook/{event}` | `{session, max_chars?, ...}` | `{context}`; events below |
-| `POST /v1/shutdown` | - | `{ok}`; 403 on a hosted daemon (`ARCHIVE_TOKEN` set) |
+| `POST /mcp` | `Authorization: Bearer <token>` | MCP JSON-RPC (Streamable HTTP, JSON responses, batches allowed); `initialize` sets `Mcp-Session-Id`; notifications get 202 |
+| `POST /mcp/<token>` | token in the path | same, for hosts that cannot send headers |
+| `GET /mcp`, `DELETE /mcp` | as above | 405 (no server stream, sessions need no teardown) |
+| `GET /v1/health` | bearer | `{ok, ready, error, version, embedder, pid, build, sessions}` (deploy check) |
 
-Errors: 401 bad token, 400 bad body, 404 unknown route or event, 413 body over 4 MiB.
+MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). Errors: 401 bad token, 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
-| Event | Payload | Effect, returned context |
-|---|---|---|
-| `session_start` | `source` | `compact`/`clear`/`resume` reset what was shown; returns the guide + STM + Limbo |
-| `prompt` | `prompt`, `fresh?`, `log?` | Starts a turn; logs the prompt. Task active: STM if changed + Limbo blocks not shown yet (`fresh`: all). No task: recall (up to 5 memories, cosine thresholds) + a reminder |
-| `response` | `text`, `nudge?` | Logs the reply. With `nudge` and `ARCHIVE_STOP_NUDGE`: the memory-check text once per turn if files were edited and nothing was saved |
-| `turn` | `user`, `assistant` | Logs both (hosts that report whole turns) |
-| `file_changed` | `path` | Notes the edit for the turn; re-indexes a `.py` file whose folder was indexed |
-| `session_end` | `reason` | Archives the task; `clear`, `logout`, `subagent_stop`, `end` also close it |
-
-Every write tool and every logged turn passes `archive.service.redact.redact` first.
+Every write tool passes `archive.service.redact.redact` first.
 
 ### 7.3 Agent tools (`archive.service.agent_tools.AGENT_SPECS`)
 
@@ -190,19 +180,8 @@ Every write tool and every logged turn passes `archive.service.redact.redact` fi
 | `code_index` | `path` | `archive.code.index_path` |
 | `code_memo` | `path`, `qualname`, `memo`, `language` | `archive.code.write_memo` |
 
-Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers which Limbo nodes it has shown, so `prompt` events and refocus results show a node once per task.
+Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers which Limbo nodes it has shown, so refocus results and `task_context` show a node once per task.
 
 ### 7.4 Code nodes (`archive.code`)
 
 `entity` nodes, id `code:<repo>:<path>[:<qualname>]`, attrs `type` (file, class, function), `repo`, `path`, `qualname`, `lineno`, `signature`, `doc`, `src_sha`, `language`, `memo`, `memo_stale`, `removed`. Edges `defined in`, `method of`, `calls` (weight 0.5).
-
-### 7.5 Clients
-
-| Entry | Use |
-|---|---|
-| `archive.service.client.ArchiveClient` | Python agents; `.session(key).call(tool, **args)`; starts the daemon if needed |
-| `archive mcp [--host NAME] [--session KEY]` | stdio MCP server for any MCP host (extra `mcp`) |
-| `archive hook <Event>` | Claude Code hooks (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop, SessionEnd) |
-| `archive.integrations.hermes` | Hermes memory provider (`memory.provider: archive`) |
-| `plugins/openclaw/` | OpenClaw memory plugin (`kind: "memory"`) |
-| `archive call <tool> [JSON]`, `archive index <path>`, `archive daemon run\|start\|stop\|status` | CLI |

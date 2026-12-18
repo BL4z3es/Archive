@@ -20,7 +20,7 @@ jobs:
       - name: smoke eval
         run: |
           if [ -f evals/run.py ]; then python -m evals.run --suite smoke --out-dir /tmp/reports; fi
-  # Only the dev extra: optional parts (mcp, embed) must skip, never fail.
+  # Only the dev extra: optional parts (embed) must skip, never fail.
   minimal:
     runs-on: ubuntu-latest
     steps:
