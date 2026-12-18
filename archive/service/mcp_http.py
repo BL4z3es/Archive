@@ -1,4 +1,4 @@
-"""MCP over Streamable HTTP, served by the daemon itself (T-129, ADR-0018).
+"""MCP over Streamable HTTP: the only way to use Archive (T-129, ADR-0019).
 
 Any MCP host connects by URL; nothing is installed on the client machine:
 
@@ -15,7 +15,6 @@ one JSON response per request (the spec allows a server to answer without SSE).
 | `POST /mcp/<token>` | token in the path, for hosts without headers (shows in logs) |
 
 Session routing (one Archive session = one task and Limbo; the graph is shared):
-`_archive_session` in the call arguments (Claude Code hooks), else
 `mcp:<Mcp-Session-Id>` (the id this server gives at `initialize`), else `mcp:remote`.
 """
 
@@ -27,7 +26,6 @@ from typing import Any
 
 from archive.service.guide import GUIDE
 
-SESSION_ARG = "_archive_session"  # same key as archive.service.mcp_server
 DEFAULT_SESSION = "mcp:remote"
 LATEST = "2025-06-18"
 SUPPORTED = frozenset({"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"})
@@ -48,7 +46,7 @@ def _result(rid: Any, result: dict[str, Any]) -> dict[str, Any]:
 
 
 def mcp_tools(specs: list[dict]) -> list[dict[str, Any]]:
-    """OpenAI function specs (the daemon's `/v1/tools`) as MCP tool definitions."""
+    """OpenAI function specs (`Engine.specs`) as MCP tool definitions."""
     out = []
     for f in (s["function"] for s in specs):
         out.append({
@@ -105,11 +103,8 @@ class McpHandler:
             args = params.get("arguments") or {}
             if not isinstance(args, dict):
                 return _error(rid, INVALID_PARAMS, "arguments must be an object"), None
-            args = dict(args)
-            target = str(args.pop(SESSION_ARG, "") or "").strip()
-            if not target:
-                target = f"mcp:{mcp_session}" if mcp_session else DEFAULT_SESSION
-            text = self._call(target, name, args)
+            target = f"mcp:{mcp_session}" if mcp_session else DEFAULT_SESSION
+            text = self._call(target, name, dict(args))
             return _result(rid, {
                 "content": [{"type": "text", "text": text}],
                 "isError": text.startswith("error:"),

@@ -58,25 +58,18 @@ env/bin/python -m archive demo          # the three tiers on a small bilingual s
 
 Windows: `py -m venv env`, then `env\Scripts\pip ...` and `env\Scripts\python ...` with the same arguments.
 
-## Use as a plugin (ADR-0018)
+## Use it: one MCP endpoint (ADR-0019)
 
-One background Archive per user holds one long-term graph for all your agents. Each agent session gets its own short-term memory and Limbo.
+Archive runs as a hosted MCP service: one long-term graph for all your agents, each MCP session with its own short-term memory and Limbo. Clients install nothing; they need the URL and the bearer token.
 
 ```bash
-pip install "archive-memory[embed,mcp] @ git+https://github.com/BL4z3es/Archive"   # puts `archive` on PATH
+claude mcp add --transport http archive https://mcp.nebula-studios.net/archive/mcp \
+    --header "Authorization: Bearer <ARCHIVE_TOKEN>"
 ```
 
-| Host | Setup |
-|---|---|
-| Claude Code | `/plugin marketplace add BL4z3es/Archive`, then `/plugin install archive@archive` (MCP tools + hooks that load memory before each prompt), see [`plugins/claude-code/README.md`](plugins/claude-code/README.md) |
-| Any MCP host (Cursor, Codex, Claude Desktop, ...) | stdio server: command `archive`, args `["mcp", "--host", "<host name>"]` |
-| Hermes Agent | `memory.provider: archive` in its config.yaml, see [`plugins/hermes/README.md`](plugins/hermes/README.md) |
-| OpenClaw | memory plugin, see [`plugins/openclaw/README.md`](plugins/openclaw/README.md) |
-| Python agents | `from archive.service.client import ArchiveClient`; `ArchiveClient().session("my-agent").call("task_start", title=...)` |
+Any other MCP host (Claude Desktop, Cursor, Codex, ...): a Streamable HTTP server with that URL and header. A host that cannot send headers can use `https://.../archive/mcp/<ARCHIVE_TOKEN>` (the token then shows in proxy logs).
 
-**Hosted Archive** (one memory on a server, agents on your other machines): run `archive daemon run` there under systemd with `ARCHIVE_PORT` and `ARCHIVE_TOKEN` behind an HTTPS proxy, then set `ARCHIVE_URL=https://<server>/<prefix>` and `ARCHIVE_TOKEN` where the agents run (the plugin and `archive mcp` pick them up). See [`context/API.md`](context/API.md) §7.1.
-
-The daemon starts on first use (`archive daemon status` shows it). Memory lives in `~/.archive` (`ARCHIVE_HOME`), outside the repository. Archive never deletes: do not paste secrets into logged turns (`ARCHIVE_LOG_TURNS=0` stops turn logging). Index a Python repository with `archive index <path>`. API: [`context/API.md`](context/API.md) §7.
+**Run the service**: `archive serve` under systemd with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN`, behind an HTTPS proxy that forwards `/archive/mcp` to `/mcp`. `deploy/` holds the easy-deploy setup for the VPS. Memory lives in `ARCHIVE_HOME` (default `~/.archive`). Archive never deletes: do not store secrets. `code_index` reads paths on the server. API: [`context/API.md`](context/API.md) §7.
 
 ## Read order
 

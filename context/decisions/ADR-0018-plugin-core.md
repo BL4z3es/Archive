@@ -1,6 +1,6 @@
 # ADR-0018: Plugin core: one local daemon, agent write tools, MCP connector, code memos
 
-Status: Accepted (Unal, 2026-12-14)
+Status: Accepted (Unal, 2026-12-14); clients, hooks, stdio MCP and adapters superseded by ADR-0019
 Date: 2026-12-14
 
 ## Context

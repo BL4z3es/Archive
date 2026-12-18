@@ -1,6 +1,6 @@
 """Agent sessions over one shared long-term store (ADR-0018).
 
-Each session (one agent conversation, keyed by `config.session_key`) has its
+Each session (one agent conversation, keyed by `mcp:<Mcp-Session-Id>`) has its
 own `MemorySystem`, so its own STM and Limbo; all sessions share the store and
 the embedder. STM, pins and the set of already shown Limbo nodes are saved to
 `ARCHIVE_HOME/sessions/<hash>.json` after each change and restored on start.
@@ -49,13 +49,6 @@ class Session:
     shown: set[str] = field(default_factory=set)  # Limbo node ids the agent has seen
     shown_task: str | None = None
     shown_stm: str = ""  # STM text last shown
-    # this turn (since the last prompt): files edited, memory written, check sent
-    turn_edits: list[str] = field(default_factory=list)
-    turn_wrote: bool = False
-    turn_nudged: bool = False
-
-    def new_turn(self) -> None:
-        self.turn_edits, self.turn_wrote, self.turn_nudged = [], False, False
 
     # ------------------------------------------------------------ context
     def _sync(self) -> None:

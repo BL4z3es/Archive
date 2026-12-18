@@ -1,4 +1,4 @@
-"""MCP over Streamable HTTP on the daemon (T-129): auth, lifecycle, tools, sessions."""
+"""MCP over Streamable HTTP (T-129, ADR-0019): auth, lifecycle, tools, sessions."""
 
 import json
 import threading
@@ -7,7 +7,6 @@ import urllib.request
 
 import pytest
 
-from archive.service.client import ArchiveClient
 from archive.service.config import Settings
 from archive.service.daemon import serve
 from archive.service.mcp_http import McpHandler
@@ -27,11 +26,10 @@ def daemon(tmp_path):
     t = threading.Thread(target=serve, args=(settings,), kwargs={"on_ready": on_ready}, daemon=True)
     t.start()
     assert ready.wait(10)
-    client = ArchiveClient(settings, autostart=False)
-    assert client.ensure()["ready"]
     server = box["server"]
+    assert server.engine.ready.wait(30)
     yield f"http://127.0.0.1:{server.server_address[1]}", server.token
-    client.shutdown()
+    server.shutdown()
     t.join(10)
 
 
@@ -143,9 +141,7 @@ def test_handler_session_routing():
     h = McpHandler(lambda: [], call, "0")
     h.handle(_rpc("tools/call", name="ltm_search", arguments={"query": "x"}), None)
     h.handle(_rpc("tools/call", name="ltm_search", arguments={"query": "x"}), "abc")
-    h.handle(_rpc("tools/call", name="ltm_search",
-                  arguments={"query": "x", "_archive_session": "cc:1"}), "abc")  # fmt: skip
-    assert [s for s, _, _ in seen] == ["mcp:remote", "mcp:abc", "cc:1"]
-    assert seen[2][2] == {"query": "x"}
+    assert [s for s, _, _ in seen] == ["mcp:remote", "mcp:abc"]
+    assert seen[1][2] == {"query": "x"}
     r, _ = h.handle(_rpc("initialize", protocolVersion="1999-01-01"), None)
     assert r["result"]["protocolVersion"] == "2025-06-18"
