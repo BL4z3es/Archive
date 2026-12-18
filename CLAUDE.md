@@ -39,10 +39,11 @@ Archive/
 │   ├── context/               budget (from model window), render, assembler, tools
 │   ├── core.py                MemorySystem facade
 │   ├── llm/                   optional OpenAI-compatible client + tool loop
-│   ├── service/               the hosted MCP service: daemon, MCP over HTTP, sessions, agent tools (ADR-0018, ADR-0019)
+│   ├── service/               the hosted MCP service: daemon, MCP over HTTP, connect page, sessions, agent tools (ADR-0018 to ADR-0020)
 │   └── code/                  code memos: Python indexer (ADR-0018)
 ├── evals/                     bench/ (TaskWorld), conditions/, public/ (LongMemEval, LoCoMo), run.py, reports/
 ├── scripts/                   fetch_public.py
+├── plugin/                    Claude Code plugin, remote-only thin client (ADR-0020); marketplace in .claude-plugin/
 ├── deploy/                    easy-deploy for the hosted service (VPS); postgres-setup.sh parked (ADR-0010)
 └── tests/                     unit/, contract/ (store contract), integration/, evals/
 ```

@@ -17,6 +17,7 @@ already answers `/v1/health` (with `ready: false`).
 |---|---|---|
 | `POST /mcp`, `POST /mcp/<token>` | JSON-RPC | MCP, Streamable HTTP (`mcp_http`) |
 | `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` (deploy check) |
+| `/connect...` (no auth) | JSON | the plugin's connect page and pairing (`connect`, ADR-0020) |
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ from archive.context.tools import TOOL_SPECS
 from archive.contracts import Clock, Embedder, LongTermStore, utcnow
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
 from archive.service.config import Settings, build_id
+from archive.service.connect import PairingStore
+from archive.service.connect import handle as connect_handle
 from archive.service.mcp_http import McpHandler
 from archive.service.sessions import SessionRegistry
 
@@ -121,30 +124,39 @@ class Engine:
         return self.run(job)
 
     def call(self, session: str, tool: str, args: dict | str | None) -> str:
-        if tool == "code_index":
-            return self._index(args)
+        if tool in ("code_index", "code_index_files"):
+            return self._index(tool, args)
         return self._guarded(f"call {tool}", lambda: self._tools(session).call(tool, args))
 
-    def _index(self, args: dict | str | None) -> str:
-        """code_index off the worker: parsing here, store steps queued one by one, so
-        other agents' calls run between them."""
-        from archive.code import index_path
+    def _index(self, tool: str, args: dict | str | None) -> str:
+        """code_index / code_index_files off the worker: parsing here, store steps queued
+        one by one, so other agents' calls run between them."""
+        from archive.code import index_path, index_sources, parse_index_files
+        from archive.service.redact import redact_value
 
         self.run(lambda: None)  # wait for the model load
         if self.error is not None or self.registry is None:
             return f"error: Archive daemon could not start: {self.error}"
-        try:
-            data = json.loads(args) if isinstance(args, str) else (args or {})
-            path = str(data["path"])
-        except (ValueError, TypeError, KeyError):
-            return 'error: bad arguments for code_index: give {"path": ...}'
         reg = self.registry
         try:
-            rep = index_path(reg.store, reg.embedder, path, run=self.run)
+            data = json.loads(args) if isinstance(args, str) else (args or {})
+            if tool == "code_index":
+                path = str(data["path"])
+            else:
+                data, _ = redact_value(data)  # nothing secret-shaped is written (R4)
+                repo, sources = parse_index_files(data.get("repo"), data.get("files"))
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            usage = '{"path": ...}' if tool == "code_index" else '{"repo": ..., "files": [...]}'
+            return f"error: bad arguments for {tool}: give {usage} ({exc})"
+        try:
+            if tool == "code_index":
+                rep = index_path(reg.store, reg.embedder, path, run=self.run)
+            else:
+                rep = index_sources(reg.store, reg.embedder, repo, sources, run=self.run)
         except (OSError, ValueError) as exc:
             return f"error: {type(exc).__name__}: {exc}"
         except Exception as exc:
-            log.error("code_index failed:\n%s", traceback.format_exc())
+            log.error("%s failed:\n%s", tool, traceback.format_exc())
             return f"error: internal {type(exc).__name__}: {exc}"
         return f"ok: {rep.summary()}"
 
@@ -169,8 +181,13 @@ class _Server(ThreadingHTTPServer):
     token: str
     hosted: bool = False
     mcp: McpHandler
+    pairings: PairingStore
 
 
+_PAGE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
 _LOCAL_ORIGINS = ("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")
 
 
@@ -271,10 +288,47 @@ class _Handler(BaseHTTPRequestHandler):
             self._close_on_error(405)
             self.end_headers()
 
+    # ------------------------------------------------------------- connect
+    def _connect(self, method: str) -> bool:
+        """The plugin's connect page and pairing API (no auth, ADR-0020)."""
+        path = self.path.split("?", 1)[0]
+        if path != "/connect" and not path.startswith("/connect/"):
+            return False
+        body: Any = None
+        if method == "POST":
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = -1
+            if n < 0 or n > 16 * 1024:
+                self._send(413, {"error": "body too large"})
+                return True
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._send(400, {"error": "bad JSON"})
+                return True
+        status, out = connect_handle(self.server.pairings, method, self.path, self.headers, body)
+        if isinstance(out, str):
+            data = out.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", _PAGE_CSP)
+            self.end_headers()
+            self.wfile.write(data)
+        else:
+            self._send(status, out)
+        return True
+
     def do_DELETE(self) -> None:
         self._mcp_no_stream()
 
     def do_GET(self) -> None:
+        if self._connect("GET"):
+            return
         if self.path.split("?", 1)[0].startswith("/mcp"):
             self._mcp_no_stream()
             return
@@ -296,6 +350,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": f"no route {self.path}"})
 
     def do_POST(self) -> None:
+        if self._connect("POST"):
+            return
         mcp = self._mcp_route()
         if mcp is None:
             if self._authorized():
@@ -370,6 +426,7 @@ def serve(
     server.token = settings.token or secrets.token_urlsafe(32)
     server.hosted = bool(settings.token)
     server.mcp = McpHandler(engine.specs, engine.call, package_version())
+    server.pairings = PairingStore()
     info = {
         "pid": os.getpid(),
         "port": server.server_address[1],

@@ -1,0 +1,6 @@
+# The plugin runs on the client's Python (3.9+), not the project's 3.11+ (ADR-0020).
+extend = "../pyproject.toml"
+target-version = "py39"
+
+[lint]
+extend-ignore = ["E501", "RUF028", "SIM105", "SIM115"]

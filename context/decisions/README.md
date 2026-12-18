@@ -15,6 +15,7 @@
 | [0011](ADR-0011-budget-backfill.md) | Limbo v2: budget backfill so the loaded amount grows with the window (post-hoc) | Accepted |
 | [0018](ADR-0018-plugin-core.md) | Plugin core: one local daemon, agent write tools, MCP connector, code memos | Accepted; partly superseded by 0019 |
 | [0019](ADR-0019-mcp-service-only.md) | Archive is a hosted MCP service only | Accepted |
+| [0020](ADR-0020-remote-plugin.md) | A remote-only Claude Code plugin on top of the MCP service | Proposed |
 
 ## Template
 
