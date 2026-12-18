@@ -1,6 +1,6 @@
 {
   "name": "archive",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Archive as Claude Code's memory: connect to an Archive server (or install one locally) in under a minute, recall relevant memory before each prompt, save to Archive instead of local memory files, import existing memory, sessions and repos.",
   "repository": "https://github.com/BL4z3es/Archive",
   "homepage": "https://mcp.nebula-studios.net/archive/connect",
@@ -22,7 +22,8 @@
       "codeload.github.com",
       "pypi.org",
       "files.pythonhosted.org",
-      "huggingface.co"
+      "huggingface.co",
+      "raw.githubusercontent.com"
     ]
   }
 }
