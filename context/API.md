@@ -161,6 +161,8 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `POST /mcp/<token>` | token in the path | same, for hosts that cannot send headers |
 | `GET /mcp`, `DELETE /mcp` | as above | 405 (no server stream, sessions need no teardown) |
 | `GET /v1/health` | bearer | `{ok, ready, error, version, embedder, pid, build, sessions}` (deploy check) |
+| `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server` (also `openid-configuration`) | none | OAuth metadata (RFC 9728, RFC 8414), ADR-0021 |
+| `POST /oauth/register`, `GET/POST /oauth/authorize`, `POST /oauth/token` | none | dynamic registration, consent page (asks for the Archive token), code + PKCE S256 and rotating refresh tokens; `/mcp` then accepts the access token |
 | `GET /connect` | none | the plugin's connect page (`?code=XXXX-XXXX`), ADR-0020 |
 | `POST /connect/new` | none | `{code, secret, expires_in}`: a pairing (15 min, at most 500 open) |
 | `GET /connect/s/<code>` | none | `{state, mode, url, message, code}` for the page (never the token) |
@@ -168,7 +170,7 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `GET /connect/s/<code>/poll` | `X-Connect-Secret` | the state; the first poll after a choice also carries `token` (then dropped) |
 | `POST /connect/s/<code>/result` | `X-Connect-Secret` | `{ok: true | false | null, message, url}`: done, failed (back to waiting) or progress |
 
-MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). Errors: 401 bad token, 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
+MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
 Every write tool passes `archive.service.redact.redact` first.
 
