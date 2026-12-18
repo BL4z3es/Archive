@@ -145,3 +145,24 @@ def test_handler_session_routing():
     assert seen[1][2] == {"query": "x"}
     r, _ = h.handle(_rpc("initialize", protocolVersion="1999-01-01"), None)
     assert r["result"]["protocolVersion"] == "2025-06-18"
+
+
+def test_error_reply_closes_kept_alive_connection(daemon):
+    """A 401 leaves the body unread; the next request on that connection must not 501."""
+    import http.client
+
+    base, token = daemon
+    port = int(base.rsplit(":", 1)[1])
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    body = json.dumps(_rpc("ping")).encode()
+    conn.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
+    r = conn.getresponse()
+    r.read()
+    assert r.status == 401 and r.getheader("Connection") == "close"
+    # http.client reconnects after Connection: close, as a proxy does
+    conn.request("POST", "/mcp", body=body,
+                 headers={"Content-Type": "application/json",
+                          "Authorization": f"Bearer {token}"})  # fmt: skip
+    r = conn.getresponse()
+    assert r.status == 200 and json.loads(r.read())["result"] == {}
+    conn.close()

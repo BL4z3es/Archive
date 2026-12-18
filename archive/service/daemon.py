@@ -181,11 +181,20 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         log.debug("%s " + format, self.address_string(), *args)
 
+    def _close_on_error(self, code: int) -> None:
+        """An error reply may leave the request body unread. On a kept-alive connection
+        (a reverse proxy reuses them) those bytes would be parsed as the next request
+        line (501), so close the connection instead."""
+        if code >= 400:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+
     def _send(self, code: int, obj: dict[str, Any]) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self._close_on_error(code)
         self.end_headers()
         self.wfile.write(body)
 
@@ -259,6 +268,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(405)
             self.send_header("Allow", "POST")
             self.send_header("Content-Length", "0")
+            self._close_on_error(405)
             self.end_headers()
 
     def do_DELETE(self) -> None:
