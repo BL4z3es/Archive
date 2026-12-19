@@ -27,3 +27,11 @@ class NoActiveTask(ArchiveError):
 
 class ConfigError(ArchiveError):
     """Invalid configuration or missing optional dependency."""
+
+
+class LockTimeout(ArchiveError):
+    """The memory file (or another thread's operation) stayed locked longer than the timeout."""
+
+
+class UserError(ArchiveError, ValueError):
+    """A user name or user-scoped operation that is not allowed."""
