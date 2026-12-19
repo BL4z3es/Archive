@@ -16,6 +16,7 @@ Lifecycle and budget rules: context/ARCHITECTURE.md §5, RULES R4 and R5.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from collections.abc import Sequence
 from typing import Any
 
@@ -77,6 +78,7 @@ class MemorySystem:
         self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
         self._budget: ContextBudget | None = None
+        self.limbo_cut = 0  # vB4.2: tokens of Limbo's budget that file evidence takes (0 = untouched)
 
     @classmethod
     def open(
@@ -171,6 +173,8 @@ class MemorySystem:
 
     def _rebudget(self) -> ContextBudget:
         self._budget = compute_budget(self.profile, frame_tokens(self.stm.render(), self.counter))
+        if self.limbo_cut:
+            self._budget = replace(self._budget, limbo_tokens=max(0, self._budget.limbo_tokens - self.limbo_cut))
         return self._budget
 
     def _archive_current(self) -> None:

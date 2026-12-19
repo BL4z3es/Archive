@@ -214,7 +214,7 @@ def find(text: str, when: datetime | date) -> list[DateRef]:
     """Date expressions in `text`, resolved against `when`; non-overlapping, in order."""
     d = when.date() if isinstance(when, datetime) else when
     low = (
-        text.lower().replace("İ", "i").replace("I", "ı")
+        text.replace("İ", "i").replace("I", "ı").lower()
         if any(c in text for c in "İ")
         else (text.lower())
     )

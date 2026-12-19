@@ -4,17 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "archive-memory"
-version = "0.1.0"
+version = "0.4.3+vb43"
 description = "Three-tier memory for LLM agents: short-term, Limbo (task-scoped swap) and a long-term graph with embeddings."
+license = { file = "LICENSE" }
+classifiers = ["Private :: Do Not Upload"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 embed = ["model2vec>=0.4", "onnxruntime>=1.20", "tokenizers>=0.20", "huggingface_hub>=0.24"]
+files = ["pypdf>=5", "Pillow>=10", "tinytag>=2", "onnxruntime>=1.20", "tokenizers>=0.20"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
-include = ["archive*", "evals*"]
+include = ["archive*"]
+
+[tool.setuptools.package-data]
+archive = ["vb2_model.json", "vb3_aio.toml", "resources_reference.json", "ltr_models/*.json"]
 
 [tool.ruff]
 line-length = 100

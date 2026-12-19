@@ -76,7 +76,7 @@ class WeightedModel2VecEmbedder:
     def _load(self) -> None:
         from archive.embed.model2vec import Model2VecEmbedder
 
-        self._base = Model2VecEmbedder(self._model_name)
+        self._base = Model2VecEmbedder(self._model_name, loader="library")  # needs the library model object
         model = self._base._model
         self.dim = self._base.dim
         vocab_size = model.embedding.shape[0]
