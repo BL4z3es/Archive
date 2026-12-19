@@ -22,3 +22,36 @@ class CharTokenCounter:
 
 
 DEFAULT_COUNTER = CharTokenCounter()
+
+
+class TokenizerCounter:
+    """Exact token counts from a Hugging Face `tokenizers` file (tokenizer.json).
+
+    count(text) = number of ids `Tokenizer.encode(text, add_special_tokens=False)`
+    returns. Needs the optional `tokenizers` package (imported on first use only).
+    Results are memoised by text: the packers count the same blocks many times.
+    """
+
+    def __init__(self, path: str, cache_size: int = 200_000) -> None:
+        from tokenizers import Tokenizer  # optional dependency
+
+        self.path = str(path)
+        self._tok = Tokenizer.from_file(self.path)
+        self._memo: dict[str, int] = {}
+        self._cache_size = cache_size
+
+    def count(self, text: str) -> int:
+        if not text:
+            return 0
+        n = self._memo.get(text)
+        if n is None:
+            n = len(self._tok.encode(text, add_special_tokens=False).ids)
+            if len(self._memo) >= self._cache_size:
+                self._memo.clear()
+            self._memo[text] = n
+        return n
+
+
+def make_counter(spec: str):
+    """"char" (default estimate) or a path to a tokenizer.json."""
+    return DEFAULT_COUNTER if spec in ("", "char") else TokenizerCounter(spec)

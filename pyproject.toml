@@ -4,8 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "archive-memory"
-version = "0.1.0"
+version = "0.2.0+vb2"
 description = "Three-tier memory for LLM agents: short-term, Limbo (task-scoped swap) and a long-term graph with embeddings."
+license = { file = "LICENSE" }
+classifiers = ["Private :: Do Not Upload"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 
@@ -15,6 +17,9 @@ dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 include = ["archive*", "evals*"]
+
+[tool.setuptools.package-data]
+archive = ["vb2_model.json"]
 
 [tool.ruff]
 line-length = 100
