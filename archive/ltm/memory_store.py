@@ -31,6 +31,7 @@ from archive.contracts import (
     utcnow,
 )
 from archive.errors import DuplicateId, EmbedderMismatch, NotFound
+from archive.ltm import textrank
 
 DIRECTIONS = ("out", "in", "both")
 
@@ -87,7 +88,17 @@ def _index_of(ids: list[str], node_id: str) -> int | None:
 
 
 class InMemoryLTM:
-    def __init__(self, embedder_id: str, clock: Clock = utcnow) -> None:
+    def __init__(
+        self,
+        embedder_id: str,
+        clock: Clock = utcnow,
+        *,
+        text_rank: str = "tfidf",
+        bm25_k1: float = textrank.DEFAULT_K1,
+        bm25_b: float = textrank.DEFAULT_B,
+    ) -> None:
+        textrank.check_text_rank(text_rank, bm25_k1, bm25_b)
+        self.text_rank, self.bm25_k1, self.bm25_b = text_rank, bm25_k1, bm25_b
         self.embedder_id = embedder_id
         self._clock = clock
         self._versions: dict[str, list[Node]] = {}
@@ -105,16 +116,17 @@ class InMemoryLTM:
         self._doc_len: dict[str, int] = {}
         self._postings: dict[str, set[str]] = defaultdict(set)
         self._kind_counts: Counter[NodeKind] = Counter()
+        self._kind_len: Counter[NodeKind] = Counter()  # summed doc lengths per kind (bm25 avgdl)
 
     # ---------------------------------------------------------------- nodes
-    def add_node(self, node: Node, vector: Vector | None = None) -> Node:
+    def add_node(self, node: Node, vector: Vector | None = None, index_extra: str = "") -> Node:
         if node.id in self._versions:
             raise DuplicateId(node.id)
         v = None if vector is None else check_vector(vector, self._dim)
         stored = replace(node, version=1, valid_from=self._clock(), valid_to=None)
         self._versions[node.id] = [stored]
         self._kind_counts[NodeKind(stored.kind)] += 1
-        self._index_text(stored)
+        self._index_text(stored, index_extra)
         if v is not None:
             self._set_vector(node.id, v)
         return stored
@@ -125,14 +137,16 @@ class InMemoryLTM:
         self._matrix = None
         self._masks = {}
 
-    def _index_text(self, node: Node) -> None:
+    def _index_text(self, node: Node, extra: str = "") -> None:
         old = self._doc_counts.get(node.id)
         if old is not None:
             for t in old:
                 self._postings[t].discard(node.id)
-        c = Counter(tokens(f"{node.label} {node.label} {node.text}"))
+            self._kind_len[NodeKind(node.kind)] -= self._doc_len[node.id]
+        c = Counter(tokens(f"{node.label} {node.label} {extra} {node.text}" if extra else f"{node.label} {node.label} {node.text}"))
         self._doc_counts[node.id] = c
         self._doc_len[node.id] = sum(c.values()) or 1
+        self._kind_len[NodeKind(node.kind)] += self._doc_len[node.id]
         for t in c:
             self._postings[t].add(node.id)
 
@@ -279,14 +293,33 @@ class InMemoryLTM:
             if hit:
                 df[t] = len(hit)
                 cands.update(hit)
+        bm25 = self.text_rank == "bm25"
+        if bm25:
+            total = sum(self._kind_len.values()) if ks is None else sum(self._kind_len[x] for x in ks)
+            avgdl = total / n if n else 1.0
+            idf = {t: textrank.idf(n, df[t]) for t in df}
         hits = []
         for i in cands:
             c, length = self._doc_counts[i], self._doc_len[i]
-            s = sum((c[t] / length) * math.log(1 + n / df[t]) for t in q if t in c)
+            if bm25:
+                s = sum(
+                    textrank.term_score(c[t], length, avgdl, idf[t], self.bm25_k1, self.bm25_b)
+                    for t in q
+                    if t in c
+                )
+            else:
+                s = sum((c[t] / length) * math.log(1 + n / df[t]) for t in q if t in c)
             if s > 0:
                 hits.append(ScoredId(i, s))
         hits.sort(key=lambda h: (-h.score, h.id))
         return hits[:k]
+
+    def doc_freq(self, term: str, kinds: Iterable[NodeKind] | None = None) -> tuple[int, int]:
+        """(documents containing `term`, documents) among `kinds` (None = all); for PRF idf."""
+        ks = None if kinds is None else {NodeKind(x) for x in kinds}
+        n = len(self._versions) if ks is None else sum(self._kind_counts[x] for x in ks)
+        df = sum(1 for i in self._postings.get(term, ()) if ks is None or self._versions[i][-1].kind in ks)
+        return df, n
 
     # ---------------------------------------------------- episodes, access
     def add_episode(self, episode: Episode) -> Episode:
