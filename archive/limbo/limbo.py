@@ -38,6 +38,7 @@ from archive.contracts import (
 )
 from archive.dates import annotate as annotate_dates
 from archive.embed import embed_queries
+from archive.limbo import ltr, qexpand, speaker as spk
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
@@ -45,6 +46,7 @@ from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
 OPEN = (StepStatus.TODO, StepStatus.DOING, StepStatus.BLOCKED)
 MAX_STEP_QUERIES = 5
 STEP_WEIGHT = 0.5
+SUB_WEIGHT = 0.6  # decompose: weight of a sub-query next to the main query (fused by max)
 # Archived TASK nodes are history: reachable through tools, never preloaded,
 # seeded or traversed (they link to everything a past task used).
 LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
@@ -62,6 +64,7 @@ class _Scores:
     hops: dict[str, int] = field(default_factory=dict)
     reasons: dict[str, list[str]] = field(default_factory=dict)
     top: float = 0.0  # best query similarity among candidates (graph_gate)
+    target: str | None = None  # S: the one speaker the query names
 
     def bump(self, node_id: str, a: float, reason: str, hops: int) -> bool:
         if a <= self.act.get(node_id, 0.0):
@@ -81,6 +84,7 @@ class Limbo:
         config: LimboConfig | None = None,
         *,
         reranker: Embedder | None = None,
+        cross_encoder=None,
     ) -> None:
         if store.embedder_id != embedder.embedder_id:
             raise EmbedderMismatch(f"store {store.embedder_id} vs embedder {embedder.embedder_id}")
@@ -91,8 +95,15 @@ class Limbo:
         # Two-stage mode (ADR-0017): the store keeps the cheap embedder's vectors; the
         # reranker's vectors are computed on first use and kept for the process.
         self.reranker = reranker
+        self.cross_encoder = cross_encoder  # archive.rerank.CrossEncoder (config.xr_pool > 0)
         self._rerank_vecs: dict[tuple[str, str], np.ndarray] = {}
         self._qmemo: tuple[tuple[str, ...], np.ndarray] | None = None
+        self._spk: dict[str, str] = {}
+        self._spk_names: dict[str, tuple[str, ...]] = {}
+        self._spk_key = -1
+        self._last_sc = _Scores()
+        self.last_pool: tuple[list[str], np.ndarray] | None = None
+        self.compact_cfg = None  # archive.limbo.compact.CompactConfig: compact pack on (vB3.AIO.2)
         if self.config.ids not in ID_MODES:
             raise ValueError(f"LimboConfig.ids must be one of {ID_MODES}, not {self.config.ids!r}")
         if self.config.relations not in RELATION_MODES:
@@ -128,13 +139,17 @@ class Limbo:
         return tuple(self._pins)
 
     def render(self) -> str:
+        if self._compact is not None:  # compact_pack (archive/limbo/compact.py)
+            return self._compact
         return "\n".join(self._blocks[e.node_id] for e in self._entries)
 
     # ----------------------------------------------------------- lifecycle
     def clear(self) -> None:
         self._entries: list[LimboEntry] = []
         self._blocks: dict[str, str] = {}
+        self._compact: str | None = None
         self._pins: list[str] = []
+        self.stale_newer: dict[str, str] = {}  # F: stale node id -> its newer near-duplicate
         self._aliases: dict[str, str] = {}  # node id -> "#n" (ADR-0014), per task
         self._by_alias: dict[str, str] = {}
         self._task_id: str | None = None
@@ -230,12 +245,34 @@ class Limbo:
         act = sc.act.get(nid, 0.0)
         if c.graph_gate > 0 and sc.top > 0 and sc.hops.get(nid, 0) > 0:
             act *= min(1.0, sc.sim.get(nid, 0.0) / (c.graph_gate * sc.top))
-        return (
+        total = (
             c.w_sim * sc.sim.get(nid, 0.0)
             + c.w_graph * act
             + c.w_text * sc.txt.get(nid, 0.0)
             + (1.0 if nid in sc.ref else 0.0)
         )
+        if sc.target is not None:  # S: speaker prior
+            who = self._spk.get(nid)
+            if who == sc.target:
+                total += c.speaker_bonus
+            elif who is not None:
+                total -= c.speaker_penalty
+        return total
+
+    def _speakers(self) -> dict[str, tuple[str, ...]]:
+        """Speaker names of the store (id -> speaker kept in self._spk); cached per store size."""
+        n = self.store.count_nodes()
+        if self._spk_key != n:
+            ids = self.store.node_ids([NodeKind.MEMORY])
+            self._spk = spk.collect(self.store.get_nodes(ids))
+            distinct = set(self._spk.values())
+            self._spk_names = spk.names(distinct) if 2 <= len(distinct) <= spk.MAX_SPEAKERS else {}
+            self._spk_key = n
+        return self._spk_names
+
+    def _target_speaker(self, stm: ShortTermMemory) -> str | None:
+        names = self._speakers()
+        return spk.mentioned(stm.task.title, names) if names else None
 
     def _seed_k(self, budget: int | None) -> int:
         c = self.config
@@ -248,9 +285,13 @@ class Limbo:
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
         queries = self._queries(stm)
+        subs = [("sub", t, SUB_WEIGHT) for t in qexpand.sub_queries(queries[0][1])] if c.decompose else []
+        queries = queries + subs
         qv = self._query_vectors([q[1] for q in queries])
         qw = np.array([q[2] for q in queries], dtype=np.float32)
         cache: dict[str, np.ndarray | None] = {}
+        if c.speaker_bonus or c.speaker_penalty:
+            sc.target = self._target_speaker(stm)
 
         # 2.3.1 seeds
         for nid in self._refs(stm):
@@ -268,6 +309,16 @@ class Limbo:
                 for hit in hits:
                     sc.txt[hit.id] = hit.score / top
                     sc.bump(hit.id, sc.txt[hit.id], "text", 0)
+            for _, st, w in subs:  # B: sub-query text seeds, max-fused
+                sh = self.store.text_search(st, c.text_seed_k, kinds=LOADABLE)
+                if sh and sh[0].score > 0:
+                    for hit in sh:
+                        v = w * hit.score / sh[0].score
+                        if v > sc.txt.get(hit.id, 0.0):
+                            sc.txt[hit.id] = v
+                        sc.bump(hit.id, v, "text:sub", 0)
+            if c.prf_weight > 0:
+                self._prf(sc, queries[0][1] + (f" {focus.text}" if focus is not None else ""))
 
         # 2.3.2 spreading activation over edges
         if c.use_graph:
@@ -304,6 +355,26 @@ class Limbo:
             sc.top = max(sc.sim.values(), default=0.0)
         return sc
 
+    def _prf(self, sc: _Scores, query: str) -> None:
+        """B: pseudo-relevance feedback. High-idf terms of the best seeds (not in the
+        query) drive one extra text search; its hits join the seeds with `prf_weight`."""
+        c = self.config
+        top = sorted(sc.act, key=lambda n: (-sc.act[n], n))[: c.prf_docs]
+        nodes = [self.store.get_node(n) for n in top]
+        docs = [f"{n.label} {n.text}" for n in nodes if n is not None]
+        df_fn = getattr(self.store, "doc_freq", None)
+        df = (lambda t: df_fn(t, LOADABLE)) if df_fn else None
+        terms = qexpand.prf_terms(docs, query, df, c.prf_terms)
+        if not terms:
+            return
+        hits = self.store.text_search(" ".join(terms), c.text_seed_k, kinds=LOADABLE)
+        if hits and hits[0].score > 0:
+            for hit in hits:
+                v = c.prf_weight * hit.score / hits[0].score
+                if v > sc.txt.get(hit.id, 0.0):
+                    sc.txt[hit.id] = v
+                sc.bump(hit.id, v, "text:prf", 0)
+
     def candidates(self, stm: ShortTermMemory, budget: int | None = None) -> list[LimboEntry]:
         """All scored candidates, best first, before min_score and packing.
         `tokens` is 0 here: blocks are rendered only when packed. `budget` only
@@ -311,6 +382,7 @@ class Limbo:
         if stm.task is None:
             raise NoActiveTask("candidates needs a task")
         sc = self._score(stm, budget)
+        self._last_sc = sc
         out = [
             LimboEntry(n, self._total(sc, n), 0, tuple(sc.reasons.get(n, ())), sc.hops.get(n, 0))
             for n in sc.act
@@ -364,6 +436,81 @@ class Limbo:
         ranked = sorted(scores, key=lambda i: (-scores[i], i))
         return [i for i in ranked if i not in exclude][:k]
 
+    def _stale(self, entries: list, blocks: dict, nodes: dict, used: int, budget: int) -> int:
+        """Phase 2 (F): reorder (and optionally mark) older near-duplicates. In place."""
+        if self.config.stale_mode not in ("order", "mark"):
+            raise ValueError(f"stale_mode must be off, order or mark, not {self.config.stale_mode!r}")
+        ids = [e.node_id for e in entries if nodes[e.node_id].attrs.get("at")]
+        vecs = {i: self.store.get_vector(i) for i in ids}
+        ids = [i for i in ids if vecs[i] is not None]
+        if len(ids) < 2:
+            return used
+        m = np.stack([vecs[i] for i in ids])
+        m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+        sim = m @ m.T
+        at = {i: str(nodes[i].attrs["at"]) for i in ids}
+        newer: dict[str, str] = {}  # stale id -> its newest near-duplicate
+        for a in range(len(ids)):
+            for b in range(len(ids)):
+                if a != b and sim[a, b] >= self.config.stale_sim and at[ids[a]] < at[ids[b]]:
+                    cur = newer.get(ids[a])
+                    if cur is None or at[ids[b]] > at[cur]:
+                        newer[ids[a]] = ids[b]
+        self.stale_newer = newer
+        if not newer:
+            return used
+        pos = {e.node_id: float(k) for k, e in enumerate(entries)}
+        key = {i: (max(pos[i], pos[newer[i]]) + 0.5 if i in newer else pos[i]) for i in pos}
+        entries.sort(key=lambda e: key[e.node_id])
+        if self.config.stale_mode == "mark":
+            for k, e in enumerate(list(entries)):
+                n = newer.get(e.node_id)
+                if n is None:
+                    continue
+                tag = self._aliases.get(n) or n
+                block = blocks[e.node_id] + f"\n  (older; newer version: {tag})"
+                tokens = self.counter.count(block + "\n")
+                if used - e.tokens + tokens > budget:
+                    continue
+                used += tokens - e.tokens
+                blocks[e.node_id] = block
+                entries[k] = replace(e, tokens=tokens)
+        return used
+
+    def _xrerank(self, stm: ShortTermMemory, order: list[str], pins: set[str]) -> list[str]:
+        from archive.rerank import reorder
+
+        c = self.config
+        rest = [n for n in order if n not in pins]
+        pool, tail = rest[: c.xr_pool], rest[c.xr_pool :]
+        nodes = [self.store.get_node(n) for n in pool]
+        pool = [n for n, nd in zip(pool, nodes, strict=True) if nd is not None]
+        nodes = [nd for nd in nodes if nd is not None]
+        q = stm.task.title
+        focus = stm.focused()
+        if focus is not None:
+            q += "\n" + focus.text
+        sc = self.cross_encoder.scores(q, [nd.embed_text() for nd in nodes])
+        new = reorder(pool, sc, c.xr_mode, c.xr_cut)
+        return [n for n in order if n in pins] + new + ([] if c.xr_cut is not None else tail)
+
+    def _ltr(self, stm: ShortTermMemory, order: list[str], pins: set[str]) -> list[str]:
+        """D: re-order the first ltr_pool unpinned candidates by a learned feature scorer."""
+        from archive.rerank import reorder
+
+        c = self.config
+        rest = [n for n in order if n not in pins]
+        pool, tail = rest[: c.ltr_pool], rest[c.ltr_pool :]
+        if len(pool) < 2:
+            return order
+        x = ltr.featurize(self, stm, self._last_sc, pool)
+        self.last_pool = (pool, x)  # training hook: features of the last pool
+        if c.ltr_mode == "log":
+            return order
+        z = ltr.logits(ltr.load_model(c.ltr_model), x)
+        new = reorder(pool, [float(v) for v in z], c.ltr_mode)
+        return [n for n in order if n in pins] + new + tail
+
     def _by_density(self, ids: list[str], kept: dict) -> list[str]:
         """Order by score per estimated token (cost_alpha, T-125); stable on ties."""
         a = self.config.cost_alpha
@@ -416,6 +563,14 @@ class Limbo:
         use_backfill = self.config.backfill_k > 0 and self.config.relevance_floor <= 0
         backfill = self._backfill(stm, set(order)) if use_backfill else []
         order += backfill
+        if self.config.xr_pool > 0 and self.cross_encoder is not None:
+            order = self._xrerank(stm, order, set(pins))
+        if self.config.ltr_pool > 0:
+            order = self._ltr(stm, order, set(pins))
+        if self.compact_cfg is not None:  # vB3.AIO.2: other rendering, own budget accounting
+            from archive.limbo import compact
+
+            return compact.pack(self, stm, budget, order, kept, pins, cands, refocus, t0)
 
         before = self.node_ids
         entries: list[LimboEntry] = []
@@ -475,9 +630,13 @@ class Limbo:
                 blocks[nid] = block
                 entries[i] = replace(entry, tokens=tokens)
 
+        if self.config.stale_mode != "off":
+            used = self._stale(entries, blocks, nodes, used, budget)
+
         if self.config.order == "time":  # render chronologically; packing unchanged
             entries.sort(key=lambda e: str(nodes[e.node_id].attrs.get("at") or ""))
         self._entries, self._blocks = entries, blocks
+        self._compact = None
         self._last_stm, self._last_budget = stm, budget
         loaded = self.node_ids
         new = [n for n in loaded if n not in before] if refocus else list(loaded)
