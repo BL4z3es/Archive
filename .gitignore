@@ -9,3 +9,4 @@ __pycache__/
 *.sqlite3-*
 evals/data/
 .env
+gemma-cache.sqlite3*

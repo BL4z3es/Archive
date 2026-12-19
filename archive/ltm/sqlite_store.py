@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from collections import Counter
 from bisect import insort
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -20,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from archive.casefold import fold, tokens
+from archive.ltm import textrank
 from archive.contracts import (
     AccessEvent,
     AccessReason,
@@ -102,14 +104,23 @@ def _fts_query(text: str) -> str | None:
     return " OR ".join('"' + t.replace('"', '""') + '"' for t in toks)
 
 
-def _node_body(label: str, text: str) -> str:
-    return fold(f"{label} {label} {text}")
+def _node_body(label: str, text: str, extra: str = "") -> str:
+    return fold(f"{label} {label} {extra} {text}" if extra else f"{label} {label} {text}")
 
 
 class SQLiteLTM:
     def __init__(
-        self, path: str | os.PathLike[str], embedder_id: str, clock: Clock = utcnow
+        self,
+        path: str | os.PathLike[str],
+        embedder_id: str,
+        clock: Clock = utcnow,
+        *,
+        text_rank: str = "tfidf",
+        bm25_k1: float = textrank.DEFAULT_K1,
+        bm25_b: float = textrank.DEFAULT_B,
     ) -> None:
+        textrank.check_text_rank(text_rank, bm25_k1, bm25_b)
+        self.text_rank, self.bm25_k1, self.bm25_b = text_rank, bm25_k1, bm25_b
         self._clock = clock
         self._db = sqlite3.connect(str(path), isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -140,6 +151,8 @@ class SQLiteLTM:
         self._kind_of: dict[str, str] | None = None
         self._node_cache: dict[str, Node] = {}
         self._adj: dict[str, list[Edge]] = {}
+        # bm25 only: per kind (node count, summed doc length in tokens); None = stale
+        self._text_stats: dict[str, tuple[int, int]] | None = None
 
     # ------------------------------------------------------------ plumbing
     @contextmanager
@@ -194,7 +207,7 @@ class SQLiteLTM:
         self._masks = {}
 
     # ---------------------------------------------------------------- nodes
-    def add_node(self, node: Node, vector: Vector | None = None) -> Node:
+    def add_node(self, node: Node, vector: Vector | None = None, index_extra: str = "") -> Node:
         v = None if vector is None else check_vector(vector, self._dim)
         now = self._now()
         with self._tx() as db:
@@ -207,12 +220,13 @@ class SQLiteLTM:
             )  # fmt: skip
             db.execute(
                 "INSERT INTO nodes_fts (id, body) VALUES (?, ?)",
-                (node.id, _node_body(node.label, node.text)),
+                (node.id, _node_body(node.label, node.text, index_extra)),
             )
             if v is not None:
                 self._put_vector(node.id, v)
         if self._kind_of is not None:
             self._kind_of[node.id] = NodeKind(node.kind).value
+        self._text_stats = None
         return self.get_node(node.id)
 
     def get_node(self, node_id: str, as_of: datetime | None = None) -> Node | None:
@@ -286,6 +300,7 @@ class SQLiteLTM:
             )
             if v is not None:
                 self._put_vector(node_id, v)
+        self._text_stats = None
         return self.get_node(node_id)
 
     def node_history(self, node_id: str) -> list[Node]:
@@ -449,11 +464,62 @@ class SQLiteLTM:
     def text_search(
         self, query: str, k: int, kinds: Iterable[NodeKind] | None = None
     ) -> list[ScoredId]:
-        hits = self._fts("nodes_fts", query, k)
         key = self._kind_key(kinds)
+        if self.text_rank == "bm25":
+            return self._bm25(query, k, key)
+        hits = self._fts("nodes_fts", query, k)
         if key is not None:
             kind_of = self._kinds()
             hits = [h for h in hits if kind_of.get(h.id) in key]
+        return hits[: max(k, 0)]
+
+    def _bm25(self, query: str, k: int, key: frozenset[str] | None) -> list[ScoredId]:
+        """Okapi BM25 (archive.ltm.textrank) like InMemoryLTM. FTS5 only selects the
+        candidate rows; term counts come from re-tokenising their stored body with
+        archive.casefold.tokens, so the numbers match the in-memory store whenever FTS5
+        and that tokenizer agree on word boundaries (plain words; `_` and similar differ)."""
+        q = set(tokens(query))
+        match = _fts_query(query)
+        if k <= 0 or not q or match is None:
+            return []
+        kind_of = self._kinds()
+        if self._text_stats is None:
+            stats: dict[str, list[int]] = {}
+            for nid, body in self._db.execute("SELECT id, body FROM nodes_fts"):
+                kd = kind_of.get(nid)
+                if kd is None:
+                    continue
+                st = stats.setdefault(kd, [0, 0])
+                st[0] += 1
+                st[1] += len(tokens(body)) or 1
+            self._text_stats = {kd: (a, b) for kd, (a, b) in stats.items()}
+        kinds = self._text_stats if key is None else {x: v for x, v in self._text_stats.items() if x in key}
+        n = sum(v[0] for v in kinds.values())
+        avgdl = (sum(v[1] for v in kinds.values()) / n) if n else 1.0
+        docs: dict[str, tuple[Counter[str], int]] = {}
+        df: Counter[str] = Counter()
+        for nid, body in self._db.execute(
+            "SELECT id, body FROM nodes_fts WHERE nodes_fts MATCH ?", (match,)
+        ):
+            if key is not None and kind_of.get(nid) not in key:
+                continue
+            toks = tokens(body)
+            c = Counter(toks)
+            docs[nid] = (c, len(toks) or 1)
+            for t in q:
+                if t in c:
+                    df[t] += 1
+        idf = {t: textrank.idf(n, df[t]) for t in df}
+        hits = []
+        for nid, (c, dl) in docs.items():
+            s = sum(
+                textrank.term_score(c[t], dl, avgdl, idf[t], self.bm25_k1, self.bm25_b)
+                for t in q
+                if t in c
+            )
+            if s > 0:
+                hits.append(ScoredId(nid, s))
+        hits.sort(key=lambda h: (-h.score, h.id))
         return hits[: max(k, 0)]
 
     # ---------------------------------------------------- episodes, access
