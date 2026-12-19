@@ -44,18 +44,18 @@ DOC_PREFIX = "title: none | text: "
 def _model_dir(model_dir: str | os.PathLike | None) -> Path:
     if model_dir is not None:
         return Path(model_dir)
-    try:
-        from huggingface_hub import snapshot_download
-    except ImportError as exc:
-        raise ConfigError(
-            "gemma embedder needs the optional extra: pip install -e '.[embed]'"
-        ) from exc
-    return Path(snapshot_download(REPO, revision=REVISION, allow_patterns=FILES))
+    from archive import modelhome as mh  # explicit env dir, models directory, local HF cache; never the network
+
+    found = mh.local_dir("gemma", FILES) or mh.hf_cache_dir("gemma", FILES)
+    if found is None:
+        raise mh.missing("gemma", "embedder")
+    return found
 
 
 class GemmaEmbedder:
-    """`get_embedder("gemma")`. `model_dir`: a local copy of the ONNX export (else the
-    pinned revision is fetched once into the Hugging Face cache)."""
+    """`get_embedder("gemma")`. `model_dir`: a local copy of the ONNX export (else the models
+    directory or the local Hugging Face cache, pinned revision; a missing model raises ConfigError
+    naming `python -m archive.models download gemma`; nothing is ever fetched while opening)."""
 
     def __init__(
         self,
