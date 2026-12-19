@@ -91,4 +91,4 @@ Any other MCP host (Cursor, Codex, ...): a Streamable HTTP server with that URL 
 4. [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md): modules and the exact Limbo algorithm
 5. [`context/API.md`](context/API.md), [`context/DATA_MODEL.md`](context/DATA_MODEL.md): contracts
 6. [`evals/README.md`](evals/README.md): how the claim is measured
-7. [`tasks/BOARD.md`](tasks/BOARD.md): status
+7. [`tasks/BOARD.md`](tasks/BOARD.md): status 
