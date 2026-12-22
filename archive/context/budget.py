@@ -47,6 +47,10 @@ def compute_budget(profile: ModelProfile, stm_tokens: int) -> ContextBudget:
 
 
 def profile_for_window(context_window: int) -> ModelProfile:
-    """A profile for an arbitrary window, with reserves scaled like PROFILES."""
-    output = 1_024 if context_window <= 16_384 else (4_096 if context_window <= 65_536 else 8_192)
+    """A profile for an arbitrary window, with reserves scaled like PROFILES. The output reserve
+    ramps between the steps, so a larger window never leaves less room."""
+    if context_window <= 65_536:
+        output = max(1_024, min(4_096, 1_024 + context_window - 16_384))
+    else:
+        output = min(8_192, 4_096 + context_window - 65_536)
     return ModelProfile(f"window-{context_window}", context_window, output_reserve=output)

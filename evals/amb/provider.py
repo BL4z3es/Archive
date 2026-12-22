@@ -16,7 +16,12 @@ Choices fixed before the scored AMB run (none were tuned on AMB answers):
   config    ARCHIVE_AMB_CONFIG, default v6: the frozen dev-tuned v1 LimboConfig
             (evals/configs/frozen.json) plus v2 to v5 (ADR-0011, -0013, -0014, -0016);
             v6 = v5 with EmbeddingGemma (ADR-0017)
-  embedder  ARCHIVE_AMB_EMBEDDER, default gemma for v6, model2vec for v1 to v5
+            vb3.potion = the same recipe with the potion embedder (archive/vb3_potion.py)
+            vb3.aio = vB3.AIO: settings from the TOML file named by ARCHIVE_AMB_AIO_TOML
+            (default: the built-in defaults = vb3.potion), see archive/vb3_aio.py
+            vb3 (alias vb3.gemma) = v7 + BM25 text search + speaker prior (archive/vb3.py, evals/configs/vb3.json):
+            gemma, split long turns, BM25 store, no context-enriched index text
+  embedder  ARCHIVE_AMB_EMBEDDER, default gemma for v6, v7 and vb3, model2vec for v1 to v5
   cache     ARCHIVE_AMB_EMBED_CACHE, optional: SQLite file of memory vectors keyed by
             embedder id and text (evals/embed_cache.py), shared by every window's run
             and filled ahead of time by `python -m evals.amb.warm`
@@ -40,10 +45,11 @@ import time
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from archive import aio2
 from archive.context.budget import profile_for_window
 from archive.contracts import LimboConfig
 from archive.core import MemorySystem
@@ -74,15 +80,32 @@ class _Unit:
     graph: UnitGraph
 
 
+ALIASES = {"vb3.gemma": "vb3"}  # vB3.gemma is the frozen vB3 under its final name
+VB3_FAMILY = ("vb3", "vb3.potion", "vb3.aio")  # BM25 store, split long turns
+
+
 def limbo_config(name: str) -> LimboConfig:
-    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
-        raise ValueError(f"ARCHIVE_AMB_CONFIG must be v1 to v7, not {name!r}")
+    name = ALIASES.get(name, name)
+    if name not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7", *VB3_FAMILY):
+        raise ValueError(
+            f"ARCHIVE_AMB_CONFIG must be v1 to v7, vb3, vb3.gemma, vb3.potion or vb3.aio, not {name!r}"
+        )
     v3 = {**V2, "relations": "auto"}  # ADR-0013
     v4 = {**v3, "ids": "short"}  # ADR-0014; v5 = v4 + split long turns (ADR-0016, graph)
     # v6 = v5 + EmbeddingGemma (ADR-0017, the embedder default below)
     # v7 candidate (T-125, not frozen): v6 + value-per-token packing, dates resolved
     # and the slot rendered in time order
     v7 = {**v4, "cost_alpha": 0.75, "resolve_dates": True, "order": "time"}
+    if name == "vb3.aio":
+        from archive.vb3_aio import build_config, resolve
+
+        s, _ = resolve(os.environ.get("ARCHIVE_AMB_AIO_TOML") or None)
+        return build_config(s)
+    if name in ("vb3", "vb3.potion"):  # the same values as archive.vb3.CONFIG (one constant)
+        from archive.vb3 import CONFIG
+
+        floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
+        return replace(CONFIG, relevance_floor=floor)
     extra = {"v2": V2, "v3": v3, "v4": v4, "v5": v4, "v6": v4, "v7": v7}.get(name, {})
     floor = float(os.environ.get("ARCHIVE_AMB_FLOOR", "0") or 0)  # T-117 experiment
     return LimboConfig(**{**frozen_config(), **extra, "relevance_floor": floor})
@@ -96,9 +119,18 @@ class ArchiveMemoryProvider(MemoryProvider):
 
     def __init__(self) -> None:
         self.window = int(os.environ.get("ARCHIVE_AMB_WINDOW", "8192"))
-        self.config_name = os.environ.get("ARCHIVE_AMB_CONFIG", "v6")
+        raw_name = os.environ.get("ARCHIVE_AMB_CONFIG", "v6")
+        self.config_name = ALIASES.get(raw_name, raw_name)
         self.config = limbo_config(self.config_name)
-        default = "gemma" if self.config_name in ("v6", "v7") else "model2vec"
+        self.aio = None
+        if self.config_name == "vb3.aio":
+            from archive.vb3_aio import EMBEDDER_NAMES, check_combination, resolve
+
+            self.aio, _ = resolve(os.environ.get("ARCHIVE_AMB_AIO_TOML") or None)
+            check_combination(self.aio)
+            default = EMBEDDER_NAMES[self.aio["embedder"]]
+        else:
+            default = "gemma" if self.config_name in ("v6", "v7", "vb3") else "model2vec"
         self.embedder_name = os.environ.get("ARCHIVE_AMB_EMBEDDER", default)
         self.rerank_name = os.environ.get("ARCHIVE_AMB_RERANK", "")
         self.description = (
@@ -162,17 +194,48 @@ class ArchiveMemoryProvider(MemoryProvider):
         if old is not None:
             old.ms.close()
         graph = build_unit(
-            key or "all", self._docs[key], split=self.config_name in ("v5", "v6", "v7")
+            key or "all", self._docs[key],
+            split=self.config_name in ("v5", "v6", "v7", *VB3_FAMILY)
+            and (self.aio is None or self.aio["split_long_turns"]),
         )
         world = graph.world
         path = self._dir / f"{uuid.uuid4().hex}.sqlite3"
-        ms = MemorySystem.open(
-            str(path), self._embedder, profile_for_window(self.window),
-            limbo_config=self.config, archive_tasks=False, rerank=self._reranker,
-        )  # fmt: skip
-        vectors = self._embedder.embed([n.embed_text() for n in world.nodes])
+        texts, extras = [n.embed_text() for n in world.nodes], {}
+        if self.aio is not None and self.aio["context_index"] != "off":
+            from evals.ctxindex import index_plan
+
+            plan = index_plan(world, self.aio["context_index"])
+            texts = [plan[n.id][0] if n.id in plan else t for n, t in zip(world.nodes, texts, strict=True)]
+            extras = {i: x for i, (_, x) in plan.items() if x}
+        if self.config_name in VB3_FAMILY:  # BM25 store (MemorySystem.open takes no text-rank options)
+            from archive.ltm.sqlite_store import SQLiteLTM
+            from archive.vb3 import BM25
+            from archive.vb3_aio import store_options
+
+            opts = store_options(self.aio) if self.aio else BM25
+            ms = MemorySystem(
+                SQLiteLTM(str(path), self._embedder.embedder_id, **opts), self._embedder,
+                profile_for_window(self.window), limbo_config=self.config,
+                archive_tasks=False, reranker=self._reranker,
+            )  # fmt: skip
+        else:
+            ms = MemorySystem.open(
+                str(path), self._embedder, profile_for_window(self.window),
+                limbo_config=self.config, archive_tasks=False, rerank=self._reranker,
+            )  # fmt: skip
+        if self.aio is not None:
+            from archive.vb3_aio import compact_config
+
+            ms.limbo.compact_cfg = compact_config(self.aio)
+        if self.aio is not None and aio2.level_of(self.aio) != "off":
+            from archive.rerank import CrossEncoder
+            from archive.vb3_aio import cross_encoder_files
+
+            onnx, tok = cross_encoder_files(self.aio)
+            ms.limbo.cross_encoder = CrossEncoder(onnx, tok)
+        vectors = self._embedder.embed(texts)
         for node, vec in zip(world.nodes, vectors, strict=True):
-            ms.store.add_node(node, vec)
+            ms.store.add_node(node, vec, index_extra=extras.get(node.id, ""))
         for edge in world.edges:
             ms.store.add_edge(edge)
         for ep in world.episodes:

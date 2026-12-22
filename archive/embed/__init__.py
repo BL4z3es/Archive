@@ -40,6 +40,12 @@ def get_embedder(name: str = DEFAULT_EMBEDDER, **kwargs):
                 "model2vec embedder needs the optional extra: pip install -e '.[embed]'"
             ) from exc
         return Model2VecEmbedder(**kwargs)
+    if name in ("potion-2m", "potion-8m", "potion-32m"):
+        try:
+            from archive.embed.model2vec import small_embedder
+        except ImportError as exc:
+            raise ConfigError(f"{name} needs the optional extra: pip install -e '.[embed]'") from exc
+        return small_embedder(name, **kwargs)
     if name.startswith(("sif", "idf")):
         try:
             from archive.embed.weighted import embedder_from_name
