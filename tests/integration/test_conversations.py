@@ -327,7 +327,14 @@ def test_pdf_and_word_files_are_read(eng, tmp_path, monkeypatch):
     gen.make_docx(word, ["The soup of the day is lentil."])
     for p in (pdf, word):
         data = base64.b64encode(p.read_bytes()).decode()
-        assert "read" in eng.call("s", "file_add", {"name": p.name, "content_base64": data})
+        out = eng.call("s", "file_add", {"name": p.name, "content_base64": data})
+        assert ": read" in out or "still being read" in out, out
+    gen.make_pdf(pdf, [""])  # like a scan: no text layer
+    data = base64.b64encode(pdf.read_bytes()).decode()
+    eng.call("s", "file_add", {"name": "scan.pdf", "content_base64": data})
     assert eng.conversations.memory().wait_files(20)
+    listed = eng.call("s", "file_list", {})
+    assert "scan.pdf (2026-09-16, pdf): no text found in it" in listed and "(ocr: off)" in listed
+    assert "ferry.pdf (2026-09-16, pdf): read (ocr: off)" in listed and "partly" not in listed
     assert "nine" in eng.call("s", "chat_recall", {"question": "When does the ferry leave?"})
     assert "lentil" in eng.call("s", "chat_recall", {"question": "What is the soup of the day?"})

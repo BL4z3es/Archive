@@ -67,5 +67,6 @@ Single source of truth for task status. Only the manager edits this file. Status
 | manager | Run the v7 candidate's answer-side changes (date-ordered slot, resolved dates) on a small dev API sample before freezing | T-125 |
 | manager | Gate vB5's ranking recipe (Okapi BM25, speaker prior) for the graph's Limbo config (T-134 known gaps) | Proposed |
 | manager | Deploy health check: wait for `ready`, fail on `error` | Proposed |
+| manager | Tests: the vB3 unit tests leave a stub `memory_bench` in `sys.modules`; six AMB tests then fail instead of skipping when unit tests run first (not in CI's order) | Proposed |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
 | manager | Eval: do code nodes (T-126 indexer) crowd Limbo on non-code tasks? TaskWorld dev with an indexed repo added to the graph | Done 2026-12-14: -1.1 full support at 4k, none at 8k/32k (`evals/reports/2026-12-14-b371e8c-code-crowding.md`) |

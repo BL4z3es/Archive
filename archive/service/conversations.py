@@ -462,17 +462,19 @@ class ConversationTools:
 
     @staticmethod
     def _file_line(f: dict[str, Any]) -> str:
-        what = {
-            "ready": "read",
-            "pending": "still being read; see file_list",
-            "partial": "partly read",
-            "reference": "not read: found only by name, date and note",
-        }[f["status"]]
-        why = [f"{p}: {s}" for p, s in sorted(f["processors"].items()) if s not in ("done", "n/a")]
+        states = {p: s for p, s in sorted(f["processors"].items()) if s != "n/a"}
+        if f["status"] == "pending":
+            what = "still being read; see file_list"
+        elif "done" in states.values():
+            what = "read"
+        elif "empty" in states.values():
+            what = "no text found in it: found only by name, date and note"
+        else:
+            what = "not read: found only by name, date and note"
+        why = [f"{p}: {s}" for p, s in states.items() if s not in ("done", "empty")]
         note = f", note: {f['note']}" if f["note"] else ""
-        return f"{f['id']} {f['name']} ({f['date'][:10]}, {f['kind']}){note}: {what}" + (
-            f" ({', '.join(why)})" if why and f["status"] != "ready" else ""
-        )
+        line = f"{f['id']} {f['name']} ({f['date'][:10]}, {f['kind']}){note}: {what}"
+        return line + (f" ({', '.join(why)})" if why else "")
 
     def _t_file_list(self, user: str | None = None) -> str:
         files = self.view(user).files()
