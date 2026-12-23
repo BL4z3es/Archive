@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 from test_small_models import env  # noqa: E402
 from test_vb3_aio import Q, Q2, A, AIOMemory, IndexMismatch, SettingError, build, corpus, raises, sig  # noqa: E402
@@ -433,6 +435,8 @@ def test_routing_costs_well_under_a_millisecond():
 
 
 def test_last_route_has_preset_reason_rejected_and_escalation_fields():
+    if not R._present("potion"):
+        pytest.skip("no potion model (it is then the reason a preset is rejected)")
     mem = nano(autopreset="rules")
     assert mem.last_route() is None
     mem.load(TEMPORAL_Q)
@@ -469,8 +473,7 @@ def test_reopened_default_potion_file_is_the_potion_preset_and_stays_so():
     try:
         fill(AIOMemory.open(path, window=4096)).close()
     except Exception:
-        print("skip (no potion model)")
-        return
+        pytest.skip("no potion model")
     fixed = AIOMemory.open(path, window=4096)
     routed = AIOMemory.open(path, window=4096, autopreset="rules")
     assert routed._base_name == "potion"

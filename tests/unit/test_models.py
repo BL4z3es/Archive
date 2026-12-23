@@ -8,6 +8,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 from test_small_models import env  # noqa: E402
 from test_vb3_aio import raises  # noqa: E402
@@ -238,7 +240,7 @@ def test_a_model_in_the_hf_cache_counts_as_present():
         if where == "hf-cache":
             assert p.is_dir()
         else:
-            print("skip (potion not in the HF cache)")
+            pytest.skip("potion not in the HF cache")
 
 
 def test_preset_models_and_cli_without_network():

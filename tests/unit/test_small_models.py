@@ -6,6 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 from test_vb3_aio import A, AIOMemory, SettingError, raises  # noqa: E402
 
@@ -127,8 +129,7 @@ def test_tiny_model_lookup_order_and_missing_error():
 def test_tiny_reranker_real_model_runs():
     d = Path(os.environ.get("ARCHIVE_RERANKER_TINY_DIR") or aio2.DEFAULT_DIR["tiny"])
     if not (d / aio2.onnx_file("tiny")).is_file():
-        print("skip (no TinyBERT)")
-        return
+        pytest.skip("no TinyBERT")
     mem = AIOMemory.open(None, embedder="hashing", reranker="tiny", reranker_tiny_model=str(d))
     mem.add_session("2023-05-08", TURNS)
     assert "Miso" in mem.recall("What is the cat called?")

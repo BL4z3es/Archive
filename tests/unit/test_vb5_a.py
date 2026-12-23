@@ -174,6 +174,10 @@ LONG = "word " * 700 + "Zanzibar is the secret."
 
 @pytest.mark.parametrize("new", ["b.db", None])
 def test_reindex_from_vb2_keeps_long_messages(tmp_path, new):
+    from archive import resources as R
+
+    if not R._present("potion"):
+        pytest.skip("no potion model (base vB2 uses it)")
     m = Archive.open(str(tmp_path / "a.db"), config="vb2")
     m.add_session("2023-01-10", [("A", LONG)], sid="s")
     r = m.reindex(None if new is None else str(tmp_path / new), base="vB3", learned_ranker=False, embedder="hashing")

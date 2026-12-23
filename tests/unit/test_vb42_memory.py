@@ -493,6 +493,10 @@ def test_hostile_files_give_clear_states_not_crashes():
 
 
 def test_cli_forget_and_files_commands():
+    from archive import resources as R
+
+    if not R._present("potion"):
+        pytest.skip("no potion model (the documents preset uses it)")
     d = tmp()
     db = str(d / "c.db")
     p = txt(d, "a.txt", f"cli {SECRET}")

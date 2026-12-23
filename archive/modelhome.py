@@ -50,7 +50,9 @@ def download_hint(name: str) -> str:
 
 
 def has_files(base: Path, files) -> bool:
-    return base.is_dir() and all((base / f).is_file() for f in files)
+    # os.path, not Path.is_dir(): an unreadable home (systemd ProtectHome=true) means "not there",
+    # while Path.is_dir() raises PermissionError
+    return os.path.isdir(base) and all(os.path.isfile(base / f) for f in files)
 
 
 def local_dir(name: str, files, explicit: str | os.PathLike | None = None) -> Path | None:

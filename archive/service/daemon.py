@@ -32,12 +32,14 @@ import logging
 import os
 import secrets
 import signal
+import sqlite3
 import threading
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, TypeVar
 
 from archive.context.tools import TOOL_SPECS
@@ -62,6 +64,54 @@ def package_version() -> str:
         return version("archive-memory")
     except Exception:
         return "0+unknown"
+
+
+def fetch_model(name: str) -> None:
+    """Download the service's default model on first start, as the plugin's local install and a
+    new server expect (ADR-0023). The library itself never downloads (`archive.modelhome`)."""
+    if name != "gemma":
+        return
+    from archive import modelhome
+    from archive.embed import gemma
+
+    if modelhome.local_dir(name, gemma.FILES) or modelhome.hf_cache_dir(name, gemma.FILES):
+        return
+    from huggingface_hub import snapshot_download
+
+    log.info("downloading %s (about 1.2 GB, Gemma terms: https://ai.google.dev/gemma/terms)", name)
+    snapshot_download(gemma.REPO, revision=gemma.REVISION, allow_patterns=gemma.FILES)
+
+
+def backup_before_upgrade(path: Path) -> Path | None:
+    """Copy a memory file of an older schema next to itself before the store upgrades it: older
+    code refuses the upgraded file, so a rollback needs this copy (ADR-0023). Raises if the copy
+    fails; the file is then left as it was."""
+    from archive.ltm.sqlite_store import SCHEMA_VERSION
+
+    if not path.exists():
+        return None
+    src = sqlite3.connect(path)
+    try:
+        if not src.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
+            return None
+        row = src.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        version = int(row[0]) if row else 1
+        out = path.with_name(f"{path.stem}.schema{version}.bak{path.suffix}")
+        if version >= SCHEMA_VERSION or out.exists():
+            return None
+        tmp = out.with_name(out.name + ".tmp")
+        tmp.unlink(missing_ok=True)
+        os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        dst = sqlite3.connect(tmp)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+        os.replace(tmp, out)
+    finally:
+        src.close()
+    log.info("schema %s -> %s: copy of the memory kept at %s", version, SCHEMA_VERSION, out)
+    return out
 
 
 class Engine:
@@ -89,10 +139,13 @@ class Engine:
         try:
             from archive.embed import get_embedder
 
+            if embedder is None:
+                fetch_model(self.settings.embedder)
             emb = embedder or get_embedder(self.settings.embedder)
             if store is None:
                 from archive.ltm.sqlite_store import SQLiteLTM
 
+                backup_before_upgrade(self.settings.db_path)
                 store = SQLiteLTM(self.settings.db_path, emb.embedder_id, clock=clock)
             self.registry = SessionRegistry(store, emb, self.settings, clock=clock,
                                             persist=persist)  # fmt: skip

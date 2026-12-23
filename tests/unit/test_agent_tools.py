@@ -150,3 +150,20 @@ def test_secrets_never_reach_memory(tools):
     assert "1 secret-like value(s) were replaced" in out
     nid = out.split()[3]
     assert tools.ms.store.get_node(nid).text == "use [REDACTED:github-token]"
+
+
+def test_a_wrong_memory_is_corrected_not_deleted(tools):
+    """T-134: agents have no delete tool; a corrected memory no longer shows its old text."""
+    t = tools
+    out = t.call("memory_remember", {"label": "Launch day", "text": "Launch is on Tusday 12 May"})
+    nid = out.split()[3]
+    assert t.call("memory_revise", {"node_id": nid, "text": "Launch is on Thursday 14 May"}) == (
+        f"ok: {nid} is now version 2"
+    )
+    found = t.call("ltm_search", {"query": "launch day Tusday"})
+    loaded = t.call("task_start", {"title": "Plan the launch day"})
+    for text in (found, loaded):
+        assert "Thursday 14 May" in text and "Tusday 12 May" not in text
+    assert "Tusday 12 May" in t.call("ltm_history", {"node_id": nid})
+    names = " ".join(s["function"]["name"] for s in t.specs)
+    assert not any(w in names for w in ("forget", "delete", "purge", "edit"))

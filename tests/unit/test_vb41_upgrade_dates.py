@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(__file__))
 import vb41_util as U  # noqa: E402
 import archive.vb3_aio as A  # noqa: E402
@@ -31,7 +33,7 @@ def _old_available():
 
 def test_vb3_aio_file_is_upgraded_in_one_transaction():
     if not _old_available():
-        return
+        pytest.skip("no vB3.AIO checkout (ARCHIVE_OLD_CODE)")
     d = tempfile.mkdtemp()
     p = d + "/old.db"
     env = dict(os.environ, PYTHONPATH=str(OLD))
@@ -93,6 +95,10 @@ def test_vb3_aio_file_is_upgraded_in_one_transaction():
 
 
 def test_new_file_is_schema_2_and_has_no_extra_meta_for_defaults():
+    from archive import resources as R
+
+    if not R._present("potion"):
+        pytest.skip("no potion model (the default embedder)")
     d = tempfile.mkdtemp()
     m = U.mk(d + "/a.db", config=None)
     m.add_session("2023-01-01", U.turns(2, 1), sid="a")

@@ -9,6 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -20,7 +22,7 @@ from archive.rerank import CrossEncoder, _logits, pad_of  # noqa: E402
 
 DATA = Path(__file__).parent / "data"
 HEAVY = Path(os.environ.get("ARCHIVE_RERANKER_HEAVY_DIR") or aio2.DEFAULT_DIR["heavy"])
-HAVE_LIGHT = (MINILM / "onnx" / "model_qint8_arm64.onnx").is_file()
+HAVE_LIGHT = (MINILM / aio2.onnx_file("light")).is_file()
 HAVE_HEAVY = (HEAVY / "onnx" / "model_int8.onnx").is_file()
 
 
@@ -44,11 +46,9 @@ def test_features_off_reproduce_the_aio_snapshot_on_the_hashing_corpus():
 
 def test_features_off_reproduce_the_aio_snapshot_on_locomo_dev():
     if not (Path(__file__).resolve().parents[2] / "evals/data/locomo10.json").is_file():
-        print("skip (no LoCoMo data)")
-        return
+        pytest.skip("no LoCoMo data")
     if not potion_ok():
-        print("skip (no potion model)")
-        return
+        pytest.skip("no potion model")
     from evals.aio2_dev import dev_worlds, feed
 
     gold = json.loads((DATA / "aio2_golden.json").read_text())["locomo"]
@@ -68,9 +68,8 @@ def test_features_off_reproduce_the_aio_snapshot_on_locomo_dev():
 
 
 def test_minilm_scores_are_unchanged():
-    if not HAVE_LIGHT:
-        print("skip (no MiniLM)")
-        return
+    if not (MINILM / "onnx" / "model_qint8_arm64.onnx").is_file():
+        pytest.skip("no ARM MiniLM (the stored scores are those of the ARM file)")
     g = json.loads((DATA / "aio2_minilm_scores.json").read_text())
     ce = CrossEncoder(str(MINILM / "onnx/model_qint8_arm64.onnx"), str(MINILM / "tokenizer.json"))
     assert ce.pad == (0, "[PAD]") and "token_type_ids" in ce.inputs
@@ -109,11 +108,9 @@ def test_compact_budget_and_accounting():
 
 def test_budget_is_never_exceeded_on_locomo_dev():
     if not (Path(__file__).resolve().parents[2] / "evals/data/locomo10.json").is_file():
-        print("skip (no LoCoMo data)")
-        return
+        pytest.skip("no LoCoMo data")
     if not potion_ok():
-        print("skip (no potion model)")
-        return
+        pytest.skip("no potion model")
     from evals.aio2_dev import dev_worlds, feed
 
     arms = [dict(compact_pack=True), dict(compact_pack=True, neighbour_turns=1),
@@ -245,7 +242,7 @@ def test_combination_errors():
 
 def test_missing_models_raise_clear_errors_and_never_fall_back():
     empty = tempfile.mkdtemp()
-    for level, onnx in (("light", "model_qint8_arm64.onnx"), ("heavy", "model_int8.onnx")):
+    for level, onnx in (("light", aio2.onnx_file("light")), ("heavy", "model_int8.onnx")):
         raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=level,
                **{f"reranker_{level}_model": empty}, text=onnx)
         e = raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=level,
@@ -377,8 +374,7 @@ def test_each_new_switch_has_an_effect():
 
 def test_rerankers_change_the_ranking_and_levels_have_own_settings():
     if not HAVE_LIGHT:
-        print("skip (no MiniLM)")
-        return
+        pytest.skip("no MiniLM")
     mem = build()
     base = sig(mem, Q)
     mem.set(reranker="light", reranker_light_model=str(MINILM))
@@ -399,8 +395,7 @@ def test_rerankers_change_the_ranking_and_levels_have_own_settings():
 
 def test_heavy_reranker_real_model():
     if not HAVE_HEAVY:
-        print("skip (no bge-reranker-base directory)")
-        return
+        pytest.skip("no bge-reranker-base directory")
     ce = CrossEncoder(str(HEAVY / "onnx/model_int8.onnx"), str(HEAVY / "tokenizer.json"))
     assert ce.pad == (1, "<pad>") and ce.inputs == ("input_ids", "attention_mask")
     good, bad = ce.scores("What pet did Ada adopt?", ["Ada adopted a cat named Miso yesterday.",

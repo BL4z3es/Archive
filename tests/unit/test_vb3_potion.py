@@ -5,6 +5,8 @@ import types
 from dataclasses import asdict
 from pathlib import Path
 
+import pytest
+
 from archive.vb3 import CONFIG as VB3_CONFIG
 from archive.vb3 import VB3Memory
 from archive.vb3_potion import BM25, CONFIG, EMBEDDER, VB3PotionMemory
@@ -59,8 +61,7 @@ def test_real_potion_round_trip(tmp_path):
     try:
         mem = VB3PotionMemory.open(str(tmp_path / "m.sqlite3"))
     except Exception as exc:  # model2vec extra or model missing
-        print("skip (no potion model):", type(exc).__name__)
-        return
+        pytest.skip("no potion model")
     ids = mem.add_session("2023-05-08", [("Ada", "I adopted a cat yesterday."), ("Can", "Nice weather.")])
     assert ids[0] in mem.load("What pet did Ada adopt?")
     mem.close()

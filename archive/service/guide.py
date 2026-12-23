@@ -9,7 +9,8 @@ loads the memory relevant to the task ("Limbo"). Call it again when the work cha
 3. Read the loaded memory first. If something is missing, use ltm_search, then ltm_node.
 4. Save what will be useful later with memory_remember: decisions, facts about the user or \
 project, preferences, procedures that worked. One idea per node. Link nodes with \
-memory_relate. Never store secrets (keys, passwords, tokens).
+memory_relate. Never store secrets (keys, passwords, tokens). If a memory is wrong (a typo, a \
+misunderstanding, an old fact), correct it with memory_revise: everyone then sees the new text.
 5. After you read or change a function, write a short memo (1 to 3 sentences: what it does, \
 why, traps) with code_memo. Index a Python repository once: code_index(path) for \
 folders on the server, code_index_files(repo, files) to send files from your machine.

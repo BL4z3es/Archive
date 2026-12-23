@@ -9,14 +9,19 @@ import threading
 import warnings
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(__file__))
 import vb41_util as U  # noqa: E402
 import archive.vb3_aio as A  # noqa: E402
-from archive import vb2  # noqa: E402
+from archive import modelhome, vb2  # noqa: E402
 from archive.errors import ConfigError  # noqa: E402
 from archive.vb3_aio import IndexMismatch, SettingError  # noqa: E402
 
 MODELS = Path(__file__).resolve().parents[3] / "modeller"
+POTION_2M = MODELS / "potion-base-2M"
+if not POTION_2M.is_dir():
+    POTION_2M = modelhome.models_dir() / "potion-2m"  # python -m archive.models download potion-2m
 
 
 def _potion_present():
@@ -55,7 +60,7 @@ def test_vb2_settings_and_refusals():
 
 def test_vb2_free_switches_and_set():
     if not _potion_present():
-        return
+        pytest.skip("no potion model")
     m = A.AIOMemory.open(None, config="vb2")
     m.add_session("2023-05-08", [("Ada", "I adopted a cat yesterday."), ("Can", "Name?")], sid="s")
     for bad in ({"cost_packing": True}, {"time_order": True}, {"resolve_dates": True}, {"autopreset": "rules"}):
@@ -67,7 +72,7 @@ def test_vb2_free_switches_and_set():
 
 def test_vb2_equals_vb2memory_small_corpus():
     if not _potion_present():
-        return
+        pytest.skip("no potion model")
     ref = vb2.VB2Memory.open(None)
     new = A.AIOMemory.open(None, config="vb2")
     tr = U.turns(10, 3, 25)
@@ -89,7 +94,7 @@ def test_vb2_equals_vb2memory_small_corpus():
 
 def test_vb2_file_saved_reopened_mismatch_and_reindex():
     if not _potion_present():
-        return
+        pytest.skip("no potion model")
     d = tempfile.mkdtemp()
     m = A.AIOMemory.open(d + "/a.db", config="vb2")
     m.add_session("2023-05-08", U.turns(4, 1), sid="s")
@@ -160,6 +165,10 @@ def test_autopreset_never_picks_vb2_and_vb2_refuses_autopreset():
 
 def test_autopreset_default_off_and_cascade_with_second_index():
     assert A.DEFAULTS["autopreset"] == "off"
+    from archive import resources as R
+
+    if not R._present("gemma"):
+        pytest.skip("no gemma model (checked although hashing stands in for it)")
     A.EMBEDDER_NAMES["gemma"] = "hashing"
     try:
         d = tempfile.mkdtemp()
@@ -177,12 +186,13 @@ def test_autopreset_default_off_and_cascade_with_second_index():
 
 # -------------------------------------------------------------------- lean loader
 def _tiny_model_dir(extra=None, header_hack=None):
-    src = MODELS / "potion-base-2M"
+    src = POTION_2M
     if not (src / "model.safetensors").is_file():
         return None
     d = Path(tempfile.mkdtemp())
     for f in ("config.json", "tokenizer.json", "tokenizer_config.json"):
-        shutil.copy(src / f, d / f)
+        if (src / f).is_file():
+            shutil.copy(src / f, d / f)
     raw = (src / "model.safetensors").read_bytes()
     (n,) = struct.unpack("<Q", raw[:8])
     header = json.loads(raw[8 : 8 + n])
@@ -201,8 +211,8 @@ def test_lean_header_is_validated_and_falls_back():
     from archive.embed.model2vec import Model2VecEmbedder
     from archive.embed.potion_lean import LayoutUnexpected, LeanStaticModel, read_header
 
-    if not (MODELS / "potion-base-2M").is_dir():
-        return
+    if not POTION_2M.is_dir():
+        pytest.skip("no potion-2m model")
     good = _tiny_model_dir()
     LeanStaticModel.load(good)
     cases = {
@@ -237,13 +247,13 @@ def test_lean_header_is_validated_and_falls_back():
 
 
 def test_lean_vectors_equal_library_vectors():
-    if not (MODELS / "potion-base-2M" / "model.safetensors").is_file():
-        return
+    if not (POTION_2M / "model.safetensors").is_file():
+        pytest.skip("no potion-2m model")
     import numpy as np
 
     from archive.embed.model2vec import Model2VecEmbedder
 
-    path = str(MODELS / "potion-base-2M")
+    path = str(POTION_2M)
     a = Model2VecEmbedder("minishlab/potion-base-2M", path=path, loader="library")
     b = Model2VecEmbedder("minishlab/potion-base-2M", path=path, loader="lean")
     assert a.loader == "library" and b.loader == "lean" and a.embedder_id == b.embedder_id
@@ -269,9 +279,9 @@ def test_potion_loader_is_a_switch():
     meta = dict(sqlite3.connect(d + "/a.db").execute("SELECT key, value FROM meta"))
     assert "potion_loader" not in json.loads(meta["aio_index"])  # never part of the index
     _raises(SettingError, A.AIOMemory.open, None, config="nano", potion_loader="fast", text="not one of")
-    if not (MODELS / "potion-base-2M" / "model.safetensors").is_file():
-        return
-    os.environ["ARCHIVE_MODEL_POTION_2M_DIR"] = str(MODELS / "potion-base-2M")
+    if not (POTION_2M / "model.safetensors").is_file():
+        pytest.skip("no potion-2m model")
+    os.environ["ARCHIVE_MODEL_POTION_2M_DIR"] = str(POTION_2M)
     try:
         m = A.AIOMemory.open(None, config="micro")
         assert m.system.embedder.loader == "lean"

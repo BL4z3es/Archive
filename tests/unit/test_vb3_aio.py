@@ -11,6 +11,8 @@ import types
 from dataclasses import asdict
 from pathlib import Path
 
+import pytest
+
 from archive import vb3_aio as A
 from archive.errors import ConfigError, EmbedderMismatch
 from archive.vb3 import CONFIG as VB3_CONFIG
@@ -110,8 +112,7 @@ def test_locomo_preset_is_p4():
     try:
         mem = fill_memory(AIOMemory.open(None, config="locomo", window=4096))
     except Exception as exc:
-        print("skip (no potion model):", type(exc).__name__)
-        return
+        pytest.skip("no potion model")
     assert mem.settings()["context_index"] == "prev" and mem.system.limbo.config.ltr_pool == 100
     assert mem.recall(Q)
 
@@ -282,8 +283,7 @@ def test_learned_ranker_changes_the_ranking_with_potion():
     try:
         mem = fill_memory(AIOMemory.open(None, window=4096))
     except Exception as exc:
-        print("skip (no potion model):", type(exc).__name__)
-        return
+        pytest.skip("no potion model")
     base = sig(mem, Q)
     mem.set(learned_ranker=True)
     assert mem.system.limbo.config.ltr_pool > 0
@@ -306,8 +306,7 @@ def test_reranker_needs_a_model_directory():
 
 def test_reranker_changes_the_ranking():
     if not MINILM.exists():
-        print("skip (no MiniLM directory)")
-        return
+        pytest.skip("no MiniLM directory")
     mem = build()
     base = sig(mem, Q)
     mem.set(reranker=True, reranker_model=str(MINILM))
