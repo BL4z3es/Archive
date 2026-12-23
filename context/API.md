@@ -9,7 +9,7 @@ Library only (HTTP parked, ADR-0010). Types are in `archive/contracts.py`. Behav
 | Class | Constructor |
 |---|---|
 | `archive.ltm.InMemoryLTM` | `InMemoryLTM(embedder_id: str, clock: Clock = utcnow)` |
-| `archive.ltm.sqlite_store.SQLiteLTM` | `SQLiteLTM(path: str \| os.PathLike, embedder_id: str, clock: Clock = utcnow)`; `":memory:"` allowed |
+| `archive.ltm.sqlite_store.SQLiteLTM` | `SQLiteLTM(path: str \| os.PathLike, embedder_id: str, clock: Clock = utcnow, *, text_rank="fts5", bm25_k1=1.2, bm25_b=0.75, user="", lock_timeout=10.0)`; `":memory:"` allowed. Threads and processes may share a file (ADR-0023) |
 
 ## 2. Embedders
 
@@ -143,11 +143,17 @@ class MemorySystem:
     def close(self) -> None
 ```
 
+## 6b. Conversation library: `archive.vb5.Archive` (ADR-0023)
+
+`Archive.open(path=None, *, window=8192, config=None, **settings)`, then `add_session`, `add_turns`, `recall`, `load`, `edit`, `forget`, `for_user`, `add_file`, `reindex`, `settings`. Command line: `python -m archive.vb5 --help`. The reference is in Turkish: `docs/KULLANIM.md` (calls) and `docs/AYARLAR.md` (settings). `edit` and `forget` are the only calls that remove data (ADR-0024). The library never downloads a model while opening; `python -m archive.models download NAME` does.
+
 ## 7. Service: hosted MCP, agent tools, plugin (ADR-0018, ADR-0019, ADR-0020, T-126, T-129, T-130, T-131)
 
 ### 7.1 Files and settings
 
 `ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token; default random, written to `daemon.json`).
+
+First start (ADR-0023): the service downloads its default model if it is absent, and copies an older memory file to `memory.schema1.bak.sqlite3` before the store upgrades it. Both happen before `ready`.
 
 Hosted: `archive serve` runs under a service manager with `ARCHIVE_PORT` and `ARCHIVE_TOKEN`, behind an HTTPS reverse proxy that forwards a public path (e.g. `/archive/mcp`) to `/mcp`. `code_index` paths are read on the server.
 

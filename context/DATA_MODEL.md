@@ -11,13 +11,14 @@ The logical model is `archive/contracts.py`. This file fixes the **SQLite layout
 | Vectors | `BLOB` of little-endian float32, `dim` column; one current vector per node |
 | Folded text | Full-text columns hold `archive.casefold.fold` output (R10). Queries are folded the same way. |
 | Pragmas | `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL` |
-| Schema version | `meta.schema_version = '1'`; opening a file with a higher version raises `ConfigError` |
+| Schema version | `meta.schema_version = '2'` (ADR-0023). A version 1 file is upgraded in one transaction when it is opened; `'3'` = file tables of `archive.files`, written with the first file. A higher version raises `ConfigError` |
 
 ## Tables
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- schema_version, embedder_id (set on first open; mismatch on reopen -> EmbedderMismatch), dim (set by first vector)
+-- schema_version, embedder_id (set on first open; mismatch on reopen -> EmbedderMismatch), dim (set by first vector),
+-- gen (change counter: another process's commit is noticed and the read caches dropped)
 
 CREATE TABLE nodes (
   id          TEXT NOT NULL,
@@ -29,8 +30,10 @@ CREATE TABLE nodes (
   attrs       TEXT NOT NULL DEFAULT '{}',
   valid_from  INTEGER NOT NULL,
   valid_to    INTEGER,                      -- NULL = current version
+  user        TEXT NOT NULL DEFAULT '',     -- schema 2; '' = the single user of the service
   PRIMARY KEY (id, version)
 );
+CREATE INDEX nodes_user ON nodes(user, kind) WHERE valid_to IS NULL;
 CREATE UNIQUE INDEX nodes_current ON nodes(id) WHERE valid_to IS NULL;
 CREATE INDEX nodes_kind ON nodes(kind) WHERE valid_to IS NULL;
 
@@ -60,7 +63,13 @@ CREATE TABLE episodes (
   task_id     TEXT,
   occurred_at INTEGER NOT NULL,
   mentions    TEXT NOT NULL DEFAULT '[]',
-  attrs       TEXT NOT NULL DEFAULT '{}'
+  attrs       TEXT NOT NULL DEFAULT '{}',
+  user        TEXT NOT NULL DEFAULT ''      -- schema 2
+);
+CREATE INDEX episodes_user ON episodes(user);
+
+CREATE TABLE node_dates (                   -- schema 2: resolved relative dates of a node version
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL, text TEXT
 );
 CREATE INDEX episodes_time ON episodes(occurred_at, id);
 CREATE INDEX episodes_task ON episodes(task_id, occurred_at);
@@ -86,7 +95,7 @@ CREATE VIRTUAL TABLE episodes_fts USING fts5(id UNINDEXED, body, tokenize = 'uni
 | Operation | SQLite behaviour |
 |---|---|
 | `knn` | Brute force with numpy over a cached matrix of current vectors (rebuilt lazily after any vector write); scores are dot products of L2-normalised vectors; ties by id |
-| `text_search`, `episode_search` | FTS5 `MATCH` of the folded query tokens joined with `OR`, each token double-quoted; score = `-bm25(...)` (positive, higher is better); ties by id |
+| `text_search`, `episode_search` | FTS5 `MATCH` of the folded query tokens joined with `OR`, each token double-quoted; score = `-bm25(...)` (positive, higher is better); ties by id. This is `text_rank="fts5"`, the default; `"tfidf"` and `"bm25"` score like `InMemoryLTM` over one user's nodes (`archive.vb5`, ADR-0023) |
 | `update_node` | One transaction: close current row (`valid_to = now`), insert version+1 (`valid_from = now`), replace FTS row, replace vector if given |
 | `episodes(limit=n)` | The most recent `n`, returned in ascending time order |
 | Kinds | Stored as the `NodeKind` value string; returned as `NodeKind` |

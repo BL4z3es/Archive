@@ -17,6 +17,9 @@
 | [0019](ADR-0019-mcp-service-only.md) | Archive is a hosted MCP service only | Accepted |
 | [0020](ADR-0020-remote-plugin.md) | A remote-only Claude Code plugin on top of the MCP service | Proposed |
 | [0021](ADR-0021-oauth.md) | OAuth 2.1 on the MCP endpoint for Claude Desktop and claude.ai | Proposed |
+| [0022](ADR-0022-judge-change-v7.md) | New AMB judge model; Archive v7 frozen for held-out (ADR-0018 on `2204a`) | Accepted |
+| [0023](ADR-0023-vb5.md) | vB5 joins main: library, schema 2, extra `files`, license | Accepted |
+| [0024](ADR-0024-explicit-delete.md) | Permanent delete only on a user's explicit request, never by an agent | Accepted |
 
 ## Template
 

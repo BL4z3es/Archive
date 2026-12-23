@@ -31,6 +31,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-131](T-131-remote-plugin.md) | Remote-only Claude Code plugin: connect page, hooks, skills, import (ADR-0020) | manager | T-130 | review |
 | [T-132](T-132-oauth.md) | OAuth 2.1 on the MCP endpoint for Claude Desktop and claude.ai (ADR-0021) | manager | T-131 | review |
 | [T-133](T-133-chunked-replies.md) | MCP replies with real chunked framing (Norton on the PC broke Content-Length replies) | manager | T-131 | review |
+| [T-134](T-134-merge-vb5.md) | vB5 joins main: conversation library, files, schema 2, license (ADR-0023, ADR-0024) | manager | T-126 | review |
 
 ## Approvals log
 
@@ -49,6 +50,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | 2026-12-12 | Next work: graph and temporal improvements (T-125), tuned on dev only, frozen as v7 before any held-out run | Accepted | Unal |
 | 2026-12-14 | Branch `2204a` cut from `main` at `a8decbe`: the TÜBİTAK 2204-A line (benchmarks and retention only; new features go to `main`); rule in CLAUDE.md; GitHub branch protection to be set by Unal | Accepted | Unal |
 | 2026-12-14 | ADR-0018: plugin core (daemon, agent write tools, official `mcp` package as extra `mcp`, code memos, Claude Code plugin); steps 1 and 2 now, Hermes/OpenClaw later; never touch branch `2204a` | Accepted | Unal |
+| 2026-12-23 | ADR-0023: vB5 (not vB4.3) joins `main`, PolyForm Noncommercial license, push to `main`; ADR-0024: permanent delete in the library only | Accepted | Unal |
 | 2026-11-23 | T-110 speed change gated by `evals.latency` on all three dev sets: 17 of 54,272 load rows differ by float rounding (one TaskWorld load point), no recall or full-support change; see T-110 | Accepted | manager |
 
 ## Proposed
@@ -61,5 +63,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | manager | LLM-extracted graphs for the public benchmarks (current graphs are heuristic) | Needs an endpoint; would test whether graph methods gain more |
 | manager | Smaller `seed_tokens` (< 250) and dropping embedding expansion (adds nothing measurable) | Next tuning round, dev only, then a new fresh TaskWorld split |
 | manager | Run the v7 candidate's answer-side changes (date-ordered slot, resolved dates) on a small dev API sample before freezing | T-125 |
+| manager | Offer vB5's features through the MCP service, and gate its ranking recipe for the service config (T-134 known gaps) | Proposed |
+| manager | Deploy health check: wait for `ready`, fail on `error` | Proposed |
 | manager | Close the obsolete v1 PRs BL4z3es/Archive#1, #2, #3 (Postgres design) | Unal's call |
 | manager | Eval: do code nodes (T-126 indexer) crowd Limbo on non-code tasks? TaskWorld dev with an indexed repo added to the graph | Done 2026-12-14: -1.1 full support at 4k, none at 8k/32k (`evals/reports/2026-12-14-b371e8c-code-crowding.md`) |

@@ -8,6 +8,7 @@ The branch `2204a` is the TÜBİTAK 2204-A paper line: Archive v6 as benchmarked
 
 - **Never commit, push, merge or rebase onto `2204a`** unless Unal explicitly asks for that branch in the current session. Unal is to protect it on GitHub (pull requests only, no force-push, no deletion); until then this rule is the only guard.
 - New features (coding tasks, repo memory, integrations, storage formats) go to `main` or a feature branch, never to `2204a`.
+- `main` reproduces v6 but not v7 (ADR-0023): run v7 paper checks on `2204a`.
 - Do not change the v6 config (`evals/amb/provider.py` `v6`, `evals/configs/frozen.json`, EmbeddingGemma float32 vectors) or reported numbers in `docs/RESULTS.md` on any branch without an ADR; the paper's numbers depend on them.
 - Changes flow `2204a` -> `main`, never `main` -> `2204a` wholesale.
 
@@ -38,6 +39,9 @@ Archive/
 │   ├── limbo/                 Limbo preloader
 │   ├── context/               budget (from model window), render, assembler, tools
 │   ├── core.py                MemorySystem facade
+│   ├── vb5.py                 conversation library `Archive` (ADR-0023): vb3_aio.py is its core, vb41 to vb43 add to it; docs/ in Turkish
+│   ├── files/                 file memory of vb5: PDF, Word, OCR, speech, photos, music (extra `files`)
+│   ├── models.py, modelhome.py   model catalogue and download command
 │   ├── llm/                   optional OpenAI-compatible client + tool loop
 │   ├── service/               the hosted MCP service: daemon, MCP over HTTP, connect page, sessions, agent tools (ADR-0018 to ADR-0020)
 │   └── code/                  code memos: Python indexer (ADR-0018)
@@ -88,4 +92,6 @@ Known gaps: ...
 - Unal's dev machine is Windows on ARM64. Dependencies with native code need a win-arm64 wheel (numpy has one; record the check for anything new).
 - Memory content is multilingual (Turkish + English). All lexical matching runs on `archive.casefold.fold` output (R10).
 - Public benchmark data goes to `evals/data/` (git-ignored). Never commit it.
+- The library never downloads a model (ADR-0023): `python -m archive.models download gemma` (or `potion`) first; only `archive serve` fetches its default model itself.
+- New vB work branches from `main`, never from `2204a`: snapshots cut from `2204a` conflict in every file.
 - Run model2vec evals with `HF_HUB_OFFLINE=1` once the model is cached: each `--jobs` worker loads it, and repeated anonymous Hub requests get throttled until runs stall.
