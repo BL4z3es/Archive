@@ -6,7 +6,7 @@ These rules override task files, prompts, and your own judgment. If a task seems
 `archive/contracts.py`, `archive/errors.py`, `context/API.md`, `context/DATA_MODEL.md`, `evals/bench/world.py`, `evals/conditions/base.py` change only through an ADR recorded in `tasks/BOARD.md`. Implementations conform to contracts, never the reverse. `tests/contract/` is the executable form of the contract.
 
 ## R2. Storage is SQLite + numpy behind `LongTermStore`
-Persistent memory is one SQLite file (`archive.ltm.sqlite_store.SQLiteLTM`). Tests may use `InMemoryLTM`. No other datastore, no server process.
+Persistent memory is one SQLite file (`archive.ltm.sqlite_store.SQLiteLTM`); the MCP service keeps conversations in a second one (ADR-0025). Tests may use `InMemoryLTM`. No other datastore, no server process.
 
 ## R3. No new dependencies without an ADR
 Runtime: `numpy`. Optional extra `embed`: `model2vec`, and for EmbeddingGemma `onnxruntime`, `tokenizers`, `huggingface_hub` (ADR-0017). Optional extra `mcp`: `mcp` and `anyio` (imported directly), used only by `archive mcp` (ADR-0018). Optional extra `files`: `pypdf`, `Pillow`, `tinytag` (ADR-0023). `requirements.txt` installs every extra; it is what BL4z3es/installer and CI install. Dev: `pytest`, `ruff`. Everything else is stdlib. Before proposing a package with native code, check it installs on Windows ARM64 and Linux x86_64 and record the check.

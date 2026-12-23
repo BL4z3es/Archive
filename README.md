@@ -37,6 +37,7 @@ Clearing Limbo on task change is the largest single effect (LoCoMo 4k recall 0.6
 - **v7** (T-125, frozen by ADR-0022): value-per-token packing, dates resolved in the slot, slot in time order. Held-out results: `docs/RESULTS.md` §11.
 - **2204-A line**: branch `2204a` holds the benchmark and retention work behind the TÜBİTAK 2204-A paper; new features (coding / repo memory) go to `main`. See [`docs/2204A.md`](docs/2204A.md).
 - **vB5** (T-134): bnBurned's conversation library is on `main` next to the hosted service. v6 loads the same text as before; v7 numbers reproduce on `2204a` only (ADR-0023).
+- **vB5 in the service** (T-135): conversations and files over MCP, in their own memory file. `chat_recall` finds 0.958 of the needed messages on LoCoMo dev at 8k (dev split, not a paper number).
 - Task status: [`tasks/BOARD.md`](tasks/BOARD.md).
 
 ## Quick start
@@ -113,7 +114,7 @@ mem.close()
 | `no_match` (warn when the answer may be missing), `date_search`, `updates` (mark replaced facts) | off |
 | Automatic preset choice | off, experimental |
 
-The hosted MCP service does **not** offer these yet: it uses the same store and Limbo, not `archive.vb5`.
+The hosted MCP service offers conversations, files, users, `no_match`, `date_search` and `updates` through six tools (`chat_save`, `chat_recall`, `chat_read`, `chat_revise`, `file_add`, `file_list`; ADR-0025). Permanent delete stays here, in the library.
 
 Guide (Turkish): [installation](docs/KURULUM.md), [usage](docs/KULLANIM.md), [how it works](docs/NASIL-CALISIR.md), [settings](docs/AYARLAR.md), [presets](docs/HAZIR-AYARLAR.md), [files](docs/DOSYALAR.md), [automatic choice](docs/OTOMATIK-SECIM.md), [troubleshooting](docs/SORUN-GIDERME.md), [developer guide](docs/GELISTIRICI.md), [changes since vB4.3](docs/DEGISIKLIKLER.md).
 

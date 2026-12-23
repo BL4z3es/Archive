@@ -166,11 +166,15 @@ flowchart LR
   W --> REG["SessionRegistry:\none MemorySystem per MCP session"]
   REG --> LTM["SQLiteLTM\nARCHIVE_HOME/memory.sqlite3"]
   REG --> EMB["Embedder (gemma)"]
+  W --> CONV["ConversationTools:\narchive.vb5 (ADR-0025)"]
+  CONV --> CDB["ARCHIVE_HOME/conversations.sqlite3"]
+  CONV --> EMB
 ```
 
 - One service process, run by systemd on the server; an OS file lock stops a second one. The HTTP server answers health while the model loads.
 - All store and embedder work runs on one worker thread, in arrival order. A long `code_index` delays every other call until it ends.
 - Each MCP session (`Mcp-Session-Id`) has its own STM and Limbo; all share the graph. STM, pins and the shown-node set are saved after each change and restored after a restart.
+- Conversations and files are a second memory in their own file; only `chat_recall` searches it. One background thread reads files.
 - Memory is pulled by the agent with tools (the MCP `instructions` say how); nothing is injected into prompts.
 - `code_index` parses on the request thread and queues store work in steps, so other agents' calls interleave. It reads paths on the server.
 - Retrieval (Limbo preload, refocus, packing, search) is the library code of §2 to §5, unchanged.

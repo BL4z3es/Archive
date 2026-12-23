@@ -145,13 +145,13 @@ class MemorySystem:
 
 ## 6b. Conversation library: `archive.vb5.Archive` (ADR-0023)
 
-`Archive.open(path=None, *, window=8192, config=None, **settings)`, then `add_session`, `add_turns`, `recall`, `load`, `edit`, `forget`, `for_user`, `add_file`, `reindex`, `settings`. Command line: `python -m archive.vb5 --help`. The reference is in Turkish: `docs/KULLANIM.md` (calls) and `docs/AYARLAR.md` (settings). `edit` and `forget` are the only calls that remove data (ADR-0024). The library never downloads a model while opening; `python -m archive.models download NAME` does.
+`Archive.open(path=None, *, window=8192, config=None, **settings)`, then `add_session`, `add_turns`, `recall`, `load`, `edit`, `forget`, `for_user`, `add_file`, `reindex`, `settings`. Command line: `python -m archive.vb5 --help`. The reference is in Turkish: `docs/KULLANIM.md` (calls) and `docs/AYARLAR.md` (settings). `edit` and `forget` are the only calls that remove data (ADR-0024). `open(loaded_embedder=...)` shares a model that is already in memory. The library never downloads a model while opening; `python -m archive.models download NAME` does.
 
-## 7. Service: hosted MCP, agent tools, plugin (ADR-0018, ADR-0019, ADR-0020, T-126, T-129, T-130, T-131)
+## 7. Service: hosted MCP, agent tools, plugin (ADR-0018 to ADR-0021, ADR-0025)
 
 ### 7.1 Files and settings
 
-`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the one graph), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token; default random, written to `daemon.json`).
+`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the shared graph), `conversations.sqlite3` (§7.3b, made on first use), `incoming/` (files being read), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_FILES` (default `text`; `off`, or some of `text,ocr,audio,photo,music`), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token; default random, written to `daemon.json`).
 
 First start (ADR-0023): the service downloads its default model if it is absent, and copies an older memory file to `memory.schema1.bak.sqlite3` before the store upgrades it. Both happen before `ready`.
 
@@ -176,7 +176,7 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `GET /connect/s/<code>/poll` | `X-Connect-Secret` | the state; the first poll after a choice also carries `token` (then dropped) |
 | `POST /connect/s/<code>/result` | `X-Connect-Secret` | `{ok: true | false | null, message, url}`: done, failed (back to waiting) or progress |
 
-MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). MCP replies to `POST /mcp` use `Transfer-Encoding: chunked` with real framing (T-133); other replies send `Content-Length`. Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
+MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS` + `CHAT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). MCP replies to `POST /mcp` use `Transfer-Encoding: chunked` with real framing (T-133); other replies send `Content-Length`. Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
 Every write tool passes `archive.service.redact.redact` first.
 
@@ -197,10 +197,23 @@ Every write tool passes `archive.service.redact.redact` first.
 
 Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers which Limbo nodes it has shown, so refocus results and `task_context` show a node once per task.
 
+### 7.3b Conversations and files (`archive.service.conversations.CHAT_SPECS`, ADR-0025)
+
+| Tool | Arguments | Effect |
+|---|---|---|
+| `chat_save` | `turns` [{`speaker`, `text`}] (at most 200), `session_id`, `date`, `user` | New session, or added to one of the same day; returns the session id and message ids |
+| `chat_recall` | `question`, `since`, `until`, `user` | `archive.vb5` recall within the profile's budget: messages with full ids, file text, resolved dates, a note when the answer may be missing, a mark on replaced facts |
+| `chat_read` | `id`, `start`, `user` | No id: the latest 20 sessions. Session id: 60 messages from `start`. Message id: it, 2 neighbours on each side, its earlier texts |
+| `chat_revise` | `id`, `text`, `user` | Corrects a message; the old text is kept and shown by `chat_read` |
+| `file_add` | `name`, `text` or `content_base64`, `note`, `date`, `session_id`, `user` | The text of the file becomes searchable; small files are read before the answer, others in the background |
+| `file_list` | `user` | Files, what was read, and why not |
+
+They use `conversations.sqlite3` only; the tools of 7.3 use `memory.sqlite3` only. `user` separates memories and protects nothing. There is no delete tool: `python -m archive.vb5 forget ARCHIVE_HOME/conversations.sqlite3 ...` on the server (ADR-0024).
+
 ### 7.4 Code nodes (`archive.code`)
 
 `entity` nodes, id `code:<repo>:<path>[:<qualname>]`, attrs `type` (file, class, function), `repo`, `path`, `qualname`, `lineno`, `signature`, `doc`, `src_sha`, `language`, `memo`, `memo_stale`, `removed`. Edges `defined in`, `method of`, `calls` (weight 0.5).
 
 ### 7.5 Claude Code plugin (`plugin/`, ADR-0020)
 
-A thin client, stdlib Python 3.9+ behind `plugin/bin/archive` (sh). State in `~/.archive` (`ARCHIVE_CLIENT_HOME`): `client.json` (`mode` remote|local, `url`, `token`, `local` {port, data, embedder}, hook switches `recall`, `block_local_memory`, `stop_nudge`; mode 600), `pending.json`, `local/` (venv, data, log), `import-state.json` (imported item id -> content key), `recall/` (node ids shown per conversation). Commands: `connect start|wait`, `connect --url --token`, `connect --local`, `status`, `disconnect`, `local start|stop|status`, `set`, `index`, `import scan|mark`, `hook <Event>`. The MCP entry is registered with `claude mcp add --scope user`.
+A thin client, stdlib Python 3.9+ behind `plugin/bin/archive` (sh). State in `~/.archive` (`ARCHIVE_CLIENT_HOME`): `client.json` (`mode` remote|local, `url`, `token`, `local` {port, data, embedder}, hook switches `recall`, `block_local_memory`, `stop_nudge`; mode 600), `pending.json`, `local/` (venv, data, log), `import-state.json` (imported item id -> content key), `recall/` (node ids shown per conversation). Commands: `connect start|wait`, `connect --url --token`, `connect --local`, `status`, `disconnect`, `local start|stop|status`, `set`, `index`, `add` (files of at most 3 MB to `file_add`), `import scan|mark`, `hook <Event>`. The MCP entry is registered with `claude mcp add --scope user`.

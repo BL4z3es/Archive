@@ -884,6 +884,7 @@ class AIOMemory(VB3Memory):
         config: Any = None,
         user: str | None = "",
         lock_timeout: float = 10.0,
+        loaded_embedder: Any = None,
         **overrides: Any,
     ) -> AIOMemory:
         """`config`: preset name ("potion", "gemma"), path of a .toml file, or a dict of
@@ -893,7 +894,9 @@ class AIOMemory(VB3Memory):
         this machine and the limits allow (`picked` says which and why).
         `user`: the memory is a view of this user's data (several users can share one file;
         "" is the single-user behaviour). `lock_timeout`: seconds to wait for a lock held by
-        another thread or process before LockTimeout. The switch `potion_loader` ("lean" or
+        another thread or process before LockTimeout. `loaded_embedder`: the already loaded model of
+        the `embedder` setting, to share it with another memory in the process (the MCP service)
+        instead of loading it twice. The switch `potion_loader` ("lean" or
         "library") chooses how the potion models are loaded (archive/embed/potion_lean.py)."""
         user = check_user(user)
         new = path is None or not _file_has_content(path)
@@ -921,7 +924,7 @@ class AIOMemory(VB3Memory):
             s.update({k: saved.get(k, DEFAULTS[k]) for k in INDEX_KEYS + (SECOND_KEY,)})
             s = apply_base(s, {})  # a vB2 file brings the vB2 values with it
         check_combination(s)
-        emb = get_embedder(EMBEDDER_NAMES[s["embedder"]], **_embedder_kwargs(s))
+        emb = loaded_embedder or get_embedder(EMBEDDER_NAMES[s["embedder"]], **_embedder_kwargs(s))
         opts = store_options(s)
         if path is None:
             store = InMemoryLTM(emb.embedder_id, **opts)

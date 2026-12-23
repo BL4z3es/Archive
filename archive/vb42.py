@@ -370,7 +370,7 @@ class Archive(_Archive41):
             res = service.run(rec, path, s, lim, lambda: bool(fam.cancel))
             items = []
             for proc, segs in res.segments.items():
-                items += [(proc, sg.locator, sg.text) for sg in segs]
+                items += [(proc, sg.locator, self._file_text(sg.text)) for sg in segs]
             vecs = []
             if items:
                 texts = [f"{rec.name.rsplit('.', 1)[0]}: {t}" for _, _, t in items]
@@ -407,6 +407,10 @@ class Archive(_Archive41):
         finally:
             with self._guard():
                 fam.inflight.discard((self.user, fid))
+
+    def _file_text(self, text: str) -> str:
+        """A piece of text read from a file, before it is stored (the MCP service hides secrets)."""
+        return text
 
     def _pool(self):
         fam = self._family

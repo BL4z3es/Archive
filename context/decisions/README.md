@@ -20,6 +20,7 @@
 | [0022](ADR-0022-judge-change-v7.md) | New AMB judge model; Archive v7 frozen for held-out (ADR-0018 on `2204a`) | Accepted |
 | [0023](ADR-0023-vb5.md) | vB5 joins main: library, schema 2, extra `files`, license | Accepted |
 | [0024](ADR-0024-explicit-delete.md) | Permanent delete only on a user's explicit request, never by an agent | Accepted |
+| [0025](ADR-0025-conversations-in-the-service.md) | vB5's conversations and files in the MCP service, in a second memory file | Accepted |
 
 ## Template
 

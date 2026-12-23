@@ -257,6 +257,32 @@ def test_index_sends_python_files(plugin, daemon, tmp_path, capsys):
     assert "Render one page" in hit
 
 
+def test_add_sends_files(plugin, daemon, tmp_path, capsys):
+    base, token = daemon
+    plugin.finish_connect(
+        {"mode": "remote", "url": f"{base}/mcp", "token": token}, out=lambda m: None
+    )
+    capsys.readouterr()
+    doc = tmp_path / "gezi planı.md"
+    doc.write_text("Vapur saat dokuzda eski limandan kalkıyor.", encoding="utf-8")
+    assert plugin.main(["add", str(doc), "--note", "gezi", "--date", "2026-09-01"]) == 0
+    out = capsys.readouterr().out
+    assert "gezi planı.md (2026-09-01, text), note: gezi: read" in out
+    hit = plugin.client().call("chat_recall", {"question": "Vapur saat kaçta limandan kalkıyor?"})
+    assert "dokuzda" in hit
+    big = tmp_path / "big.txt"
+    big.write_bytes(b"x" * (plugin.MAX_FILE + 1))
+    assert plugin.main(["add", str(big), str(tmp_path / "none.txt"), str(doc)]) == 1
+    cap = capsys.readouterr()
+    assert "larger than 3 MB" in cap.err and "none.txt" in cap.err and "read" in cap.out
+
+
+def test_the_largest_file_fits_a_request(plugin, daemon, tmp_path):
+    from archive.service.daemon import MAX_BODY
+
+    assert plugin.MAX_FILE * 4 // 3 + 4096 < MAX_BODY
+
+
 def test_code_index_files_validates(plugin, daemon):
     base, token = daemon
     mcp = plugin.Mcp(f"{base}/mcp", token)

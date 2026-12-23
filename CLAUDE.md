@@ -43,7 +43,7 @@ Archive/
 │   ├── files/                 file memory of vb5: PDF, Word, OCR, speech, photos, music (extra `files`)
 │   ├── models.py, modelhome.py   model catalogue and download command
 │   ├── llm/                   optional OpenAI-compatible client + tool loop
-│   ├── service/               the hosted MCP service: daemon, MCP over HTTP, connect page, sessions, agent tools (ADR-0018 to ADR-0020)
+│   ├── service/               the hosted MCP service: daemon, MCP over HTTP, connect page, sessions, agent tools (ADR-0018 to ADR-0020), conversations.py = vb5 behind six tools (ADR-0025)
 │   └── code/                  code memos: Python indexer (ADR-0018)
 ├── evals/                     bench/ (TaskWorld), conditions/, public/ (LongMemEval, LoCoMo), run.py, reports/
 ├── scripts/                   fetch_public.py

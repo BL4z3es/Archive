@@ -4,9 +4,10 @@ Stdlib only.
 
 | Env | Default | Meaning |
 |---|---|---|
-| `ARCHIVE_HOME` | `~/.archive` | memory file, daemon.json, lock, log, sessions/ |
+| `ARCHIVE_HOME` | `~/.archive` | memory files, daemon.json, lock, log, sessions/ |
 | `ARCHIVE_EMBEDDER` | `gemma` | embedder name for `get_embedder` (R7: fixed per memory file) |
 | `ARCHIVE_PROFILE` | `small-8k` | `PROFILES` name or window size in tokens: Limbo budget |
+| `ARCHIVE_FILES` | `text` | what `file_add` reads: `off`, or some of `text,ocr,audio,photo,music` |
 | `ARCHIVE_TOKEN` | unset (random) | the bearer token every MCP client sends (hosted: fixed) |
 | `ARCHIVE_PORT` | `0` (random) | fixed 127.0.0.1 port for the reverse proxy (hosted) |
 """
@@ -28,6 +29,7 @@ class Settings:
     profile: str = DEFAULT_PROFILE
     token: str = ""
     port: int = 0
+    files: str = "text"
 
     @classmethod
     def from_env(cls, home: str | os.PathLike | None = None) -> Settings:
@@ -38,6 +40,7 @@ class Settings:
             profile=os.environ.get("ARCHIVE_PROFILE", "").strip() or DEFAULT_PROFILE,
             token=os.environ.get("ARCHIVE_TOKEN", "").strip(),
             port=int(os.environ.get("ARCHIVE_PORT", "").strip() or 0),
+            files=os.environ.get("ARCHIVE_FILES", "").strip() or "text",
         )
 
     @property

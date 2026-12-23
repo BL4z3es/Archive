@@ -44,8 +44,10 @@ Desktop signs in with OAuth instead of a header: when it asks to connect or reco
 | UserPromptSubmit hook | searches Archive for each prompt and shows up to 3 new relevant memories |
 | PreToolUse hook | blocks writes to `~/.claude/projects/*/memory/` and points to `memory_remember` |
 | Stop hook | after a turn with real work and nothing saved, asks once whether something is worth saving |
-| Skills | `memory`, `tasks`, `code` (how to use Archive well), `connect`, `status`, `disconnect`, `import` |
+| Skills | `memory`, `tasks`, `code`, `conversations` (how to use Archive well), `connect`, `status`, `disconnect`, `import` |
 
 `/archive:import` brings existing memory into Archive: local memory files, CLAUDE.md files, past Claude Code sessions, repositories (Python ones are indexed), and a claude.ai data export if you give its path. It is incremental: run it again later and only new material is processed.
+
+**Conversations and files** (0.3.0, needs a server from 2026-12-23 or later): ask Claude to remember a conversation or a document. `sh ~/.claude/plugins/.../bin/archive add report.pdf --note "..."` sends PDF, Word and text files up to 3 MB; their text becomes searchable, the original is not kept.
 
 Switch a hook off: `sh ~/.claude/plugins/.../bin/archive set recall off` (or ask Claude: "turn off Archive recall"). Keys: `recall`, `block_local_memory`, `stop_nudge`.

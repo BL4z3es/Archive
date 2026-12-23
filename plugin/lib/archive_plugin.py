@@ -21,6 +21,7 @@ import-state.json, recall/ (what each conversation was already shown).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -41,15 +42,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 DEFAULT_SERVER = "https://mcp.nebula-studios.net/archive"
-PACKAGE = "archive-memory[embed] @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
+PACKAGE = (
+    "archive-memory[embed,files] @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
+)
 PACKAGE_PLAIN = "archive-memory @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
 MCP_NAME = "archive"
 UA = f"archive-plugin/{VERSION}"
 TOOL_RE = re.compile(r"^mcp__.*archive.*__(?P<tool>[a-z_]+)$")
 WRITE_TOOLS = {"memory_remember", "memory_revise", "memory_relate", "code_memo", "task_note",
-               "task_end", "code_index", "code_index_files"}  # fmt: skip
+               "task_end", "code_index", "code_index_files", "chat_save", "chat_revise",
+               "file_add"}  # fmt: skip
 
 WINDOWS = os.name == "nt"
 
@@ -660,6 +664,29 @@ def cmd_index(a: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------- files
+MAX_FILE = 3_000_000  # bytes: base64 of it still fits the server's 4 MiB request
+
+
+def cmd_add(a: argparse.Namespace) -> int:
+    """Send files to the server's file memory (`file_add`), without the model reading them."""
+    mcp = client(timeout=120)
+    failed = 0
+    for arg in a.paths:
+        p = Path(arg).expanduser()
+        try:
+            data = p.read_bytes()
+            if len(data) > MAX_FILE:
+                raise ArchiveError(f"larger than {MAX_FILE // 1_000_000} MB")
+            args = {"name": p.name, "content_base64": base64.b64encode(data).decode("ascii"),
+                    "note": a.note or "", "date": a.date, "user": a.user}  # fmt: skip
+            print(mcp.call("file_add", {k: v for k, v in args.items() if v}), flush=True)
+        except (OSError, ArchiveError) as exc:
+            print(f"{p}: {exc}", file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
 # ------------------------------------------------------------------- hooks
 PRIMER = """\
 Archive is this environment's long-term memory (MCP server `archive`, tools mcp__archive__*). \
@@ -669,6 +696,7 @@ Archive (ltm_search, then ltm_node).
 - When you learn something durable (a decision and its reason, a preference, a fact about a \
 project or person, a procedure that worked), save it with memory_remember, one idea per call; \
 memory_revise when it changes. Never save secrets.
+- Saved conversations and files are searched with chat_recall, not ltm_search.
 - For multi-step work: task_start, step_focus / step_done, task_end.
 - Do not write memory files under ~/.claude/projects/*/memory/; the plugin redirects those \
 writes to Archive."""
@@ -1256,6 +1284,12 @@ def main(argv: list[str] | None = None) -> int:
     ix.add_argument("path")
     ix.add_argument("--repo")
     ix.set_defaults(fn=cmd_index)
+    ad = sub.add_parser("add", help="remember files (PDF, Word, text)")
+    ad.add_argument("paths", nargs="+")
+    ad.add_argument("--note", help="what the files are; helps to find them")
+    ad.add_argument("--date", help="YYYY-MM-DD, default today")
+    ad.add_argument("--user", help="a separate memory under this name")
+    ad.set_defaults(fn=cmd_add)
     im = sub.add_parser("import")
     im.add_argument("action", choices=["scan", "mark"])
     im.add_argument("manifest", nargs="?")

@@ -14,4 +14,8 @@ misunderstanding, an old fact), correct it with memory_revise: everyone then see
 5. After you read or change a function, write a short memo (1 to 3 sentences: what it does, \
 why, traps) with code_memo. Index a Python repository once: code_index(path) for \
 folders on the server, code_index_files(repo, files) to send files from your machine.
-6. Call task_end when the work is finished."""
+6. Call task_end when the work is finished.
+7. Conversations and files are a second memory, searched only by chat_recall. Save a \
+conversation with chat_save when the user wants it remembered or people will ask later who said \
+what; save a document with file_add. Correct a message with chat_revise. What you learn from \
+them and will need again still goes to memory_remember."""

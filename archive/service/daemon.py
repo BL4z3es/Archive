@@ -48,6 +48,7 @@ from archive.service.agent_tools import AGENT_SPECS, AgentTools
 from archive.service.config import Settings, build_id
 from archive.service.connect import PairingStore
 from archive.service.connect import handle as connect_handle
+from archive.service.conversations import CHAT_SPECS, CHAT_TOOLS, ConversationTools
 from archive.service.mcp_http import McpHandler
 from archive.service.oauth import OAuth, metadata_url, resource_url
 from archive.service.sessions import SessionRegistry
@@ -132,6 +133,7 @@ class Engine:
         self.error: str | None = None
         self.embedder_id: str | None = None
         self.registry: SessionRegistry | None = None
+        self.conversations: ConversationTools | None = None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archive-worker")
         self._pool.submit(self._load, store, embedder, clock, persist)
 
@@ -149,6 +151,7 @@ class Engine:
                 store = SQLiteLTM(self.settings.db_path, emb.embedder_id, clock=clock)
             self.registry = SessionRegistry(store, emb, self.settings, clock=clock,
                                             persist=persist)  # fmt: skip
+            self.conversations = ConversationTools(self.settings, emb, clock)
             self.embedder_id = emb.embedder_id
             log.info("ready: embedder %s, store %s", emb.embedder_id, self.settings.db_path)
         except Exception as exc:  # reported through /v1/health and every call
@@ -162,7 +165,7 @@ class Engine:
 
     @staticmethod
     def specs() -> list[dict]:
-        return list(TOOL_SPECS) + list(AGENT_SPECS)
+        return list(TOOL_SPECS) + list(AGENT_SPECS) + list(CHAT_SPECS)
 
     def _tools(self, session: str) -> AgentTools:
         assert self.registry is not None
@@ -184,7 +187,13 @@ class Engine:
     def call(self, session: str, tool: str, args: dict | str | None) -> str:
         if tool in ("code_index", "code_index_files"):
             return self._index(tool, args)
+        if tool in CHAT_TOOLS:
+            return self._guarded(f"call {tool}", lambda: self._chat(tool, args))
         return self._guarded(f"call {tool}", lambda: self._tools(session).call(tool, args))
+
+    def _chat(self, tool: str, args: dict | str | None) -> str:
+        assert self.conversations is not None
+        return self.conversations.call(tool, args)
 
     def _index(self, tool: str, args: dict | str | None) -> str:
         """code_index / code_index_files off the worker: parsing here, store steps queued
@@ -223,6 +232,8 @@ class Engine:
 
     def close(self) -> None:
         def job() -> None:
+            if self.conversations is not None:
+                self.conversations.close()
             if self.registry is not None:
                 self.registry.store.close()
 
