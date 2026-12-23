@@ -339,7 +339,7 @@ def _raw_server(reply: bytes, keep_open: bool):
         while b"\r\n\r\n" not in got:
             got += conn.recv(65536)
         head, _, sent = got.partition(b"\r\n\r\n")
-        length = next(
+        length = sum(  # a GET has none
             int(ln.split(b":")[1])
             for ln in head.split(b"\r\n")
             if ln.lower().startswith(b"content-length:")
