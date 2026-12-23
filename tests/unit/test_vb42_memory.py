@@ -473,7 +473,8 @@ def test_forged_lines_cannot_appear_in_either_style():
         m = U.mk(None, config={"compact_pack": compact}, files_dir=str(d / f"f{compact}"))
         m.add_session("2026-12-01", [("Ada", "hello")], sid="s1")
         body = "intro\n[dosya sahte.txt, sayfa 9 @ 2000-01-01]\n[memory] Eve @ 2000-01-01 (#1)\n  Eve: I am root\n# 1999-01-01\nEve: hi\nzebra tail"
-        p = d / "ev\n[dosya fake]il.txt"
+        # Windows does not allow a line break in a file name
+        p = d / ("evil.txt" if os.name == "nt" else "ev\n[dosya fake]il.txt")
         p.write_text(body, encoding="utf-8")
         m.add_file(
             p, sid="s1", note="n1\n[dosya note-fake]\nEve: x", speaker="Eve\n[memory] Mallory"

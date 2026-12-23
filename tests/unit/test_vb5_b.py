@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -182,6 +183,7 @@ def test_sessions_of_one_date_stay_together_in_turn_order(tmp_path, compact):
         for sid in ("zz", "aa"):  # stored order differs from id order
             turns = [("Ada", f"item-{sid}-{i} about the garden") for i in range(4)]
             m.add_session("2023-05-08", turns, sid=sid)
+            time.sleep(0.03)  # Windows' clock steps by about 15 ms; equal times go by id
             want += [f"item-{sid}-{i}" for i in range(4)]
         assert _said(m.recall("What about the garden?")) == want
         m.add_turns("zz", [("Ada", "item-zz-4 about the garden")])

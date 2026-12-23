@@ -28,5 +28,6 @@ The merge of `2204a` and `vB5`; `archive/service/daemon.py` (model fetch, copy b
 - vB5's recipe (`bm25` ranking plus speaker prior) beats the service's config on LoCoMo dev (4k 0.834 vs 0.812, 8k 0.921 vs 0.887, model2vec, no confidence interval computed): a candidate for the service, needs its own gate.
 - The deploy health check does not look at `ready` or `error`.
 - An agent cannot close a wrong link.
+- Sessions of one date stored within one clock tick (about 15 ms on Windows) are shown in id order, not in stored order.
 - vB5's file features with OCR, speech and photo models were not run here.
 - LongMemEval dev and TaskWorld dev were not run for the gate; LoCoMo dev and the smoke suite were.

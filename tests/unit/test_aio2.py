@@ -41,7 +41,10 @@ def test_features_off_reproduce_the_aio_snapshot_on_the_hashing_corpus():
         w, q = key.split("|", 1)
         mem = build(window=int(w))
         got, rendered = sig(mem, q)
-        assert [list(e) for e in got] == entries and rendered == text, key
+        assert rendered == text, key
+        assert [(e[0], e[2]) for e in got] == [(e[0], e[2]) for e in entries], key
+        # scores are stored with 6 decimals; the last one differs between CPUs
+        assert all(abs(a[1] - b[1]) < 2e-6 for a, b in zip(got, entries, strict=True)), key
 
 
 def test_features_off_reproduce_the_aio_snapshot_on_locomo_dev():

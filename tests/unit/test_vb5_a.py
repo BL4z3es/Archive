@@ -1,5 +1,6 @@
 """vB5 fixes: deletion selectors, paths, turn input, budgets, reindex and edit."""
 
+import os
 import threading
 
 import pytest
@@ -130,7 +131,10 @@ def test_forget_ids_as_one_string(tmp_path, user):
 
 @pytest.mark.parametrize("name", ["a#b.db", "a?b.db", "a%41.db", "boş yer #1?.db"])
 def test_path_with_uri_characters_reopens(tmp_path, name):
-    d = tmp_path / "d#1?%41"
+    folder = "d#1?%41"
+    if os.name == "nt":  # "?" is not allowed in Windows file names; "#" and "%" are
+        name, folder = name.replace("?", ""), folder.replace("?", "")
+    d = tmp_path / folder
     d.mkdir()
     m = open_mem(d / name)
     m.add_session("2023-01-10", [("A", "my cat is Pamuk")])

@@ -328,7 +328,7 @@ def test_calibrate_measures_and_saves_for_this_machine():
         env(ARCHIVE_CALIBRATION=str(Path(d) / "c.json"), ARCHIVE_MODELS_DIR=d),
     ):
         out = R.calibrate(progress=lambda *a: None, only=["hashing|off"])
-        saved = json.loads((Path(d) / "c.json").read_text())
+        saved = json.loads((Path(d) / "c.json").read_text(encoding="utf-8"))
         e = saved["entries"]["hashing|off"]
         assert (
             e["ram_mb"] > 10

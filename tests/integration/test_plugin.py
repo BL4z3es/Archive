@@ -334,7 +334,18 @@ def _raw_server(reply: bytes, keep_open: bool):
 
     def run():
         conn, _ = srv.accept()
-        conn.recv(65536)
+        # Read the whole request: closing with unread bytes resets the connection on Windows
+        got = b""
+        while b"\r\n\r\n" not in got:
+            got += conn.recv(65536)
+        head, _, sent = got.partition(b"\r\n\r\n")
+        length = next(
+            int(ln.split(b":")[1])
+            for ln in head.split(b"\r\n")
+            if ln.lower().startswith(b"content-length:")
+        )
+        while len(sent) < length:
+            sent += conn.recv(65536)
         conn.sendall(reply)
         if keep_open:
             time.sleep(5)
