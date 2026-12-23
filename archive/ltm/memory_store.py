@@ -10,9 +10,9 @@ from __future__ import annotations
 import math
 import threading
 from bisect import bisect_left
-from contextlib import contextmanager
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -215,7 +215,9 @@ class InMemoryLTM:
         self._dates.pop(node_id, None)
         return versions, vec, extra
 
-    def _restore_node(self, node_id: str, versions: list[Node], vec: np.ndarray | None, extra: str) -> None:
+    def _restore_node(
+        self, node_id: str, versions: list[Node], vec: np.ndarray | None, extra: str
+    ) -> None:
         self._versions[node_id] = versions
         self._kind_counts[NodeKind(versions[-1].kind)] += 1
         self._index_text(versions[-1], extra)
@@ -244,7 +246,13 @@ class InMemoryLTM:
             for t in old:
                 self._postings[t].discard(node.id)
             self._kind_len[NodeKind(node.kind)] -= self._doc_len[node.id]
-        c = Counter(tokens(f"{node.label} {node.label} {extra} {node.text}" if extra else f"{node.label} {node.label} {node.text}"))
+        c = Counter(
+            tokens(
+                f"{node.label} {node.label} {extra} {node.text}"
+                if extra
+                else f"{node.label} {node.label} {node.text}"
+            )
+        )
         self._doc_counts[node.id] = c
         self._doc_len[node.id] = sum(c.values()) or 1
         self._kind_len[NodeKind(node.kind)] += self._doc_len[node.id]
@@ -424,7 +432,9 @@ class InMemoryLTM:
                 cands.update(hit)
         bm25 = self.text_rank == "bm25"
         if bm25:
-            total = sum(self._kind_len.values()) if ks is None else sum(self._kind_len[x] for x in ks)
+            total = (
+                sum(self._kind_len.values()) if ks is None else sum(self._kind_len[x] for x in ks)
+            )
             avgdl = total / n if n else 1.0
             idf = {t: textrank.idf(n, df[t]) for t in df}
         hits = []
@@ -447,7 +457,11 @@ class InMemoryLTM:
         """(documents containing `term`, documents) among `kinds` (None = all); for PRF idf."""
         ks = None if kinds is None else {NodeKind(x) for x in kinds}
         n = len(self._versions) if ks is None else sum(self._kind_counts[x] for x in ks)
-        df = sum(1 for i in self._postings.get(term, ()) if ks is None or self._versions[i][-1].kind in ks)
+        df = sum(
+            1
+            for i in self._postings.get(term, ())
+            if ks is None or self._versions[i][-1].kind in ks
+        )
         return df, n
 
     # ---------------------------------------------------- episodes, access
@@ -508,7 +522,9 @@ class InMemoryLTM:
         """Remove nodes for good: versions, vector, text index, edges, access records, date cache
         and the episodes that mention them. Unknown ids are skipped; counts are returned."""
         with self.lock:
-            out = dict.fromkeys(("nodes", "versions", "vectors", "edges", "access", "episodes", "dates"), 0)
+            out = dict.fromkeys(
+                ("nodes", "versions", "vectors", "edges", "access", "episodes", "dates"), 0
+            )
             ids = sorted({i for i in node_ids if i in self._versions})
             if not ids:
                 return out
@@ -577,8 +593,13 @@ class InMemoryLTM:
                 raise NotFound(node_id)
             v = None if vector is None else check_vector(vector, self._dim)
             cur = versions[-1]
-            saved = (list(versions), self._vectors.get(node_id), self._extra.get(node_id, ""),
-                     self._dates.get(node_id), self._dim)
+            saved = (
+                list(versions),
+                self._vectors.get(node_id),
+                self._extra.get(node_id, ""),
+                self._dates.get(node_id),
+                self._dim,
+            )
             eps = [e for e in self._episodes.values() if node_id in e.mentions]
             new = replace(
                 cur,

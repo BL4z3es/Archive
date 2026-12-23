@@ -16,8 +16,8 @@ Lifecycle and budget rules: context/ARCHITECTURE.md §5, RULES R4 and R5.
 from __future__ import annotations
 
 import uuid
-from dataclasses import replace
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from archive.context.assembler import assemble, frame_tokens
@@ -79,9 +79,15 @@ class MemorySystem:
         self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
         self._budget: ContextBudget | None = None
-        self.limbo_cut = 0  # vB4.2: tokens of Limbo's budget that file evidence takes (0 = untouched)
-        self.repack_budget: int | None = None  # set: Limbo's budget for the next preload, used as it is
-        self.long_task_floor = False  # True: a task too long for the window still gets some evidence
+        self.limbo_cut = (
+            0  # vB4.2: tokens of Limbo's budget that file evidence takes (0 = untouched)
+        )
+        self.repack_budget: int | None = (
+            None  # set: Limbo's budget for the next preload, used as it is
+        )
+        self.long_task_floor = (
+            False  # True: a task too long for the window still gets some evidence
+        )
 
     @classmethod
     def open(
@@ -177,7 +183,9 @@ class MemorySystem:
     def _rebudget(self) -> ContextBudget:
         self._budget = compute_budget(self.profile, frame_tokens(self.stm.render(), self.counter))
         if self.limbo_cut:
-            self._budget = replace(self._budget, limbo_tokens=max(0, self._budget.limbo_tokens - self.limbo_cut))
+            self._budget = replace(
+                self._budget, limbo_tokens=max(0, self._budget.limbo_tokens - self.limbo_cut)
+            )
         return self._budget
 
     def _preload(self) -> PreloadReport:
@@ -194,7 +202,9 @@ class MemorySystem:
         except BudgetExceeded:
             return self.limbo.preload(self.stm, floor)
         report = self.limbo.preload(self.stm, budget)
-        if not report.loaded and not self.limbo_cut and budget < floor:  # (files: already an answer)
+        if (
+            not report.loaded and not self.limbo_cut and budget < floor
+        ):  # (files: already an answer)
             report = self.limbo.preload(self.stm, floor)
         return report
 

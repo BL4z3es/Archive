@@ -1,4 +1,5 @@
 """vB4.1: base vB2 (item 10), autopreset beside everything else (item 11), lean potion loader (item 4)."""
+
 import json
 import os
 import shutil
@@ -12,11 +13,11 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
-import vb41_util as U  # noqa: E402
-import archive.vb3_aio as A  # noqa: E402
-from archive import modelhome, vb2  # noqa: E402
-from archive.errors import ConfigError  # noqa: E402
-from archive.vb3_aio import IndexMismatch, SettingError  # noqa: E402
+import vb41_util as U
+
+import archive.vb3_aio as A
+from archive import modelhome, vb2
+from archive.vb3_aio import IndexMismatch, SettingError
 
 MODELS = Path(__file__).resolve().parents[3] / "modeller"
 POTION_2M = MODELS / "potion-base-2M"
@@ -44,14 +45,34 @@ def test_vb2_settings_and_refusals():
     s, _ = A.resolve("vb2")
     assert A.build_config(s) == vb2.CONFIG
     assert s["base"] == "vB2" and s["embedder"] == "potion" and s["context_index"] == "prev"
-    assert s["split_long_turns"] is False and s["resolve_dates"] is False and s["learned_ranker"] is True
+    assert (
+        s["split_long_turns"] is False
+        and s["resolve_dates"] is False
+        and s["learned_ranker"] is True
+    )
     s2, _ = A.resolve(None, {"base": "vB2"})  # the fixed switches follow from the base
     assert {k: s2[k] for k in A.VB2_FIXED} == A.VB2_FIXED
-    for bad in ({"context_index": "off"}, {"split_long_turns": True}, {"resolve_dates": True}, {"compact_pack": True},
-                {"reranker": "light"}, {"autopreset": "rules"}, {"bm25_k1": 2.0}, {"embedder": "gemma"},
-                {"learned_ranker": False}, {"time_order": True}, {"second_embedder": "gemma"}):
+    for bad in (
+        {"context_index": "off"},
+        {"split_long_turns": True},
+        {"resolve_dates": True},
+        {"compact_pack": True},
+        {"reranker": "light"},
+        {"autopreset": "rules"},
+        {"bm25_k1": 2.0},
+        {"embedder": "gemma"},
+        {"learned_ranker": False},
+        {"time_order": True},
+        {"second_embedder": "gemma"},
+    ):
         _raises(SettingError, A.resolve, "vb2", bad, text="base='vB2' fixes")
-    for ok in ({"graph": False}, {"neighbour_expand": False}, {"decompose": True}, {"mmr": 0.2}, {"relevance_floor": 0.2}):
+    for ok in (
+        {"graph": False},
+        {"neighbour_expand": False},
+        {"decompose": True},
+        {"mmr": 0.2},
+        {"relevance_floor": 0.2},
+    ):
         s3, _ = A.resolve("vb2", ok)
         A.check_combination(s3)
         assert A.build_config(s3).use_graph == s3["graph"]
@@ -63,7 +84,12 @@ def test_vb2_free_switches_and_set():
         pytest.skip("no potion model")
     m = A.AIOMemory.open(None, config="vb2")
     m.add_session("2023-05-08", [("Ada", "I adopted a cat yesterday."), ("Can", "Name?")], sid="s")
-    for bad in ({"cost_packing": True}, {"time_order": True}, {"resolve_dates": True}, {"autopreset": "rules"}):
+    for bad in (
+        {"cost_packing": True},
+        {"time_order": True},
+        {"resolve_dates": True},
+        {"autopreset": "rules"},
+    ):
         _raises(SettingError, m.set, text="", **bad)
     m.set(graph=False, neighbour_expand=False)
     assert m.system.limbo.config.use_graph is False
@@ -84,12 +110,15 @@ def test_vb2_equals_vb2memory_small_corpus():
         for w in (4096, 8192):
             ref.system.profile = new.system.profile = A.profile_for_window(w)
             assert ref.recall(q) == new.recall(q)
-            assert [x.split(":")[-1] for x in ref.system.limbo.node_ids] == [x.split(":")[-1] for x in new.system.limbo.node_ids]
+            assert [x.split(":")[-1] for x in ref.system.limbo.node_ids] == [
+                x.split(":")[-1] for x in new.system.limbo.node_ids
+            ]
     # the stored nodes are vB2's: raw date as label and at, no parts, no lang change
     st = new.system.store
     n = st.get_node(new.sessions()[0][0] + ":00000")
     assert n.label.endswith("@ 2023-05-08") and n.attrs == {"at": "2023-05-08"}
-    ref.close(); new.close()
+    ref.close()
+    new.close()
 
 
 def test_vb2_file_saved_reopened_mismatch_and_reindex():
@@ -100,15 +129,27 @@ def test_vb2_file_saved_reopened_mismatch_and_reindex():
     m.add_session("2023-05-08", U.turns(4, 1), sid="s")
     m.add_turns("s", [("Ada", "extra turn about a zxqcat")])
     assert A.read_index_meta(d + "/a.db")["base"] == "vB2"
-    n = m.reindex(d + "/b.db", base="vB3", embedder="hashing", context_index="off", split_long_turns=True, learned_ranker=False,
-                  cost_packing=True, resolve_dates=True, time_order=True)
+    n = m.reindex(
+        d + "/b.db",
+        base="vB3",
+        embedder="hashing",
+        context_index="off",
+        split_long_turns=True,
+        learned_ranker=False,
+        cost_packing=True,
+        resolve_dates=True,
+        time_order=True,
+    )
     assert n.settings()["base"] == "vB3" and [x[0] for x in n.sessions()] == ["s"]
-    n.close(); m.close()
+    n.close()
+    m.close()
     m = A.AIOMemory.open(d + "/a.db")  # no config: the file says vB2
     assert m.settings()["base"] == "vB2" and m.settings()["learned_ranker"] is True
     assert "zxqcat" in m.recall("zxqcat")
     m.close()
-    _raises(IndexMismatch, A.AIOMemory.open, d + "/a.db", config="potion", base="vB3", text="reindex")
+    _raises(
+        IndexMismatch, A.AIOMemory.open, d + "/a.db", config="potion", base="vB3", text="reindex"
+    )
     p = A.AIOMemory.open(d + "/c.db", config="nano")
     p.close()
     _raises(IndexMismatch, A.AIOMemory.open, d + "/c.db", config="vb2", text="reindex")
@@ -117,7 +158,8 @@ def test_vb2_file_saved_reopened_mismatch_and_reindex():
     q.add_session("2023-05-08", U.turns(3, 2), sid="t")
     r = q.reindex(d + "/e.db", config="vb2") if False else q.reindex(d + "/e.db", **A._layer("vb2"))
     assert r.settings()["base"] == "vB2"
-    r.close(); q.close()
+    r.close()
+    q.close()
 
 
 # ------------------------------------------------------------------- autopreset
@@ -131,7 +173,9 @@ def test_autopreset_works_with_users_threads_delete():
     solo = {q: m.recall(q) for q in qs}
     assert m.last_route() is not None and m.last_route()["preset"]
     bob = m.for_user("bob")
-    assert bob._router is not None and bob.recall(qs[0]) == m.recall(qs[0]).replace("s1", "s2")  # same content, own ids
+    assert bob._router is not None and bob.recall(qs[0]) == m.recall(qs[0]).replace(
+        "s1", "s2"
+    )  # same content, own ids
     errs, res = [], []
 
     def work():
@@ -139,7 +183,7 @@ def test_autopreset_works_with_users_threads_delete():
             for q in qs:
                 res.append((q, m.recall(q)))
                 assert bob.recall(q)
-        except BaseException as e:  # noqa: BLE001
+        except BaseException as e:
             errs.append(e)
 
     ts = [threading.Thread(target=work) for _ in range(8)]
@@ -172,7 +216,9 @@ def test_autopreset_default_off_and_cascade_with_second_index():
     A.EMBEDDER_NAMES["gemma"] = "hashing"
     try:
         d = tempfile.mkdtemp()
-        m = A.AIOMemory.open(d + "/a.db", config="nano", second_embedder="gemma", autopreset="cascade")
+        m = A.AIOMemory.open(
+            d + "/a.db", config="nano", second_embedder="gemma", autopreset="cascade"
+        )
         m.add_session("2023-05-08", U.turns(6, 2), sid="s")
         m.add_turns("s", [("Ada", "a later zxqword turn")])
         assert m.recall("zxqword") and m._second.system.store.get_node("s:00006") is not None
@@ -216,10 +262,23 @@ def test_lean_header_is_validated_and_falls_back():
     good = _tiny_model_dir()
     LeanStaticModel.load(good)
     cases = {
-        "extra weights tensor": _tiny_model_dir(lambda n: {"weights": {"dtype": "F32", "shape": [29528], "data_offsets": [n, n + 4 * 29528]}}),
-        "other dtype": _tiny_model_dir(header_hack=lambda h: {**h, "embeddings": {**h["embeddings"], "dtype": "F16"}}),
-        "offsets outside": _tiny_model_dir(header_hack=lambda h: {**h, "embeddings": {**h["embeddings"], "data_offsets": [0, 10**12]}}),
-        "shape mismatch": _tiny_model_dir(header_hack=lambda h: {**h, "embeddings": {**h["embeddings"], "shape": [29528, 3]}}),
+        "extra weights tensor": _tiny_model_dir(
+            lambda n: {
+                "weights": {"dtype": "F32", "shape": [29528], "data_offsets": [n, n + 4 * 29528]}
+            }
+        ),
+        "other dtype": _tiny_model_dir(
+            header_hack=lambda h: {**h, "embeddings": {**h["embeddings"], "dtype": "F16"}}
+        ),
+        "offsets outside": _tiny_model_dir(
+            header_hack=lambda h: {
+                **h,
+                "embeddings": {**h["embeddings"], "data_offsets": [0, 10**12]},
+            }
+        ),
+        "shape mismatch": _tiny_model_dir(
+            header_hack=lambda h: {**h, "embeddings": {**h["embeddings"], "shape": [29528, 3]}}
+        ),
         "missing keys": _tiny_model_dir(header_hack=lambda h: {"embeddings": {"dtype": "F32"}}),
     }
     for name, dd in cases.items():
@@ -241,7 +300,7 @@ def test_lean_header_is_validated_and_falls_back():
             warnings.simplefilter("always")
             try:
                 Model2VecEmbedder("minishlab/potion-base-2M", path=str(cases["offsets outside"]))
-            except Exception:  # noqa: BLE001  the library may refuse such a file too; the notice came first
+            except Exception:
                 pass
         assert any("lean loader not used" in str(x.message) for x in w)
 
@@ -258,8 +317,17 @@ def test_lean_vectors_equal_library_vectors():
     b = Model2VecEmbedder("minishlab/potion-base-2M", path=path, loader="lean")
     assert a.loader == "library" and b.loader == "lean" and a.embedder_id == b.embedder_id
     texts = [t for _, t in U.turns(200, 7, 30)] + [
-        "", "   ", "\n", "Dün İzmir’e taşındım, kedimin adı Pamuk.", "😀🎉 emoji 🇹🇷", "日本語のテキスト",
-        "word " * 3000, "a" * 5000, "\u200b", "x", "zzzqxj " * 800,
+        "",
+        "   ",
+        "\n",
+        "Dün İzmir’e taşındım, kedimin adı Pamuk.",
+        "😀🎉 emoji 🇹🇷",
+        "日本語のテキスト",
+        "word " * 3000,
+        "a" * 5000,
+        "\u200b",
+        "x",
+        "zzzqxj " * 800,
     ]
     va, vb = a.embed(texts), b.embed(texts)
     assert va.shape == vb.shape and np.array_equal(va, vb)  # same bits
@@ -268,7 +336,6 @@ def test_lean_vectors_equal_library_vectors():
 
 def test_potion_loader_is_a_switch():
     assert A.DEFAULTS["potion_loader"] == "lean" and A.SWITCHES["potion_loader"].when == "instant"
-    assert "potion_loader" not in A.read_index_meta.__doc__ or True
     d = tempfile.mkdtemp()
     m = A.AIOMemory.open(d + "/a.db", config="nano", potion_loader="library")  # hashing ignores it
     assert m.settings()["potion_loader"] == "library"
@@ -276,9 +343,12 @@ def test_potion_loader_is_a_switch():
     m.close()
     import json
     import sqlite3
+
     meta = dict(sqlite3.connect(d + "/a.db").execute("SELECT key, value FROM meta"))
     assert "potion_loader" not in json.loads(meta["aio_index"])  # never part of the index
-    _raises(SettingError, A.AIOMemory.open, None, config="nano", potion_loader="fast", text="not one of")
+    _raises(
+        SettingError, A.AIOMemory.open, None, config="nano", potion_loader="fast", text="not one of"
+    )
     if not (POTION_2M / "model.safetensors").is_file():
         pytest.skip("no potion-2m model")
     os.environ["ARCHIVE_MODEL_POTION_2M_DIR"] = str(POTION_2M)
@@ -288,7 +358,9 @@ def test_potion_loader_is_a_switch():
         m.add_session("2023-05-08", U.turns(5, 2), sid="s")
         before = m.recall("cat bakery")
         m.set(potion_loader="library")
-        assert m.system.embedder.loader == "library" and m.system.limbo.embedder is m.system.embedder
+        assert (
+            m.system.embedder.loader == "library" and m.system.limbo.embedder is m.system.embedder
+        )
         assert m.recall("cat bakery") == before  # same vectors, same answer
         m.set(potion_loader="lean")
         assert m.system.embedder.loader == "lean"

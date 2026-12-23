@@ -43,7 +43,10 @@ POS = [
     # pets, events
     ("My dog's name is Max.", "My dog is now called Rocky."),
     ("My cat is named Luna.", "I renamed my cat to Milo."),
-    ("The dentist appointment is on Monday at 3pm.", "The dentist appointment has been moved to Wednesday at 10am."),
+    (
+        "The dentist appointment is on Monday at 3pm.",
+        "The dentist appointment has been moved to Wednesday at 10am.",
+    ),
     ("My interview is at 9am on March 3.", "My interview was rescheduled to March 5 at 2pm."),
     ("Our team meeting is on Friday at 10:00.", "Our team meeting is now on Thursday at 11:00."),
     # Turkish
@@ -118,12 +121,12 @@ NEG = [
     ("İstanbul'da mı yaşıyorsun?", "Ankara'da yaşıyorum."),
     ("Ankara'ya mı taşındın?", "Evet, İzmir'e taşındım."),
     # quotations and reported speech
-    ("I live in Boston.", "He said, \"I live in Denver now.\""),
+    ("I live in Boston.", 'He said, "I live in Denver now."'),
     ("I live in Boston.", "My teacher asked if I moved to Denver."),
     ("I live in Boston.", "She thinks I work at Apple."),
     ("I live in Boston.", "They told me that I moved to Denver."),
-    ("I work at Google.", "The article says \"we now work at Apple\"."),
-    ("İstanbul'da yaşıyorum.", "Ali \"Ankara'ya taşındım\" dedi."),
+    ("I work at Google.", 'The article says "we now work at Apple".'),
+    ("İstanbul'da yaşıyorum.", 'Ali "Ankara\'ya taşındım" dedi.'),
     # negation
     ("I live in Boston.", "I don't live in Denver."),
     ("I work at Google.", "I have never worked at Apple."),

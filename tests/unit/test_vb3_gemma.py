@@ -1,4 +1,5 @@
 """vB3.gemma checks: same behaviour as archive.vb3, provider alias."""
+
 import sys
 import types
 from dataclasses import asdict
@@ -10,12 +11,22 @@ from archive.vb3_gemma import CONFIG, VB3GemmaMemory
 
 def _provider():
     if "memory_bench" not in sys.modules:
-        mods = {n: types.ModuleType(n) for n in
-                ("memory_bench", "memory_bench.memory", "memory_bench.memory.base", "memory_bench.models")}
+        mods = {
+            n: types.ModuleType(n)
+            for n in (
+                "memory_bench",
+                "memory_bench.memory",
+                "memory_bench.memory.base",
+                "memory_bench.models",
+            )
+        }
         mods["memory_bench.memory.base"].MemoryProvider = type("MemoryProvider", (), {})
-        mods["memory_bench.models"].Document = type("Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)})
+        mods["memory_bench.models"].Document = type(
+            "Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)}
+        )
         sys.modules.update(mods)
     from evals.amb import provider
+
     return provider
 
 
@@ -24,8 +35,11 @@ def test_same_config_and_class_family():
 
 
 def test_same_recall_as_vb3(tmp_path):
-    turns = [("Ada", "I adopted a cat yesterday."), ("Can", "What did you name it?"),
-             ("Ada", "Miso. " + "The harbour town has a lighthouse. " * 60)]
+    turns = [
+        ("Ada", "I adopted a cat yesterday."),
+        ("Can", "What did you name it?"),
+        ("Ada", "Miso. " + "The harbour town has a lighthouse. " * 60),
+    ]
     out = []
     for cls in (old.VB3Memory, VB3GemmaMemory):
         mem = cls.open(str(tmp_path / f"{cls.__name__}.sqlite3"), embedder="hashing")
@@ -42,6 +56,7 @@ def test_provider_alias():
 
 if __name__ == "__main__":
     import tempfile
+
     for n, f in list(globals().items()):
         if n.startswith("test_"):
             f(*([Path(tempfile.mkdtemp())] if f.__code__.co_argcount else []))

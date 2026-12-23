@@ -28,9 +28,8 @@ from datetime import UTC, datetime, timedelta
 from archive import dates as datesmod
 from archive.casefold import fold
 from archive.contracts import Edge, Episode, Node, NodeKind
+from archive.textsplit import SPLIT_LONG_TURNS, TEXT_CAP, split_text
 from evals.bench.world import BenchTask, World
-
-from archive.textsplit import SPLIT_LONG_TURNS, TEXT_CAP, split_text  # noqa: E402,F401
 
 MAX_MENTIONS = 5
 FEATURES = ("annotate", "days", "topics")

@@ -21,8 +21,8 @@ import sqlite3
 import sys
 import threading
 import weakref
-from collections import Counter
 from bisect import insort
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -32,7 +32,6 @@ from typing import Any
 import numpy as np
 
 from archive.casefold import fold, tokens
-from archive.ltm import textrank
 from archive.contracts import (
     AccessEvent,
     AccessReason,
@@ -46,10 +45,21 @@ from archive.contracts import (
     utcnow,
 )
 from archive.errors import ConfigError, DuplicateId, EmbedderMismatch, LockTimeout, NotFound
-from archive.ltm.memory_store import SEP, DIRECTIONS, _index_of, check_id, check_vector, check_weight, top_k
+from archive.ltm import textrank
+from archive.ltm.memory_store import (
+    DIRECTIONS,
+    SEP,
+    _index_of,
+    check_id,
+    check_vector,
+    check_weight,
+    top_k,
+)
 
 SCHEMA_VERSION = 2  # 1: vB3.AIO files; 2: vB4.1 (user column, node_dates, change counter)
-MAX_SCHEMA_VERSION = 3  # 3: vB4.2 file tables, written only when the first file is added (archive/files/store.py)
+MAX_SCHEMA_VERSION = (
+    3  # 3: vB4.2 file tables, written only when the first file is added (archive/files/store.py)
+)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 # Statements for a new file (schema 2). Old files get the same objects through `_upgrade`.
@@ -141,14 +151,18 @@ class _Core:
     def __init__(self, path: str, busy_s: float) -> None:
         self.path = path
         self.busy_s = busy_s
-        self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=busy_s)
+        self.db = sqlite3.connect(
+            path, isolation_level=None, check_same_thread=False, timeout=busy_s
+        )
         self.db.execute(f"PRAGMA busy_timeout={int(busy_s * 1000)}")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA secure_delete=ON")  # freed bytes are overwritten with zeros
         self.owner: int | None = None  # thread that is inside an operation (it holds the lock)
-        self.short_wait = 0.0  # > 0: the next write transaction waits only this long (read-time logging)
+        self.short_wait = (
+            0.0  # > 0: the next write transaction waits only this long (read-time logging)
+        )
         self.busy_now = busy_s  # what busy_timeout is set to on the connection right now
         self.lock = threading.RLock()
         self.wdepth = 0  # write transaction depth (1 = outermost)
@@ -219,8 +233,12 @@ class _Core:
                     if self.scrub:
                         self._merge_text_indexes()
                     if self.dirty:
-                        db.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'gen'")
-                        gen = int(db.execute("SELECT value FROM meta WHERE key = 'gen'").fetchone()[0])
+                        db.execute(
+                            "UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'gen'"
+                        )
+                        gen = int(
+                            db.execute("SELECT value FROM meta WHERE key = 'gen'").fetchone()[0]
+                        )
                     db.execute("COMMIT")
                 except BaseException:
                     self.wdepth = 0
@@ -279,7 +297,7 @@ _NULL = _Null()
 class _Op:
     """Context manager of `SQLiteLTM.op` (a class, not a generator: it runs for every store call)."""
 
-    __slots__ = ("v", "snap", "outer", "began", "ok")
+    __slots__ = ("began", "ok", "outer", "snap", "v")
 
     def __init__(self, view: SQLiteLTM, snapshot: bool) -> None:
         self.v, self.snap, self.began, self.ok = view, snapshot, False, False
@@ -397,8 +415,10 @@ class SQLiteLTM:
                 self.hooks[1](db)
             for k, v in (("schema_version", str(SCHEMA_VERSION)), ("gen", "0")):
                 db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (k, v))
-            db.execute("UPDATE meta SET value = ? WHERE key = 'schema_version' AND CAST(value AS INTEGER) < ?",
-                       (str(SCHEMA_VERSION), SCHEMA_VERSION))
+            db.execute(
+                "UPDATE meta SET value = ? WHERE key = 'schema_version' AND CAST(value AS INTEGER) < ?",
+                (str(SCHEMA_VERSION), SCHEMA_VERSION),
+            )
             db.execute("INSERT OR IGNORE INTO meta VALUES ('embedder_id', ?)", (embedder_id,))
             self.core.dirty = True
 
@@ -427,8 +447,15 @@ class SQLiteLTM:
         """Another user's view of the same file: same connection, own caches. For a user other
         than "" the view keeps its ids in a space of their own (two users can both have "s1")."""
         raw = SQLiteLTM(
-            None, self.embedder_id, self._clock, text_rank=self.text_rank, bm25_k1=self.bm25_k1,
-            bm25_b=self.bm25_b, user=user, lock_timeout=self.lock_timeout, hooks=self.hooks,
+            None,
+            self.embedder_id,
+            self._clock,
+            text_rank=self.text_rank,
+            bm25_k1=self.bm25_k1,
+            bm25_b=self.bm25_b,
+            user=user,
+            lock_timeout=self.lock_timeout,
+            hooks=self.hooks,
             _core=self.core,
         )
         return raw if user == "" else UserStore(raw)
@@ -507,7 +534,9 @@ class SQLiteLTM:
                         [(i, now, reason, task_id) for i in ids],
                     )
                 for nid, ver, text in dates:
-                    db.execute("INSERT OR REPLACE INTO node_dates VALUES (?, ?, ?)", (nid, ver, text))
+                    db.execute(
+                        "INSERT OR REPLACE INTO node_dates VALUES (?, ?, ?)", (nid, ver, text)
+                    )
         except LockTimeout:
             c.pending_access[:0] = acc
             c.pending_dates[:0] = dates
@@ -521,7 +550,8 @@ class SQLiteLTM:
 
     def _exists(self, node_id: str) -> bool:
         row = self._db.execute(
-            "SELECT 1 FROM nodes WHERE id = ? AND valid_to IS NULL AND user = ?", (node_id, self.user)
+            "SELECT 1 FROM nodes WHERE id = ? AND valid_to IS NULL AND user = ?",
+            (node_id, self.user),
         ).fetchone()
         return row is not None
 
@@ -646,7 +676,8 @@ class SQLiteLTM:
                 new_attrs = cur.attrs if attrs is None else attrs
                 self._node_cache.pop(node_id, None)
                 db.execute(
-                    "UPDATE nodes SET valid_to = ? WHERE id = ? AND valid_to IS NULL", (now, node_id)
+                    "UPDATE nodes SET valid_to = ? WHERE id = ? AND valid_to IS NULL",
+                    (now, node_id),
                 )
                 db.execute(
                     f"INSERT INTO nodes ({_NODE_COLS}, user) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
@@ -677,7 +708,8 @@ class SQLiteLTM:
         with self._fast():
             if kinds is None:
                 rows = self._db.execute(
-                    "SELECT id FROM nodes WHERE valid_to IS NULL AND user = ? ORDER BY id", (self.user,)
+                    "SELECT id FROM nodes WHERE valid_to IS NULL AND user = ? ORDER BY id",
+                    (self.user,),
                 ).fetchall()
             else:
                 ks = [NodeKind(k).value for k in kinds]
@@ -731,7 +763,8 @@ class SQLiteLTM:
                 if not ends or not self._exists(ends[0]):
                     raise NotFound(edge_id)
                 db.execute(
-                    "UPDATE edges SET valid_to = ? WHERE id = ? AND valid_to IS NULL", (now, edge_id)
+                    "UPDATE edges SET valid_to = ? WHERE id = ? AND valid_to IS NULL",
+                    (now, edge_id),
                 )
                 self._touch()
             for end in set(ends):
@@ -877,7 +910,9 @@ class SQLiteLTM:
             return hits[:k]
 
     @staticmethod
-    def _tfidf(q: set[str], docs: dict[str, tuple[Counter[str], int]], df: Counter[str], n: int) -> list[ScoredId]:
+    def _tfidf(
+        q: set[str], docs: dict[str, tuple[Counter[str], int]], df: Counter[str], n: int
+    ) -> list[ScoredId]:
         hits = []
         for i, (c, dl) in docs.items():
             s = sum((c[t] / dl) * math.log(1 + n / df[t]) for t in q if t in c)
@@ -885,8 +920,13 @@ class SQLiteLTM:
                 hits.append(ScoredId(i, s))
         return hits
 
-    def _bm25(self, q: set[str], docs: dict[str, tuple[Counter[str], int]], df: Counter[str],
-              key: frozenset[str] | None) -> list[ScoredId]:
+    def _bm25(
+        self,
+        q: set[str],
+        docs: dict[str, tuple[Counter[str], int]],
+        df: Counter[str],
+        key: frozenset[str] | None,
+    ) -> list[ScoredId]:
         if self._text_stats is None:
             kind_of = self._kinds()
             stats: dict[str, list[int]] = {}
@@ -898,7 +938,11 @@ class SQLiteLTM:
                 st[0] += 1
                 st[1] += len(tokens(body)) or 1
             self._text_stats = {kd: (a, b) for kd, (a, b) in stats.items()}
-        kinds = self._text_stats if key is None else {x: v for x, v in self._text_stats.items() if x in key}
+        kinds = (
+            self._text_stats
+            if key is None
+            else {x: v for x, v in self._text_stats.items() if x in key}
+        )
         n = sum(v[0] for v in kinds.values())
         avgdl = (sum(v[1] for v in kinds.values()) / n) if n else 1.0
         idf = {t: textrank.idf(n, df[t]) for t in df}
@@ -968,8 +1012,10 @@ class SQLiteLTM:
             if until is not None:
                 where.append("occurred_at < ?")
                 params.append(to_us(until))
-            sql = (f"SELECT {_EP_COLS} FROM episodes WHERE {' AND '.join(where)} "
-                   "ORDER BY occurred_at DESC, id DESC")
+            sql = (
+                f"SELECT {_EP_COLS} FROM episodes WHERE {' AND '.join(where)} "
+                "ORDER BY occurred_at DESC, id DESC"
+            )
             if limit is not None:
                 sql += f" LIMIT {int(limit)}"
             rows = self._db.execute(sql, params).fetchall()
@@ -978,7 +1024,8 @@ class SQLiteLTM:
     def get_episode(self, episode_id: str) -> Episode | None:
         with self._fast():
             row = self._db.execute(
-                f"SELECT {_EP_COLS} FROM episodes WHERE id = ? AND user = ?", (episode_id, self.user)
+                f"SELECT {_EP_COLS} FROM episodes WHERE id = ? AND user = ?",
+                (episode_id, self.user),
             ).fetchone()
             return None if row is None else self._episode(row)
 
@@ -988,7 +1035,10 @@ class SQLiteLTM:
             match = _fts_query(query)
             if k <= 0 or not q or match is None:
                 return []
-            owned = {r[0] for r in self._db.execute("SELECT id FROM episodes WHERE user = ?", (self.user,))}
+            owned = {
+                r[0]
+                for r in self._db.execute("SELECT id FROM episodes WHERE user = ?", (self.user,))
+            }
             docs: dict[str, tuple[Counter[str], int]] = {}
             for eid, body in self._db.execute(
                 "SELECT id, body FROM episodes_fts WHERE episodes_fts MATCH ?", (match,)
@@ -1057,8 +1107,10 @@ class SQLiteLTM:
                 self.core.pending_dates.append((node.id, node.version, text))
             else:
                 with self.tx() as db:
-                    db.execute("INSERT OR REPLACE INTO node_dates VALUES (?, ?, ?)",
-                               (node.id, node.version, text))
+                    db.execute(
+                        "INSERT OR REPLACE INTO node_dates VALUES (?, ?, ?)",
+                        (node.id, node.version, text),
+                    )
 
     # ----------------------------------------------------- hard operations
     def _chunks(self, ids: list[str], n: int = 400):
@@ -1072,26 +1124,48 @@ class SQLiteLTM:
         skipped. Returns the number of rows removed per kind of data."""
         with self._fast():
             want = sorted(set(node_ids))
-            out = dict.fromkeys(("nodes", "versions", "vectors", "edges", "access", "episodes", "dates"), 0)
+            out = dict.fromkeys(
+                ("nodes", "versions", "vectors", "edges", "access", "episodes", "dates"), 0
+            )
             with self.tx() as db:
                 ids: list[str] = []
                 for chunk, marks in self._chunks(want):
-                    ids += [r[0] for r in db.execute(
-                        f"SELECT DISTINCT id FROM nodes WHERE user = ? AND id IN ({marks})", [self.user, *chunk])]
+                    ids += [
+                        r[0]
+                        for r in db.execute(
+                            f"SELECT DISTINCT id FROM nodes WHERE user = ? AND id IN ({marks})",
+                            [self.user, *chunk],
+                        )
+                    ]
                 for chunk, marks in self._chunks(ids):
-                    cur = db.execute(f"DELETE FROM nodes WHERE user = ? AND id IN ({marks})", [self.user, *chunk])
+                    cur = db.execute(
+                        f"DELETE FROM nodes WHERE user = ? AND id IN ({marks})", [self.user, *chunk]
+                    )
                     out["versions"] += cur.rowcount
-                    out["vectors"] += db.execute(f"DELETE FROM vectors WHERE node_id IN ({marks})", chunk).rowcount
+                    out["vectors"] += db.execute(
+                        f"DELETE FROM vectors WHERE node_id IN ({marks})", chunk
+                    ).rowcount
                     db.execute(f"DELETE FROM nodes_fts WHERE id IN ({marks})", chunk)
                     out["edges"] += db.execute(
-                        f"DELETE FROM edges WHERE src IN ({marks}) OR dst IN ({marks})", chunk + chunk).rowcount
-                    out["access"] += db.execute(f"DELETE FROM access_log WHERE node_id IN ({marks})", chunk).rowcount
-                    out["dates"] += db.execute(f"DELETE FROM node_dates WHERE id IN ({marks})", chunk).rowcount
+                        f"DELETE FROM edges WHERE src IN ({marks}) OR dst IN ({marks})",
+                        chunk + chunk,
+                    ).rowcount
+                    out["access"] += db.execute(
+                        f"DELETE FROM access_log WHERE node_id IN ({marks})", chunk
+                    ).rowcount
+                    out["dates"] += db.execute(
+                        f"DELETE FROM node_dates WHERE id IN ({marks})", chunk
+                    ).rowcount
                 gone = set(ids)
                 c = self.core
-                c.pending_access[:] = [(i2, r, t, n) for (i2, r, t, n) in
-                                       ((([x for x in i if x not in gone]), r, t, n) for i, r, t, n in c.pending_access)
-                                       if i2]
+                c.pending_access[:] = [
+                    (i2, r, t, n)
+                    for (i2, r, t, n) in (
+                        (([x for x in i if x not in gone]), r, t, n)
+                        for i, r, t, n in c.pending_access
+                    )
+                    if i2
+                ]
                 c.pending_dates[:] = [d for d in c.pending_dates if d[0] not in gone]
                 out["nodes"] = len(ids)
                 out["versions"] -= len(ids)
@@ -1107,9 +1181,14 @@ class SQLiteLTM:
         if not db.execute("SELECT 1 FROM episodes WHERE user = ? LIMIT 1", (self.user,)).fetchone():
             return 0
         for nid in ids:
-            eps = [r[0] for r in db.execute(
-                "SELECT id FROM episodes WHERE user = ? AND EXISTS "
-                "(SELECT 1 FROM json_each(episodes.mentions) WHERE value = ?)", (self.user, nid))]
+            eps = [
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM episodes WHERE user = ? AND EXISTS "
+                    "(SELECT 1 FROM json_each(episodes.mentions) WHERE value = ?)",
+                    (self.user, nid),
+                )
+            ]
             for chunk, marks in self._chunks(eps):
                 n += db.execute(f"DELETE FROM episodes WHERE id IN ({marks})", chunk).rowcount
                 db.execute(f"DELETE FROM episodes_fts WHERE id IN ({marks})", chunk)
@@ -1119,11 +1198,20 @@ class SQLiteLTM:
         """Remove everything of this view's user (nodes, edges, vectors, episodes, ...)."""
         with self._fast():
             with self.tx() as db:
-                ids = [r[0] for r in db.execute("SELECT DISTINCT id FROM nodes WHERE user = ?", (self.user,))]
+                ids = [
+                    r[0]
+                    for r in db.execute(
+                        "SELECT DISTINCT id FROM nodes WHERE user = ?", (self.user,)
+                    )
+                ]
                 out = self.purge_nodes(ids)
-                eps = [r[0] for r in db.execute("SELECT id FROM episodes WHERE user = ?", (self.user,))]
+                eps = [
+                    r[0] for r in db.execute("SELECT id FROM episodes WHERE user = ?", (self.user,))
+                ]
                 for chunk, marks in self._chunks(eps):
-                    out["episodes"] += db.execute(f"DELETE FROM episodes WHERE id IN ({marks})", chunk).rowcount
+                    out["episodes"] += db.execute(
+                        f"DELETE FROM episodes WHERE id IN ({marks})", chunk
+                    ).rowcount
                     db.execute(f"DELETE FROM episodes_fts WHERE id IN ({marks})", chunk)
                 if eps:
                     self._scrub()
@@ -1153,16 +1241,28 @@ class SQLiteLTM:
                 new_label = cur.label if label is None else label
                 new_text = cur.text if text is None else text
                 new_attrs = cur.attrs if attrs is None else attrs
-                db.execute("DELETE FROM nodes WHERE id = ? AND user = ? AND valid_to IS NOT NULL",
-                           (node_id, self.user))
+                db.execute(
+                    "DELETE FROM nodes WHERE id = ? AND user = ? AND valid_to IS NOT NULL",
+                    (node_id, self.user),
+                )
                 db.execute(
                     "UPDATE nodes SET label = ?, text = ?, attrs = ?, version = ?, valid_from = ? "
                     "WHERE id = ? AND user = ? AND valid_to IS NULL",
-                    (new_label, new_text, _json(new_attrs), cur.version + 1, now, node_id, self.user),
+                    (
+                        new_label,
+                        new_text,
+                        _json(new_attrs),
+                        cur.version + 1,
+                        now,
+                        node_id,
+                        self.user,
+                    ),
                 )
                 db.execute("DELETE FROM nodes_fts WHERE id = ?", (node_id,))
-                db.execute("INSERT INTO nodes_fts (id, body) VALUES (?, ?)",
-                           (node_id, _node_body(new_label, new_text, index_extra)))
+                db.execute(
+                    "INSERT INTO nodes_fts (id, body) VALUES (?, ?)",
+                    (node_id, _node_body(new_label, new_text, index_extra)),
+                )
                 if v is not None:
                     self._put_vector(node_id, v)
                 db.execute("DELETE FROM node_dates WHERE id = ?", (node_id,))
@@ -1182,8 +1282,10 @@ class SQLiteLTM:
                 if cur is None:
                     raise NotFound(node_id)
                 db.execute("DELETE FROM nodes_fts WHERE id = ?", (node_id,))
-                db.execute("INSERT INTO nodes_fts (id, body) VALUES (?, ?)",
-                           (node_id, _node_body(cur.label, cur.text, index_extra)))
+                db.execute(
+                    "INSERT INTO nodes_fts (id, body) VALUES (?, ?)",
+                    (node_id, _node_body(cur.label, cur.text, index_extra)),
+                )
                 self._put_vector(node_id, v)
                 self._scrub()
                 self._touch()
@@ -1263,7 +1365,11 @@ class UserStore:
         return replace(e, id=e.id[self._n :], src=e.src[self._n :], dst=e.dst[self._n :])
 
     def _ep(self, e: Episode | None) -> Episode | None:
-        return None if e is None else replace(e, id=e.id[self._n :], mentions=tuple(m[self._n :] for m in e.mentions))
+        return (
+            None
+            if e is None
+            else replace(e, id=e.id[self._n :], mentions=tuple(m[self._n :] for m in e.mentions))
+        )
 
     def _scored(self, hits: list[ScoredId]) -> list[ScoredId]:
         return [ScoredId(h.id[self._n :], h.score) for h in hits]
@@ -1294,7 +1400,11 @@ class UserStore:
     # edges
     def add_edge(self, edge: Edge) -> Edge:
         _check_id(edge.id)
-        return self._edge(self._r.add_edge(replace(edge, id=self._i(edge.id), src=self._i(edge.src), dst=self._i(edge.dst))))
+        return self._edge(
+            self._r.add_edge(
+                replace(edge, id=self._i(edge.id), src=self._i(edge.src), dst=self._i(edge.dst))
+            )
+        )
 
     def close_edge(self, edge_id: str) -> None:
         self._r.close_edge(self._i(edge_id))
@@ -1309,16 +1419,26 @@ class UserStore:
     def get_vector(self, node_id: str) -> Vector | None:
         return self._r.get_vector(self._i(node_id))
 
-    def knn(self, vector: Vector, k: int, kinds: Iterable[NodeKind] | None = None, exclude: Iterable[str] = ()) -> list[ScoredId]:
+    def knn(
+        self,
+        vector: Vector,
+        k: int,
+        kinds: Iterable[NodeKind] | None = None,
+        exclude: Iterable[str] = (),
+    ) -> list[ScoredId]:
         return self._scored(self._r.knn(vector, k, kinds, [self._i(x) for x in exclude]))
 
-    def text_search(self, query: str, k: int, kinds: Iterable[NodeKind] | None = None) -> list[ScoredId]:
+    def text_search(
+        self, query: str, k: int, kinds: Iterable[NodeKind] | None = None
+    ) -> list[ScoredId]:
         return self._scored(self._r.text_search(query, k, kinds))
 
     # episodes, access
     def add_episode(self, episode: Episode) -> Episode:
         _check_id(episode.id)
-        e = replace(episode, id=self._i(episode.id), mentions=tuple(self._i(m) for m in episode.mentions))
+        e = replace(
+            episode, id=self._i(episode.id), mentions=tuple(self._i(m) for m in episode.mentions)
+        )
         return self._ep(self._r.add_episode(e))
 
     def episodes(self, *a: Any, **kw: Any) -> list[Episode]:
@@ -1330,11 +1450,15 @@ class UserStore:
     def episode_search(self, query: str, k: int) -> list[ScoredId]:
         return self._scored(self._r.episode_search(query, k))
 
-    def log_access(self, node_ids: Iterable[str], reason: AccessReason, task_id: str | None = None) -> None:
+    def log_access(
+        self, node_ids: Iterable[str], reason: AccessReason, task_id: str | None = None
+    ) -> None:
         self._r.log_access([self._i(x) for x in node_ids], reason, task_id)
 
     def access_history(self, node_id: str) -> list[AccessEvent]:
-        return [replace(a, node_id=self._o(a.node_id)) for a in self._r.access_history(self._i(node_id))]
+        return [
+            replace(a, node_id=self._o(a.node_id)) for a in self._r.access_history(self._i(node_id))
+        ]
 
     # date cache
     def dated_text(self, node: Node, compute) -> str:

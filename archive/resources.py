@@ -53,7 +53,18 @@ class Resources:
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
-        return {k: getattr(self, k) for k in ("total_mb", "available_mb", "limit_mb", "cores", "disk_free_mb", "machine", "notes")}
+        return {
+            k: getattr(self, k)
+            for k in (
+                "total_mb",
+                "available_mb",
+                "limit_mb",
+                "cores",
+                "disk_free_mb",
+                "machine",
+                "notes",
+            )
+        }
 
     @property
     def ram_known(self) -> bool:
@@ -80,14 +91,23 @@ def _linux() -> tuple[float | None, float | None, float | None, list[str]]:
     total = avail = limit = None
     txt = _read("/proc/meminfo")
     if txt:
-        kv = {ln.split(":")[0]: int(ln.split()[1]) for ln in txt.splitlines() if ":" in ln and len(ln.split()) > 1}
+        kv = {
+            ln.split(":")[0]: int(ln.split()[1])
+            for ln in txt.splitlines()
+            if ":" in ln and len(ln.split()) > 1
+        }
         total = kv.get("MemTotal", 0) / 1024 or None
         a = kv.get("MemAvailable")
         avail = a / 1024 if a is not None else None
         if avail is None and total:
             notes.append("MemAvailable yok: boş RAM bilinmiyor")
-    for lim_f, use_f in (("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
-                         ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes")):
+    for lim_f, use_f in (
+        ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
+        (
+            "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+            "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+        ),
+    ):
         lim = (_read(lim_f) or "").strip()
         if lim.isdigit() and int(lim) < (1 << 60):  # "max" or a huge number means no limit
             limit = int(lim) / 1048576
@@ -103,14 +123,29 @@ def _darwin() -> tuple[float | None, float | None, float | None, list[str]]:
     notes: list[str] = []
     total = avail = None
     try:
-        total = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5).stdout) / 1048576
+        total = (
+            int(
+                subprocess.run(
+                    ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5
+                ).stdout
+            )
+            / 1048576
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     try:
         out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
         page = int(out.split("page size of")[1].split("bytes")[0])
-        pages = {ln.split(":")[0]: int(ln.split(":")[1].strip().rstrip(".")) for ln in out.splitlines() if ln.startswith("Pages ")}
-        free = pages.get("Pages free", 0) + pages.get("Pages inactive", 0) + pages.get("Pages speculative", 0)
+        pages = {
+            ln.split(":")[0]: int(ln.split(":")[1].strip().rstrip("."))
+            for ln in out.splitlines()
+            if ln.startswith("Pages ")
+        }
+        free = (
+            pages.get("Pages free", 0)
+            + pages.get("Pages inactive", 0)
+            + pages.get("Pages speculative", 0)
+        )
         avail = free * page / 1048576
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         notes.append("vm_stat okunamadı: boş RAM bilinmiyor")
@@ -122,11 +157,17 @@ def _windows() -> tuple[float | None, float | None, float | None, list[str]]:
         import ctypes
 
         class MS(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
 
         st = MS()
         st.dwLength = ctypes.sizeof(MS)
@@ -165,7 +206,15 @@ def detect(path: str | os.PathLike | None = None) -> Resources:
 def cpu_name() -> str:
     try:
         if platform.system() == "Darwin":
-            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, timeout=5).stdout.strip() or platform.machine()
+            return (
+                subprocess.run(
+                    ["sysctl", "-n", "machdep.cpu.brand_string"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                ).stdout.strip()
+                or platform.machine()
+            )
         if platform.system() == "Linux":
             for ln in (_read("/proc/cpuinfo") or "").splitlines():
                 if ln.lower().startswith(("model name", "hardware")):
@@ -193,11 +242,18 @@ def peak_rss_mb() -> float | None:
             from ctypes import wintypes
 
             class PMC(ctypes.Structure):
-                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
-                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
-                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
 
             pmc = PMC()
             pmc.cb = ctypes.sizeof(PMC)
@@ -221,18 +277,38 @@ class Need:
 
 
 # (embedder, reranker level) -> model files needed (catalogue names; hashing needs none)
-EMBEDDER_MODEL = {"hashing": None, "potion-2m": "potion-2m", "potion-8m": "potion-8m", "potion-32m": "potion-32m",
-                  "potion": "potion", "gemma": "gemma"}
-RERANKER_MODEL = {"off": None, "tiny": "tinybert-l2", "light": "minilm", "heavy": "bge-reranker-base"}
+EMBEDDER_MODEL = {
+    "hashing": None,
+    "potion-2m": "potion-2m",
+    "potion-8m": "potion-8m",
+    "potion-32m": "potion-32m",
+    "potion": "potion",
+    "gemma": "gemma",
+}
+RERANKER_MODEL = {
+    "off": None,
+    "tiny": "tinybert-l2",
+    "light": "minilm",
+    "heavy": "bge-reranker-base",
+}
 # Values used when a profile is in neither the calibration nor the reference file (labelled "tahmin").
 # Embedder rows repeat what was measured on the reference machine, except potion-32m, which was
 # never measured: its peak is a guess (a memory-mapped table of about 4 bytes x parameters, plus the
 # base cost of the process).
 ESTIMATE_EMBED = {  # embedder -> (peak RAM MB, ms per question)
-    "hashing": (42, 2.6), "potion-2m": (72, 2.7), "potion-8m": (67, 2.9), "potion-32m": (300, 3.0),
-    "potion": (872, 2.9), "gemma": (765, 20.8),
+    "hashing": (42, 2.6),
+    "potion-2m": (72, 2.7),
+    "potion-8m": (67, 2.9),
+    "potion-32m": (300, 3.0),
+    "potion": (872, 2.9),
+    "gemma": (765, 20.8),
 }
-ESTIMATE_RERANK = {"off": (0, 0), "tiny": (96, 7.3), "light": (196, 72.2), "heavy": (1247, 642.0)}  # extra RAM MB, extra ms
+ESTIMATE_RERANK = {
+    "off": (0, 0),
+    "tiny": (96, 7.3),
+    "light": (196, 72.2),
+    "heavy": (1247, 642.0),
+}  # extra RAM MB, extra ms
 
 
 def _load(path: Path) -> dict:
@@ -255,7 +331,9 @@ def _entry_key(embedder: str, level: str) -> str:
 
 
 def _same_machine(meta: dict) -> bool:
-    return bool(meta) and meta.get("machine") == machine_name() and meta.get("cores") == os.cpu_count()
+    return (
+        bool(meta) and meta.get("machine") == machine_name() and meta.get("cores") == os.cpu_count()
+    )
 
 
 def _lookup(table: dict, key: str):
@@ -271,8 +349,14 @@ def dates_extra_ms(table: dict) -> float | None:
     return max(0.0, a[1] - b[1]) if a and b else None
 
 
-def need_for(embedder: str, level: str = "off", *, dates: bool = False, calibration: dict | None = None,
-             ref: dict | None = None) -> Need:
+def need_for(
+    embedder: str,
+    level: str = "off",
+    *,
+    dates: bool = False,
+    calibration: dict | None = None,
+    ref: dict | None = None,
+) -> Need:
     """Peak RAM and ms per question of a profile; the best source available (see module doc).
     `dates`: relative-date resolution is on (resolve_dates or compact_pack): it adds a measured
     per-question cost on top of the profile's time."""
@@ -281,7 +365,7 @@ def need_for(embedder: str, level: str = "off", *, dates: bool = False, calibrat
         return n
     cal = calibration if calibration is not None else _load(calibration_path())
     ref = ref if ref is not None else reference()
-    extra = (dates_extra_ms(cal) if _same_machine(cal) else None)
+    extra = dates_extra_ms(cal) if _same_machine(cal) else None
     if extra is None:
         extra = dates_extra_ms(ref)
     src = n.source if extra is not None else "tahmin"
@@ -293,7 +377,10 @@ def _need_for(embedder: str, level: str, *, calibration: dict | None, ref: dict 
     ref = ref if ref is not None else reference()
     key = _entry_key(embedder, level)
     own = _same_machine(cal)
-    for table, src in ((cal, "ölçüm"), (ref, f"ölçüm (referans: {str(ref.get('machine', '?')).split(' (')[0]})")):
+    for table, src in (
+        (cal, "ölçüm"),
+        (ref, f"ölçüm (referans: {str(ref.get('machine', '?')).split(' (')[0]})"),
+    ):
         if table is cal and not own:
             continue
         hit = _lookup(table, key)
@@ -301,10 +388,15 @@ def _need_for(embedder: str, level: str, *, calibration: dict | None, ref: dict 
             return Need(hit[0], hit[1], src)
     # composed from a measured embedder alone and a measured reranker increment
     for table in ((cal,) if own else ()) + (ref,):
-        base, off = _lookup(table, _entry_key(embedder, "off")), _lookup(table, _entry_key("potion-2m", "off"))
+        base, off = (
+            _lookup(table, _entry_key(embedder, "off")),
+            _lookup(table, _entry_key("potion-2m", "off")),
+        )
         rr = _lookup(table, _entry_key("potion-2m", level)) if level != "off" else (0, 0)
         if base and off and rr:
-            return Need(base[0] + max(0.0, rr[0] - off[0]), base[1] + max(0.0, rr[1] - off[1]), "bileşik")
+            return Need(
+                base[0] + max(0.0, rr[0] - off[0]), base[1] + max(0.0, rr[1] - off[1]), "bileşik"
+            )
     e, r = ESTIMATE_EMBED[embedder], ESTIMATE_RERANK[level]
     return Need(e[0] + r[0], e[1] + r[1], "tahmin")
 
@@ -314,10 +406,16 @@ def model_names(embedder: str, level: str) -> list[str]:
 
 
 # --------------------------------------------------------------- calibration
-_QUESTIONS = ["What did Ada say about the cat named Miso?", "Where did Ada move near the harbour?",
-              "Who is planning a wedding in june?", "What is Can training for?",
-              "When did Mira start the new job at the bakery?", "What bread is Leo learning to bake?",
-              "Who visited grandmother in the village?", "What lessons does Ada take on tuesday?"]
+_QUESTIONS = [
+    "What did Ada say about the cat named Miso?",
+    "Where did Ada move near the harbour?",
+    "Who is planning a wedding in june?",
+    "What is Can training for?",
+    "When did Mira start the new job at the bakery?",
+    "What bread is Leo learning to bake?",
+    "Who visited grandmother in the village?",
+    "What lessons does Ada take on tuesday?",
+]
 
 
 def _corpus():
@@ -325,10 +423,18 @@ def _corpus():
 
     r = random.Random(7)
     names = ["Ada", "Can", "Mira", "Leo"]
-    topics = ["hiking trip to the mountains", "adopted a cat named Miso", "new job at the bakery",
-              "guitar lessons on tuesday", "moved to a flat near the harbour", "planning a wedding in june",
-              "training for a marathon", "fixing the old bicycle", "learning to bake sourdough bread",
-              "visiting grandmother in the village"]
+    topics = [
+        "hiking trip to the mountains",
+        "adopted a cat named Miso",
+        "new job at the bakery",
+        "guitar lessons on tuesday",
+        "moved to a flat near the harbour",
+        "planning a wedding in june",
+        "training for a marathon",
+        "fixing the old bicycle",
+        "learning to bake sourdough bread",
+        "visiting grandmother in the village",
+    ]
     fill = ["well", "really", "maybe", "sure", "fine", "because", "again", "cat", "bakery", "bread"]
     out = []
     for d in range(1, 21):
@@ -336,8 +442,13 @@ def _corpus():
         for i in range(12):
             who, t = r.choice(names), r.choice(topics)
             n = r.choice([8, 20, 40, 120])
-            turns.append((who, f"{who} said: I {t} {'yesterday' if i % 4 == 0 else 'today'}. "
-                          + " ".join(r.choice(fill) for _ in range(n))))
+            turns.append(
+                (
+                    who,
+                    f"{who} said: I {t} {'yesterday' if i % 4 == 0 else 'today'}. "
+                    + " ".join(r.choice(fill) for _ in range(n)),
+                )
+            )
         out.append((f"2023-05-{d:02d}", turns))
     return out
 
@@ -363,8 +474,13 @@ def measure_here(embedder: str, level: str, dates: bool = False) -> dict:
         mem.recall(q)
         times.append((time.perf_counter() - t) * 1000)
     times.sort()
-    return {"ram_mb": round(peak_rss_mb() or 0.0, 1), "latency_ms": round(times[len(times) // 2], 2),
-            "open_s": round(open_s, 2), "turns": sum(len(t) for _, t in sessions), "questions": len(times)}
+    return {
+        "ram_mb": round(peak_rss_mb() or 0.0, 1),
+        "latency_ms": round(times[len(times) // 2], 2),
+        "open_s": round(open_s, 2),
+        "turns": sum(len(t) for _, t in sessions),
+        "questions": len(times),
+    }
 
 
 def _profiles() -> list[tuple[str, str]]:
@@ -392,17 +508,39 @@ def calibrate(progress=print, *, only: list[str] | None = None, timeout: int = 9
         progress(f"  {key}: ölçülüyor ...")
         try:
             lvl, _, flag = lv.partition("|")
-            r = subprocess.run([sys.executable, "-m", "archive.resources", "_measure", emb, lvl, *([flag] if flag else [])],
-                               capture_output=True, text=True, timeout=timeout, env={**os.environ, "HF_HUB_OFFLINE": "1"})
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "archive.resources",
+                    "_measure",
+                    emb,
+                    lvl,
+                    *([flag] if flag else []),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env={**os.environ, "HF_HUB_OFFLINE": "1"},
+            )
             entries[key] = json.loads(r.stdout.strip().splitlines()[-1])
-            progress(f"  {key}: {entries[key]['ram_mb']:.0f} MB, {entries[key]['latency_ms']:.1f} ms")
+            progress(
+                f"  {key}: {entries[key]['ram_mb']:.0f} MB, {entries[key]['latency_ms']:.1f} ms"
+            )
         except (subprocess.SubprocessError, ValueError, IndexError) as exc:
             skipped[key] = f"ölçüm başarısız: {str(exc)[:120]}"
             progress(f"  {key}: {skipped[key]}")
     res = detect()
-    data = {"machine": machine_name(), "cores": os.cpu_count(), "total_ram_mb": res.total_mb,
-            "measured_at": time.strftime("%Y-%m-%d %H:%M"), "python": platform.python_version(),
-            "workload": "240 sentetik tur, 8 soru, 8k pencere, düz paket, resolve_dates kapalı (\"|dates\" girdisi: açık)", "entries": entries, "skipped": skipped}
+    data = {
+        "machine": machine_name(),
+        "cores": os.cpu_count(),
+        "total_ram_mb": res.total_mb,
+        "measured_at": time.strftime("%Y-%m-%d %H:%M"),
+        "python": platform.python_version(),
+        "workload": '240 sentetik tur, 8 soru, 8k pencere, düz paket, resolve_dates kapalı ("|dates" girdisi: açık)',
+        "entries": entries,
+        "skipped": skipped,
+    }
     path = calibration_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -424,7 +562,11 @@ def _dev_dir(model: str) -> bool:
     from archive import aio2
 
     lv = next((k for k, v in aio2.CATALOGUE_NAME.items() if v == model), None)
-    return lv is not None and aio2.onnx_file(lv) and (aio2.DEFAULT_DIR[lv] / aio2.onnx_file(lv)).is_file()
+    return (
+        lv is not None
+        and aio2.onnx_file(lv)
+        and (aio2.DEFAULT_DIR[lv] / aio2.onnx_file(lv)).is_file()
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

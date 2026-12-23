@@ -10,10 +10,19 @@ from archive.errors import ConfigError, ProcessorUnavailable
 
 NEEDS = {  # catalogue name -> files the code really reads
     "paddleocr": ("detection/v3/det.onnx", "languages/latin/rec.onnx", "languages/latin/dict.txt"),
-    "whisper-base": ("onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx",
-                     "tokenizer.json", "generation_config.json", "preprocessor_config.json"),
-    "clip": ("onnx/vision_model_quantized.onnx", "onnx/text_model_quantized.onnx", "tokenizer.json",
-             "preprocessor_config.json"),
+    "whisper-base": (
+        "onnx/encoder_model_quantized.onnx",
+        "onnx/decoder_model_merged_quantized.onnx",
+        "tokenizer.json",
+        "generation_config.json",
+        "preprocessor_config.json",
+    ),
+    "clip": (
+        "onnx/vision_model_quantized.onnx",
+        "onnx/text_model_quantized.onnx",
+        "tokenizer.json",
+        "preprocessor_config.json",
+    ),
 }
 HINT = {"paddleocr": "ocr", "whisper-base": "audio", "clip": "photo"}
 _LOCK = threading.Lock()
@@ -28,7 +37,8 @@ def model_dir(name: str) -> Path:
     if p is None:
         raise ProcessorUnavailable(
             f"model {name!r} is not on this machine and is never downloaded automatically. Download it with: "
-            f"python -m archive.vb42 download --files {HINT[name]}  (files go to {mh.models_dir()}; or set {mh.env_name(name)})")
+            f"python -m archive.vb42 download --files {HINT[name]}  (files go to {mh.models_dir()}; or set {mh.env_name(name)})"
+        )
     return p
 
 
@@ -48,7 +58,9 @@ def session(path: str | Path, threads: int = 0):
             try:
                 import onnxruntime as ort
             except ImportError as exc:
-                raise ProcessorUnavailable("this processor needs onnxruntime: pip install onnxruntime") from exc
+                raise ProcessorUnavailable(
+                    "this processor needs onnxruntime: pip install onnxruntime"
+                ) from exc
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
             if threads:

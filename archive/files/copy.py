@@ -24,7 +24,10 @@ def copy_files(src, dst) -> int:
         prepared = []
         for r in recs:
             rows = fs.chunks(u, r.fid)
-            texts = [(t if proc == "ref" else f"{r.name.rsplit('.', 1)[0]}: {t}") for _, proc, _, t, _ in rows]
+            texts = [
+                (t if proc == "ref" else f"{r.name.rsplit('.', 1)[0]}: {t}")
+                for _, proc, _, t, _ in rows
+            ]
             vecs = []
             for k in range(0, len(texts), 64):
                 vecs += list(emb.embed(texts[k : k + 64]))
@@ -44,15 +47,39 @@ def copy_files(src, dst) -> int:
                             dfs.publish(tmp, blob)
                     else:
                         keep = "none"
-                new = FileRec(r.fid, u, r.name, r.kind, r.date, r.sid, r.after_num, r.size, r.sha, keep, blob,
-                              r.src, r.note, r.speaker, dict(r.procs), dict(r.info), r.added, 0)
+                new = FileRec(
+                    r.fid,
+                    u,
+                    r.name,
+                    r.kind,
+                    r.date,
+                    r.sid,
+                    r.after_num,
+                    r.size,
+                    r.sha,
+                    keep,
+                    blob,
+                    r.src,
+                    r.note,
+                    r.speaker,
+                    dict(r.procs),
+                    dict(r.info),
+                    r.added,
+                    0,
+                )
                 dfs.insert(new)
                 for (od, proc, loc, text, _), v in zip(rows, vecs, strict=True):
                     dfs.db.execute(
                         "INSERT INTO file_chunks (user, fid, ord, proc, locator, text, vec) VALUES (?,?,?,?,?,?,?)",
-                        (u, r.fid, od, proc, loc, text, np.asarray(v, np.float32).tobytes()))
-                for (model, dim, vec) in fs.db.execute("SELECT model, dim, vec FROM file_images WHERE user = ? AND fid = ?", (u, r.fid)):
-                    dfs.db.execute("INSERT OR REPLACE INTO file_images VALUES (?,?,?,?,?)", (u, r.fid, model, dim, vec))
+                        (u, r.fid, od, proc, loc, text, np.asarray(v, np.float32).tobytes()),
+                    )
+                for model, dim, vec in fs.db.execute(
+                    "SELECT model, dim, vec FROM file_images WHERE user = ? AND fid = ?", (u, r.fid)
+                ):
+                    dfs.db.execute(
+                        "INSERT OR REPLACE INTO file_images VALUES (?,?,?,?,?)",
+                        (u, r.fid, model, dim, vec),
+                    )
                 n += 1
         _ = zero_and_unlink
     return n

@@ -38,8 +38,19 @@ NUMBER_WORDS = {
     "bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8,
     "dokuz": 9, "on": 10, "birkaç": 3,
 }  # fmt: skip
-VAGUE = {"a couple of", "a couple", "couple of", "a few", "few", "several", "birkaç"}  # no exact number
-_EN_ONES = {w: NUMBER_WORDS[w] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")}
+VAGUE = {
+    "a couple of",
+    "a couple",
+    "couple of",
+    "a few",
+    "few",
+    "several",
+    "birkaç",
+}  # no exact number
+_EN_ONES = {
+    w: NUMBER_WORDS[w]
+    for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+}
 _EN_TEENS = {
     "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
     "nineteen": 19,
@@ -48,7 +59,10 @@ _EN_TENS = {
     "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
     "ninety": 90,
 }  # fmt: skip
-_TR_ONES = {w: NUMBER_WORDS[w] for w in ("bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")}
+_TR_ONES = {
+    w: NUMBER_WORDS[w]
+    for w in ("bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")
+}
 _TR_TENS = {
     "on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70,
     "seksen": 80, "doksan": 90,
@@ -125,16 +139,10 @@ def _week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-_EN_COMPOUND = (
-    rf"(?:{'|'.join(_EN_TENS)})(?:[\s-]+(?:{'|'.join(_EN_ONES)}))?|{'|'.join(_EN_TEENS)}"
-)
+_EN_COMPOUND = rf"(?:{'|'.join(_EN_TENS)})(?:[\s-]+(?:{'|'.join(_EN_ONES)}))?|{'|'.join(_EN_TEENS)}"
 _TR_COMPOUND = rf"(?:{'|'.join(_TR_TENS)})(?:[\s-]*(?:{'|'.join(_TR_ONES)}))?"
-_EN_HUNDRED = (
-    rf"(?:a|{'|'.join(_EN_ONES)})[\s-]+hundred(?:(?:\s+and)?[\s-]+(?:{_EN_COMPOUND}|ten|eleven|twelve|{'|'.join(_EN_ONES)}))?"
-)
-_TR_HUNDRED = (
-    rf"(?:(?:{'|'.join(w for w in _TR_ONES if w != 'bir')})\s+)?y\u00fcz(?:\s+(?:{_TR_COMPOUND}|{'|'.join(_TR_ONES)}))?"
-)
+_EN_HUNDRED = rf"(?:a|{'|'.join(_EN_ONES)})[\s-]+hundred(?:(?:\s+and)?[\s-]+(?:{_EN_COMPOUND}|ten|eleven|twelve|{'|'.join(_EN_ONES)}))?"
+_TR_HUNDRED = rf"(?:(?:{'|'.join(w for w in _TR_ONES if w != 'bir')})\s+)?y\u00fcz(?:\s+(?:{_TR_COMPOUND}|{'|'.join(_TR_ONES)}))?"
 _NUMW = (
     rf"{_EN_HUNDRED}|{_EN_COMPOUND}|"
     r"\d{1,3}|a couple of|a couple|couple of|a few|few|several|an?|one|two|three|four|"
@@ -201,7 +209,12 @@ def _partial(low: str, start: int, num: str, unit: str, turkish: bool) -> bool:
         return True
     if _RANGE_BEFORE.search(head):
         return True
-    if num.isdigit() and len(num) > 1 and (num[0] == "0" or len(num) == 3) and re.search(r"\d\s$", head):
+    if (
+        num.isdigit()
+        and len(num) > 1
+        and (num[0] == "0" or len(num) == 3)
+        and re.search(r"\d\s$", head)
+    ):
         return True  # "1 000"
     m = _DASH_BEFORE.search(head)
     # a spaced dash is a range only between two of a kind: "chapter 3 - two weeks ago" is not one
@@ -211,8 +224,13 @@ def _partial(low: str, start: int, num: str, unit: str, turkish: bool) -> bool:
         return True
     m = _LARGER_BEFORE.search(head)
     # "for 5 years and two weeks ago ..." is two statements
-    if m and not re.search(r"(?<!\w)(?:for|after|in|over)\s+(?:about\s+|almost\s+|over\s+)?$", head[: m.start()]) \
-            and _UNIT_RANK[(m.group(1) or m.group(2)).removesuffix("s")] > _UNIT_RANK[unit]:
+    if (
+        m
+        and not re.search(
+            r"(?<!\w)(?:for|after|in|over)\s+(?:about\s+|almost\s+|over\s+)?$", head[: m.start()]
+        )
+        and _UNIT_RANK[(m.group(1) or m.group(2)).removesuffix("s")] > _UNIT_RANK[unit]
+    ):
         return True
     return turkish and re.search(rf"(?<!\w)(?:\d+|{'|'.join(_TR_ONES)})\s+$", head) is not None
 

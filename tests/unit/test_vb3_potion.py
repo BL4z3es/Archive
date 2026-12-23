@@ -1,4 +1,5 @@
 """vB3.potion checks (plain asserts: `python tests/unit/test_vb3_potion.py` runs them too)."""
+
 import json
 import sys
 import types
@@ -17,12 +18,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _provider():
     if "memory_bench" not in sys.modules:
-        mods = {n: types.ModuleType(n) for n in
-                ("memory_bench", "memory_bench.memory", "memory_bench.memory.base", "memory_bench.models")}
+        mods = {
+            n: types.ModuleType(n)
+            for n in (
+                "memory_bench",
+                "memory_bench.memory",
+                "memory_bench.memory.base",
+                "memory_bench.models",
+            )
+        }
         mods["memory_bench.memory.base"].MemoryProvider = type("MemoryProvider", (), {})
-        mods["memory_bench.models"].Document = type("Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)})
+        mods["memory_bench.models"].Document = type(
+            "Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)}
+        )
         sys.modules.update(mods)
     from evals.amb import provider
+
     return provider
 
 
@@ -41,8 +52,11 @@ def test_potion_is_vb3_with_another_embedder():
 
 
 def test_same_recall_as_vb3_for_the_same_embedder(tmp_path):
-    turns = [("Ada", "I adopted a cat yesterday."), ("Can", "What did you name it?"),
-             ("Ada", "Miso. " + "The harbour town has a lighthouse. " * 60)]
+    turns = [
+        ("Ada", "I adopted a cat yesterday."),
+        ("Can", "What did you name it?"),
+        ("Ada", "Miso. " + "The harbour town has a lighthouse. " * 60),
+    ]
     out = []
     for cls in (VB3Memory, VB3PotionMemory):
         mem = cls.open(str(tmp_path / f"{cls.__name__}.sqlite3"), embedder="hashing")
@@ -62,13 +76,16 @@ def test_real_potion_round_trip(tmp_path):
         mem = VB3PotionMemory.open(str(tmp_path / "m.sqlite3"))
     except Exception as exc:  # model2vec extra or model missing
         pytest.skip("no potion model")
-    ids = mem.add_session("2023-05-08", [("Ada", "I adopted a cat yesterday."), ("Can", "Nice weather.")])
+    ids = mem.add_session(
+        "2023-05-08", [("Ada", "I adopted a cat yesterday."), ("Can", "Nice weather.")]
+    )
     assert ids[0] in mem.load("What pet did Ada adopt?")
     mem.close()
 
 
 if __name__ == "__main__":
     import tempfile
+
     for n, f in list(globals().items()):
         if n.startswith("test_"):
             f(*([Path(tempfile.mkdtemp())] if f.__code__.co_argcount else []))

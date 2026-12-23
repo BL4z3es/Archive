@@ -48,8 +48,14 @@ def _wav_pcm(path: Path, lim: Limits) -> np.ndarray | None:
     try:
         with wave.open(str(path), "rb") as w:
             ch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-            if sr <= 0 or n / sr > lim.max_audio_seconds * 1.02 or n * ch * sw > lim.max_pcm_bytes * 4:
-                raise FileLimitError(f"the WAV lasts {n / max(sr, 1):.0f} s; the limit is {lim.max_audio_seconds} s")
+            if (
+                sr <= 0
+                or n / sr > lim.max_audio_seconds * 1.02
+                or n * ch * sw > lim.max_pcm_bytes * 4
+            ):
+                raise FileLimitError(
+                    f"the WAV lasts {n / max(sr, 1):.0f} s; the limit is {lim.max_audio_seconds} s"
+                )
             raw = w.readframes(n)
     except (wave.Error, EOFError):
         return None
@@ -59,7 +65,15 @@ def _wav_pcm(path: Path, lim: Limits) -> np.ndarray | None:
         x = np.frombuffer(raw[: len(raw) // 2 * 2], "<i2")
     elif sw == 3:
         b = np.frombuffer(raw, np.uint8)[: len(raw) // 3 * 3].reshape(-1, 3)
-        x = ((b[:, 2].astype(np.int32) << 16 | b[:, 1].astype(np.int32) << 8 | b[:, 0].astype(np.int32)) << 8 >> 16).astype(np.int16)
+        x = (
+            (
+                b[:, 2].astype(np.int32) << 16
+                | b[:, 1].astype(np.int32) << 8
+                | b[:, 0].astype(np.int32)
+            )
+            << 8
+            >> 16
+        ).astype(np.int16)
     elif sw == 4:
         x = (np.frombuffer(raw[: len(raw) // 4 * 4], "<i4") >> 16).astype(np.int16)
     else:
@@ -95,9 +109,34 @@ def find_converter() -> tuple[str, str] | None:
 
 
 def _run_ffmpeg(exe: str, path: Path, lim: Limits, deadline: Deadline | None) -> np.ndarray:
-    cmd = [exe, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path), "-vn", "-sn",
-           "-ac", "1", "-ar", str(SR), "-t", str(lim.max_audio_seconds), "-f", "s16le", "pipe:1"]
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=False)
+    cmd = [
+        exe,
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        str(path),
+        "-vn",
+        "-sn",
+        "-ac",
+        "1",
+        "-ar",
+        str(SR),
+        "-t",
+        str(lim.max_audio_seconds),
+        "-f",
+        "s16le",
+        "pipe:1",
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+    )
     buf = bytearray()
     try:
         end = time.monotonic() + lim.convert_seconds
@@ -130,8 +169,13 @@ def _run_afconvert(exe: str, path: Path, lim: Limits) -> np.ndarray:
     with tempfile.TemporaryDirectory(prefix="archive-audio-") as d:
         out = Path(d) / "a.wav"
         try:
-            r = subprocess.run([exe, "-f", "WAVE", "-d", f"LEI16@{SR}", "-c", "1", str(path), str(out)],
-                               stdin=subprocess.DEVNULL, capture_output=True, timeout=lim.convert_seconds, shell=False)
+            r = subprocess.run(
+                [exe, "-f", "WAVE", "-d", f"LEI16@{SR}", "-c", "1", str(path), str(out)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=lim.convert_seconds,
+                shell=False,
+            )
         except subprocess.TimeoutExpired as exc:
             raise FileLimitError("audio conversion took longer than the time limit") from exc
         if r.returncode != 0 or not out.exists():
@@ -142,7 +186,9 @@ def _run_afconvert(exe: str, path: Path, lim: Limits) -> np.ndarray:
         return pcm
 
 
-def load_pcm(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> tuple[np.ndarray, list[str]]:
+def load_pcm(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> tuple[np.ndarray, list[str]]:
     """Mono 16 kHz int16 samples and warnings. Raises FileError when no converter can read it."""
     p = Path(path).resolve()
     warn: list[str] = []
@@ -152,8 +198,13 @@ def load_pcm(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None 
         if conv is None:
             raise ProcessorUnavailable(
                 "this audio format needs ffmpeg or (macOS) afconvert, and neither was found on PATH; "
-                "install ffmpeg or convert the file to WAV")
-        x = _run_ffmpeg(conv[1], p, lim, deadline) if conv[0] == "ffmpeg" else _run_afconvert(conv[1], p, lim)
+                "install ffmpeg or convert the file to WAV"
+            )
+        x = (
+            _run_ffmpeg(conv[1], p, lim, deadline)
+            if conv[0] == "ffmpeg"
+            else _run_afconvert(conv[1], p, lim)
+        )
     if len(x) / SR > lim.max_audio_seconds:
         x = x[: lim.max_audio_seconds * SR]
         warn.append(f"ses {lim.max_audio_seconds // 60} dakikaya kısaltıldı (sınır)")
@@ -164,7 +215,9 @@ def load_pcm(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None 
 def _hz_to_mel(f):
     f = np.asarray(f, np.float64)
     log_step = np.log(6.4) / 27.0
-    return np.where(f >= 1000.0, 15.0 + np.log(np.maximum(f, 1e-9) / 1000.0) / log_step, f / (200.0 / 3))
+    return np.where(
+        f >= 1000.0, 15.0 + np.log(np.maximum(f, 1e-9) / 1000.0) / log_step, f / (200.0 / 3)
+    )
 
 
 def _mel_to_hz(m):
@@ -189,7 +242,10 @@ def mel_filters() -> np.ndarray:
     slopes = pts[None, :] - freqs[:, None]
     down = -slopes[:, :-2] / diff[:-1]
     up = slopes[:, 2:] / diff[1:]
-    fb = np.maximum(0.0, np.minimum(down, up)) * (2.0 / (pts[2 : N_MELS + 2] - pts[:N_MELS]))[None, :]
+    fb = (
+        np.maximum(0.0, np.minimum(down, up))
+        * (2.0 / (pts[2 : N_MELS + 2] - pts[:N_MELS]))[None, :]
+    )
     _FB = fb.T.astype(np.float32)
     return _FB
 
@@ -228,7 +284,9 @@ class Transcriber:
         try:
             from tokenizers import Tokenizer
         except ImportError as exc:
-            raise ProcessorUnavailable("speech to text needs the tokenizers package: pip install tokenizers") from exc
+            raise ProcessorUnavailable(
+                "speech to text needs the tokenizers package: pip install tokenizers"
+            ) from exc
         base = runtime.model_dir("whisper-base") if base is None else base
         self.enc = runtime.session(base / "onnx/encoder_model_quantized.onnx")
         self.dec = runtime.session(base / "onnx/decoder_model_merged_quantized.onnx")
@@ -261,7 +319,9 @@ class Transcriber:
         new = {}
         for n, v in zip(names[1:], outs[1:], strict=True):
             key = n.replace("present.", "past_key_values.")
-            new[key] = past[key] if (past is not None and ".encoder." in n) else v  # cross keys never change
+            new[key] = (
+                past[key] if (past is not None and ".encoder." in n) else v
+            )  # cross keys never change
         return outs[0][0, -1], new
 
     def detect_language(self, hidden: np.ndarray) -> tuple[str, float, float]:
@@ -299,8 +359,13 @@ class Transcriber:
         text = self.tok.decode(out, skip_special_tokens=True).strip()
         return text, (float(np.mean(lps)) if lps else 0.0), 0.0
 
-    def transcribe_pcm(self, pcm: np.ndarray, language: str, lim: Limits = DEFAULT,
-                       deadline: Deadline | None = None) -> Extraction:
+    def transcribe_pcm(
+        self,
+        pcm: np.ndarray,
+        language: str,
+        lim: Limits = DEFAULT,
+        deadline: Deadline | None = None,
+    ) -> Extraction:
         out = Extraction(info={"seconds": round(len(pcm) / SR, 1)})
         lang = None if language in ("auto", "") else language
         if lang is not None and lang not in self.langs:
@@ -330,8 +395,12 @@ class Transcriber:
                 else:
                     use = lang
                 text, avg, _ = self.decode_window(hidden, use)
-                if not text or (ns > NO_SPEECH_P and avg < MIN_AVG_LOGPROB) or avg < MIN_AVG_LOGPROB - 0.5 \
-                        or compression_ratio(text) > MAX_COMPRESSION:
+                if (
+                    not text
+                    or (ns > NO_SPEECH_P and avg < MIN_AVG_LOGPROB)
+                    or avg < MIN_AVG_LOGPROB - 0.5
+                    or compression_ratio(text) > MAX_COMPRESSION
+                ):
                     dropped += 1
                     continue
                 found[use] = found.get(use, 0) + 1
@@ -345,7 +414,11 @@ class Transcriber:
 
 def _ts(sec: float) -> str:
     s = int(sec)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60:02d}:{s % 60:02d}"
+    return (
+        f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+        if s >= 3600
+        else f"{s // 60:02d}:{s % 60:02d}"
+    )
 
 
 _T: Transcriber | None = None
@@ -360,8 +433,12 @@ def transcriber() -> Transcriber:
         return _T
 
 
-def extract_audio(path: str | Path, language: str = "auto", lim: Limits = DEFAULT,
-                  deadline: Deadline | None = None) -> Extraction:
+def extract_audio(
+    path: str | Path,
+    language: str = "auto",
+    lim: Limits = DEFAULT,
+    deadline: Deadline | None = None,
+) -> Extraction:
     pcm, warn = load_pcm(path, lim, deadline)
     ex = transcriber().transcribe_pcm(pcm, language, lim, deadline)
     ex.warnings = warn + ex.warnings

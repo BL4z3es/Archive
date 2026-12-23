@@ -39,8 +39,9 @@ from archive.contracts import (
 )
 from archive.dates import annotate as annotate_dates
 from archive.embed import embed_queries
-from archive.limbo import ltr, qexpand, speaker as spk
 from archive.errors import EmbedderMismatch, NoActiveTask, NotFound
+from archive.limbo import ltr, qexpand
+from archive.limbo import speaker as spk
 from archive.stm import ShortTermMemory
 from archive.tokens import DEFAULT_COUNTER, CharTokenCounter
 
@@ -54,7 +55,9 @@ LOADABLE = tuple(k for k in NodeKind if k != NodeKind.TASK)
 RELATION_MODES = ("auto", "always", "never")  # LimboConfig.relations (ADR-0013)
 MAX_RELATIONS = 4
 ID_MODES = ("short", "full")  # LimboConfig.ids (ADR-0014)
-TURN_ID = re.compile(r"^(?P<sid>.+):(?P<num>\d{5,})(?:#p(?P<part>\d+))?$")  # "<session>:<turn>[#p<part>]"
+TURN_ID = re.compile(
+    r"^(?P<sid>.+):(?P<num>\d{5,})(?:#p(?P<part>\d+))?$"
+)  # "<session>:<turn>[#p<part>]"
 
 
 @dataclass
@@ -321,7 +324,11 @@ class Limbo:
         sc = _Scores()
         self._kinds: dict[str, bool] = {}
         queries = self._queries(stm)
-        subs = [("sub", t, SUB_WEIGHT) for t in qexpand.sub_queries(queries[0][1])] if c.decompose else []
+        subs = (
+            [("sub", t, SUB_WEIGHT) for t in qexpand.sub_queries(queries[0][1])]
+            if c.decompose
+            else []
+        )
         queries = queries + subs
         qv = self._query_vectors([q[1] for q in queries])
         qw = np.array([q[2] for q in queries], dtype=np.float32)
@@ -479,7 +486,9 @@ class Limbo:
     def _stale(self, entries: list, blocks: dict, nodes: dict, used: int, budget: int) -> int:
         """Phase 2 (F): reorder (and optionally mark) older near-duplicates. In place."""
         if self.config.stale_mode not in ("order", "mark"):
-            raise ValueError(f"stale_mode must be off, order or mark, not {self.config.stale_mode!r}")
+            raise ValueError(
+                f"stale_mode must be off, order or mark, not {self.config.stale_mode!r}"
+            )
         ids = [e.node_id for e in entries if nodes[e.node_id].attrs.get("at")]
         vecs = {i: self.store.get_vector(i) for i in ids}
         ids = [i for i in ids if vecs[i] is not None]
@@ -685,7 +694,9 @@ class Limbo:
         if self.updates is not None:  # vB4.3 part C: note on turns that have a newer statement
             from archive.updates import apply_default, clean_text
 
-            for k in blocks:  # names, texts and relation lines are user text: they cannot imitate the note
+            for k in (
+                blocks
+            ):  # names, texts and relation lines are user text: they cannot imitate the note
                 blocks[k] = clean_text(blocks[k])
             used = apply_default(self, entries, blocks, nodes, used, budget, pins)
 
@@ -747,7 +758,9 @@ def time_key(store, node: Node, sessions: dict) -> tuple[str, str, str, int, int
     start = at
     if node.label.rpartition(" @ ")[2] != at:  # "at" is the session start plus the turn's offset
         try:
-            start = (datetime.fromisoformat(at) - timedelta(seconds=num, milliseconds=part - 1)).isoformat()
+            start = (
+                datetime.fromisoformat(at) - timedelta(seconds=num, milliseconds=part - 1)
+            ).isoformat()
         except (ValueError, OverflowError):
             return plain
     return (start, sessions[sid], sid, num, part)

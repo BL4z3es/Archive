@@ -26,11 +26,11 @@ from types import SimpleNamespace
 from archive.context.budget import profile_for_window
 from archive.contracts import Edge, LimboConfig, Node, NodeKind
 from archive.core import MemorySystem
+from archive.ctxindex import index_plan
 from archive.embed import get_embedder
 from archive.ltm import InMemoryLTM
-from archive.vb2 import BM25, VB2Memory
-from archive.ctxindex import index_plan
 from archive.textsplit import TEXT_CAP, split_text
+from archive.vb2 import BM25, VB2Memory
 
 VERSION = "vB3"
 EMBEDDER = "gemma"
@@ -96,7 +96,9 @@ class VB3Memory(VB2Memory):
         texts = [n.embed_text() for n in nodes]
         extras: dict[str, str] = {}
         if self.ctx_index != "off":  # same rule as the benchmark harness (evals/ctxindex.py)
-            nxt = [Edge("", a.id, b.id, "next", 0.5) for a, b in zip(nodes, nodes[1:], strict=False)]
+            nxt = [
+                Edge("", a.id, b.id, "next", 0.5) for a, b in zip(nodes, nodes[1:], strict=False)
+            ]
             plan = index_plan(SimpleNamespace(nodes=nodes, edges=nxt), self.ctx_index)
             texts = [plan[n.id][0] for n in nodes]
             extras = {i: x for i, (_, x) in plan.items() if x}

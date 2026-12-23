@@ -29,10 +29,16 @@ from typing import Any
 
 LEVELS = ("off", "light", "heavy", "tiny")
 MODELS_DIR = Path(__file__).resolve().parents[2] / "modeller"
-DEFAULT_DIR = {"light": MODELS_DIR / "minilm", "heavy": MODELS_DIR / "bge-reranker-base",
-               "tiny": MODELS_DIR / "tinybert-l2"}
-ENV_DIR = {"light": "ARCHIVE_RERANKER_LIGHT_DIR", "heavy": "ARCHIVE_RERANKER_HEAVY_DIR",
-           "tiny": "ARCHIVE_RERANKER_TINY_DIR"}
+DEFAULT_DIR = {
+    "light": MODELS_DIR / "minilm",
+    "heavy": MODELS_DIR / "bge-reranker-base",
+    "tiny": MODELS_DIR / "tinybert-l2",
+}
+ENV_DIR = {
+    "light": "ARCHIVE_RERANKER_LIGHT_DIR",
+    "heavy": "ARCHIVE_RERANKER_HEAVY_DIR",
+    "tiny": "ARCHIVE_RERANKER_TINY_DIR",
+}
 CATALOGUE_NAME = {"light": "minilm", "heavy": "bge-reranker-base", "tiny": "tinybert-l2"}
 ARM = ("arm64", "aarch64", "armv8l")
 
@@ -59,7 +65,7 @@ class RerankerPlan:
 
 
 def level_of(s: dict[str, Any]) -> str:
-    """"off" | "light" | "heavy" | "custom" (the older reranker = true form)."""
+    """ "off" | "light" | "heavy" | "custom" (the older reranker = true form)."""
     v = s["reranker"]
     return "custom" if v is True else "off" if v is False else v
 
@@ -69,10 +75,16 @@ def plan(s: dict[str, Any]) -> RerankerPlan | None:
     if lv == "off":
         return None
     if lv == "custom":
-        return RerankerPlan("custom", s["reranker_model"], s["reranker_pool"], s["reranker_mode"],
-                            "reranker_model")
-    return RerankerPlan(lv, s[f"reranker_{lv}_model"], s[f"reranker_{lv}_pool"],
-                        s[f"reranker_{lv}_mode"], f"reranker_{lv}_model")
+        return RerankerPlan(
+            "custom", s["reranker_model"], s["reranker_pool"], s["reranker_mode"], "reranker_model"
+        )
+    return RerankerPlan(
+        lv,
+        s[f"reranker_{lv}_model"],
+        s[f"reranker_{lv}_pool"],
+        s[f"reranker_{lv}_mode"],
+        f"reranker_{lv}_model",
+    )
 
 
 def model_files(p: RerankerPlan) -> tuple[str, str]:

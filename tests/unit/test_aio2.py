@@ -2,6 +2,7 @@
 Run as `python tests/unit/test_aio2.py` too. Model-dependent tests skip when the MiniLM / the
 bge-reranker-base directory or the potion model is absent. The heavy model is exercised for
 real when its directory exists, and with a stand-in session always."""
+
 import json
 import os
 import re
@@ -9,16 +10,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).parent))
-from test_vb3_aio import MINILM, Q, Q2, SWITCHES, A, AIOMemory, SettingError, build, raises, sig  # noqa: E402
+from test_vb3_aio import MINILM, Q2, SWITCHES, A, AIOMemory, Q, SettingError, build, raises, sig
 
-from archive import aio2  # noqa: E402
-from archive.contracts import Node, NodeKind  # noqa: E402
-from archive.rerank import CrossEncoder, _logits, pad_of  # noqa: E402
+from archive import aio2
+from archive.contracts import Node, NodeKind
+from archive.rerank import CrossEncoder, _logits, pad_of
 
 DATA = Path(__file__).parent / "data"
 HEAVY = Path(os.environ.get("ARCHIVE_RERANKER_HEAVY_DIR") or aio2.DEFAULT_DIR["heavy"])
@@ -113,8 +113,11 @@ def test_budget_is_never_exceeded_on_locomo_dev():
         pytest.skip("no potion model")
     from evals.aio2_dev import dev_worlds, feed
 
-    arms = [dict(compact_pack=True), dict(compact_pack=True, neighbour_turns=1),
-            dict(compact_pack=True, neighbour_turns=2, neighbour_top=10, compact_refs=True)]
+    arms = [
+        dict(compact_pack=True),
+        dict(compact_pack=True, neighbour_turns=1),
+        dict(compact_pack=True, neighbour_turns=2, neighbour_top=10, compact_refs=True),
+    ]
     if HAVE_LIGHT:
         arms.append(dict(compact_pack=True, reranker="light"))
     checked = 0
@@ -160,7 +163,14 @@ def test_compact_undated_other_and_split_parts():
     emb = mem.system.embedder
     extra = [
         Node("u1", NodeKind.MEMORY, "Zed", "Zed keeps a zebra named Quagga undated", "en", {}),
-        Node("f1", NodeKind.FACT, "Zebra fact", "Quagga the zebra lives in the harbour flat", "en", {}),
+        Node(
+            "f1",
+            NodeKind.FACT,
+            "Zebra fact",
+            "Quagga the zebra lives in the harbour flat",
+            "en",
+            {},
+        ),
     ]
     for n, v in zip(extra, emb.embed([n.embed_text() for n in extra]), strict=True):
         mem.system.store.add_node(n, v)
@@ -175,7 +185,10 @@ def test_compact_undated_other_and_split_parts():
     assert any(ln.startswith("[fact] Zebra fact: ") for ln in lines)
     loaded_parts = [i for i in mem.system.limbo.node_ids if i.startswith("slong:00000")]
     zed = [ln for ln in lines if ln.startswith("Zed: zorb")]
-    assert len(loaded_parts) >= 2 and len(zed) == 1, (loaded_parts, zed)  # consecutive parts: one line
+    assert len(loaded_parts) >= 2 and len(zed) == 1, (
+        loaded_parts,
+        zed,
+    )  # consecutive parts: one line
     assert "(part" not in zed[0]
 
 
@@ -184,7 +197,11 @@ def test_compact_pack_is_chronological():
     mem.set(compact_pack=True)
     mem.load(Q)
     st = mem.system.store
-    ats = [st.get_node(i).attrs["at"] for i in mem.system.limbo.node_ids if st.get_node(i).kind == NodeKind.MEMORY]
+    ats = [
+        st.get_node(i).attrs["at"]
+        for i in mem.system.limbo.node_ids
+        if st.get_node(i).kind == NodeKind.MEMORY
+    ]
     assert ats == sorted(ats)
 
 
@@ -204,7 +221,11 @@ def test_neighbour_turns_order_and_effect():
     assert all(t in lim.node_ids for t in top3), "neighbours never displace the anchors"
     store = mem.system.store
     for n in nb:  # each neighbour sits directly next to a loaded turn of its own session
-        near = {e.src if e.dst == n else e.dst for e in store.edges_of(n, "both") if e.relation == "next"}
+        near = {
+            e.src if e.dst == n else e.dst
+            for e in store.edges_of(n, "both")
+            if e.relation == "next"
+        }
         assert near & set(lim.node_ids)
         assert any(o.split(":")[0] == n.split(":")[0] for o in near & set(lim.node_ids))
     assert lim.counter.count(lim.render()) <= lim._last_budget
@@ -220,16 +241,26 @@ def test_settings_defaults_and_validation():
     assert (s["reranker_light_pool"], s["reranker_light_mode"]) == (30, "rrf")
     assert A.resolve(None, {"reranker": False})[0]["reranker"] == "off"
     assert A.resolve(None, {"reranker": True})[0]["reranker"] is True
-    for bad in ({"reranker": "medium"}, {"reranker": 1}, {"reranker_light_pool": 1},
-                {"reranker_heavy_mode": "avg"}, {"neighbour_turns": -1}, {"neighbour_turns": 1.5},
-                {"compact_pack": "yes"}, {"neighbour_top": 0}):
+    for bad in (
+        {"reranker": "medium"},
+        {"reranker": 1},
+        {"reranker_light_pool": 1},
+        {"reranker_heavy_mode": "avg"},
+        {"neighbour_turns": -1},
+        {"neighbour_turns": 1.5},
+        {"compact_pack": "yes"},
+        {"neighbour_top": 0},
+    ):
         raises(SettingError, A.resolve, None, bad)
 
 
 def test_combination_errors():
-    for over, text in (({"neighbour_turns": 1}, "compact_pack"), ({"compact_refs": True}, "compact_pack"),
-                       ({"compact_pack": True, "stale": "mark"}, "stale"),
-                       ({"compact_pack": True, "time_order": False}, "time_order")):
+    for over, text in (
+        ({"neighbour_turns": 1}, "compact_pack"),
+        ({"compact_refs": True}, "compact_pack"),
+        ({"compact_pack": True, "stale": "mark"}, "stale"),
+        ({"compact_pack": True, "time_order": False}, "time_order"),
+    ):
         s, _ = A.resolve(None, over)
         raises(SettingError, A.check_combination, s, text=text)
     for level in ("light", "heavy"):
@@ -243,18 +274,46 @@ def test_combination_errors():
 def test_missing_models_raise_clear_errors_and_never_fall_back():
     empty = tempfile.mkdtemp()
     for level, onnx in (("light", aio2.onnx_file("light")), ("heavy", "model_int8.onnx")):
-        raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=level,
-               **{f"reranker_{level}_model": empty}, text=onnx)
-        e = raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=level,
-                   **{f"reranker_{level}_model": "/no/such/dir"}, text=f"reranker_{level}_model")
+        raises(
+            SettingError,
+            AIOMemory.open,
+            None,
+            embedder="hashing",
+            reranker=level,
+            **{f"reranker_{level}_model": empty},
+            text=onnx,
+        )
+        e = raises(
+            SettingError,
+            AIOMemory.open,
+            None,
+            embedder="hashing",
+            reranker=level,
+            **{f"reranker_{level}_model": "/no/such/dir"},
+            text=f"reranker_{level}_model",
+        )
         assert "tokenizer.json" in str(e) and "does not exist" in str(e)
-    e = raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker="heavy",
-               reranker_heavy_model=empty, text="never downloaded")
+    e = raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        reranker="heavy",
+        reranker_heavy_model=empty,
+        text="never downloaded",
+    )
     assert "bge-reranker-base" in str(e)
     os.makedirs(os.path.join(empty, "onnx"))
     Path(empty, "onnx", "model_int8.onnx").write_bytes(b"x")  # onnx present, tokenizer missing
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker="heavy",
-           reranker_heavy_model=empty, text="tokenizer.json")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        reranker="heavy",
+        reranker_heavy_model=empty,
+        text="tokenizer.json",
+    )
     mem = build()
     raises(SettingError, mem.set, reranker="heavy", reranker_heavy_model=empty)
     assert mem.settings()["reranker"] == "off" and mem.system.limbo.cross_encoder is None
@@ -265,7 +324,12 @@ def test_env_var_sets_the_default_model_directory():
     d = tempfile.mkdtemp()
     os.environ["ARCHIVE_RERANKER_HEAVY_DIR"] = d
     try:
-        raises(SettingError, aio2.model_files, aio2.plan(A.resolve(None, {"reranker": "heavy"})[0]), text=d)
+        raises(
+            SettingError,
+            aio2.model_files,
+            aio2.plan(A.resolve(None, {"reranker": "heavy"})[0]),
+            text=d,
+        )
     finally:
         del os.environ["ARCHIVE_RERANKER_HEAVY_DIR"]
 
@@ -280,7 +344,9 @@ def test_precise_preset():
         assert not t["compact_pack"] and t["reranker"] == "off" and t["neighbour_turns"] == 0
     if HAVE_LIGHT:
         mem = AIOMemory.open(None, config="precise", embedder="hashing", window=4096)
-        assert mem.system.limbo.cross_encoder is not None and mem.system.limbo.compact_cfg is not None
+        assert (
+            mem.system.limbo.cross_encoder is not None and mem.system.limbo.compact_cfg is not None
+        )
         mem.close()
 
 
@@ -311,18 +377,36 @@ def test_purpose_presets_are_valid_and_as_documented():
         A.check_combination(s, probe_reranker=False)
         info = aio_presets.PRESET_INFO[name]
         assert info["amac"] and info["pencere"], name
-        mem = AIOMemory.open(None, config=name, embedder="hashing", window=4096)  # everything but the model
-        assert mem.settings()["bm25"] == s["bm25"] and mem.settings()["speaker_prior"] == s["speaker_prior"]
+        mem = AIOMemory.open(
+            None, config=name, embedder="hashing", window=4096
+        )  # everything but the model
+        assert (
+            mem.settings()["bm25"] == s["bm25"]
+            and mem.settings()["speaker_prior"] == s["speaker_prior"]
+        )
         mem.close()
     # equal settings on purpose
-    for a, b in (("max_recall", "group_chat"), ("max_recall", "multi_evidence"), ("max_recall", "inference"),
-                 ("max_recall", "gemma"), ("longmemeval", "potion")):
+    for a, b in (
+        ("max_recall", "group_chat"),
+        ("max_recall", "multi_evidence"),
+        ("max_recall", "inference"),
+        ("max_recall", "gemma"),
+        ("longmemeval", "potion"),
+    ):
         assert A.resolve(a)[0] == A.resolve(b)[0], (a, b)
     assert A.resolve("temporal")[0]["resolve_dates"] and A.resolve("temporal")[0]["time_order"]
     # earlier presets unchanged
-    assert A.PRESETS["potion"] == {"embedder": "potion", "context_index": "off", "split_long_turns": True,
-                                   "learned_ranker": False}
-    assert A.PRESETS["gemma"] == {"embedder": "gemma", "context_index": "off", "learned_ranker": False}
+    assert A.PRESETS["potion"] == {
+        "embedder": "potion",
+        "context_index": "off",
+        "split_long_turns": True,
+        "learned_ranker": False,
+    }
+    assert A.PRESETS["gemma"] == {
+        "embedder": "gemma",
+        "context_index": "off",
+        "learned_ranker": False,
+    }
     assert A.PRESETS["locomo"]["learned_ranker"] is True
     if potion_ok():
         for name in ("longmemeval", "fast", "assistant_chat"):
@@ -346,7 +430,13 @@ def test_toml_and_cli_know_the_new_switches():
     import tomllib
 
     data = tomllib.loads(A.TOML_PATH.read_text(encoding="utf-8"))
-    for k in ("reranker", "reranker_light_pool", "reranker_heavy_model", "compact_pack", "neighbour_turns"):
+    for k in (
+        "reranker",
+        "reranker_light_pool",
+        "reranker_heavy_model",
+        "compact_pack",
+        "neighbour_turns",
+    ):
         assert data[k] == SWITCHES[k].default
     text = A.render_toml("precise")
     assert "compact_pack = true" in text and 'reranker = "light"' in text
@@ -398,8 +488,10 @@ def test_heavy_reranker_real_model():
         pytest.skip("no bge-reranker-base directory")
     ce = CrossEncoder(str(HEAVY / "onnx/model_int8.onnx"), str(HEAVY / "tokenizer.json"))
     assert ce.pad == (1, "<pad>") and ce.inputs == ("input_ids", "attention_mask")
-    good, bad = ce.scores("What pet did Ada adopt?", ["Ada adopted a cat named Miso yesterday.",
-                                                       "I like hiking in the mountains."])
+    good, bad = ce.scores(
+        "What pet did Ada adopt?",
+        ["Ada adopted a cat named Miso yesterday.", "I like hiking in the mountains."],
+    )
     assert good > bad + 3
     mem = build()
     base = sig(mem, Q)
@@ -456,17 +548,37 @@ class FakeTok:
 
 
 def test_cross_encoder_feeds_only_declared_inputs():
-    xlmr = FakeSession(["input_ids", "attention_mask"], lambda b: np.arange(b, dtype=np.float32).reshape(b, 1))
+    xlmr = FakeSession(
+        ["input_ids", "attention_mask"], lambda b: np.arange(b, dtype=np.float32).reshape(b, 1)
+    )
     ce = CrossEncoder("m.onnx", "tok.json", session=xlmr, tokenizer=FakeTok())
     assert ce.scores("q", ["a", "b", "c"]) == [0.0, 1.0, 2.0]
     assert set(xlmr.feeds[0]) == {"input_ids", "attention_mask"}
-    bert = FakeSession(["input_ids", "attention_mask", "token_type_ids"], lambda b: np.ones((b, 1), np.float32))
+    bert = FakeSession(
+        ["input_ids", "attention_mask", "token_type_ids"], lambda b: np.ones((b, 1), np.float32)
+    )
     CrossEncoder("m2.onnx", "tok.json", session=bert, tokenizer=FakeTok()).scores("q", ["a"])
     assert set(bert.feeds[0]) == {"input_ids", "attention_mask", "token_type_ids"}
     odd = FakeSession(["input_ids", "position_ids"], lambda b: np.ones((b, 1)))
-    raises(ValueError, CrossEncoder, "m3.onnx", "t.json", session=odd, tokenizer=FakeTok(), text="position_ids")
+    raises(
+        ValueError,
+        CrossEncoder,
+        "m3.onnx",
+        "t.json",
+        session=odd,
+        tokenizer=FakeTok(),
+        text="position_ids",
+    )
     none = FakeSession(["attention_mask"], lambda b: np.ones((b, 1)))
-    raises(ValueError, CrossEncoder, "m4.onnx", "t.json", session=none, tokenizer=FakeTok(), text="input_ids")
+    raises(
+        ValueError,
+        CrossEncoder,
+        "m4.onnx",
+        "t.json",
+        session=none,
+        tokenizer=FakeTok(),
+        text="input_ids",
+    )
 
 
 def test_output_shapes():
@@ -485,8 +597,12 @@ def test_pad_comes_from_tokenizer_config_or_vocab():
     assert pad_of(FakeTok(vocab={"[PAD]": 3}), None) == (3, "[PAD]")
     assert pad_of(FakeTok(vocab={}), None) == (0, "[PAD]")
     t = FakeTok()
-    ce = CrossEncoder("m.onnx", str(Path(d, "tokenizer.json")), session=FakeSession(["input_ids"], lambda b: np.ones(b)),
-                      tokenizer=t)
+    ce = CrossEncoder(
+        "m.onnx",
+        str(Path(d, "tokenizer.json")),
+        session=FakeSession(["input_ids"], lambda b: np.ones(b)),
+        tokenizer=t,
+    )
     assert t.pad_set == (1, "<pad>") and ce.pad == (1, "<pad>")
 
 

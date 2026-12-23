@@ -21,7 +21,9 @@ DEFAULT_MODEL = "minishlab/potion-multilingual-128M"
 
 
 class Model2VecEmbedder:
-    def __init__(self, model: str = DEFAULT_MODEL, *, path: str | None = None, loader: str | None = None) -> None:
+    def __init__(
+        self, model: str = DEFAULT_MODEL, *, path: str | None = None, loader: str | None = None
+    ) -> None:
         """`model`: repository name (it is the embedder id, so vectors of two models never
         mix); `path`: a local directory to load it from instead of the Hugging Face cache.
         `loader`: "lean" (default; the embedding table is memory-mapped, see potion_lean.py) or
@@ -31,10 +33,14 @@ class Model2VecEmbedder:
         loader = loader or os.environ.get("ARCHIVE_POTION_LOADER") or "lean"
         if loader not in LOADERS:
             raise ConfigError(f"potion loader must be one of {LOADERS}, not {loader!r}")
-        if path is None and model == DEFAULT_MODEL:  # models directory, then the local HF cache; never the network
+        if (
+            path is None and model == DEFAULT_MODEL
+        ):  # models directory, then the local HF cache; never the network
             from archive import modelhome as mh
 
-            found = mh.local_dir("potion", mh.MODEL2VEC_FILES) or mh.hf_cache_dir("potion", mh.MODEL2VEC_FILES)
+            found = mh.local_dir("potion", mh.MODEL2VEC_FILES) or mh.hf_cache_dir(
+                "potion", mh.MODEL2VEC_FILES
+            )
             if found is None:
                 raise mh.missing("potion", "embedder")
             path = str(found)
@@ -48,8 +54,11 @@ class Model2VecEmbedder:
                 self._model = LeanStaticModel.load(path)
                 self.loader = "lean"
             except (LayoutUnexpected, ImportError) as exc:
-                warnings.warn(f"potion lean loader not used ({exc}); using the model2vec library",
-                              RuntimeWarning, stacklevel=2)
+                warnings.warn(
+                    f"potion lean loader not used ({exc}); using the model2vec library",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
         if self._model is None:
             try:
                 from model2vec import StaticModel

@@ -67,7 +67,9 @@ def _cross_encoder(spec: str):
         from archive.rerank import CrossEncoder
 
         parts = spec.split(",")
-        _XR[spec] = CrossEncoder(parts[0], parts[1], cache_path=parts[2] if len(parts) > 2 else None)
+        _XR[spec] = CrossEncoder(
+            parts[0], parts[1], cache_path=parts[2] if len(parts) > 2 else None
+        )
     return _XR[spec]
 
 
@@ -75,8 +77,14 @@ def blind(bt: BenchTask) -> BenchTask:
     return replace(bt, gold=frozenset(), step_gold={}, gold_tags={})
 
 
-def build_store(world: World, embedder, vectors, kind: str = "memory", text_rank=("tfidf", 1.2, 0.75),
-                extras: dict | None = None):
+def build_store(
+    world: World,
+    embedder,
+    vectors,
+    kind: str = "memory",
+    text_rank=("tfidf", 1.2, 0.75),
+    extras: dict | None = None,
+):
     mode, k1, b = text_rank
     opts = {"text_rank": mode, "bm25_k1": k1, "bm25_b": b}
     if kind == "sqlite":
@@ -114,7 +122,10 @@ def run_world(
     # counters are built per process (spawned workers build their own)
     counter = make_counter(counter_spec)
     audit = make_counter(audit_spec) if audit_spec else None
-    print(f"[worker] archive={__import__('archive').__file__} evals={__import__('evals').__file__}", file=sys.stderr)
+    print(
+        f"[worker] archive={__import__('archive').__file__} evals={__import__('evals').__file__}",
+        file=sys.stderr,
+    )
     xr = _cross_encoder(xr_spec) if xr_spec else None
     texts = [n.embed_text() for n in world.nodes]
     extras: dict[str, str] = {}
@@ -122,7 +133,9 @@ def run_world(
         from evals.ctxindex import index_plan
 
         plan = index_plan(world, ctx_index)
-        texts = [plan[n.id][0] if n.id in plan else t for n, t in zip(world.nodes, texts, strict=True)]
+        texts = [
+            plan[n.id][0] if n.id in plan else t for n, t in zip(world.nodes, texts, strict=True)
+        ]
         extras = {i: x for i, (_, x) in plan.items() if x}
     vectors = embedder.embed(texts) if texts else []
     world_id = f"{world.suite}:{world.seed}:{world_index}"
@@ -216,20 +229,39 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--tag", default="", help="suffix for the report file name")
     p.add_argument("--system", default="limbo", help="condition the paired tables compare")
-    p.add_argument("--text-rank", choices=["tfidf", "bm25"], default="tfidf",
-                   help="text_search scoring of every store in the run (default: old tf-idf)")
+    p.add_argument(
+        "--text-rank",
+        choices=["tfidf", "bm25"],
+        default="tfidf",
+        help="text_search scoring of every store in the run (default: old tf-idf)",
+    )
     p.add_argument("--bm25-k1", type=float, default=1.2)
     p.add_argument("--bm25-b", type=float, default=0.75)
-    p.add_argument("--counter", default="char",
-                   help='token counter: "char" (3.5 chars/token) or a tokenizer.json path')
-    p.add_argument("--audit-counter", default="",
-                   help="also count each loaded text with this counter (column tokens_audit)")
-    p.add_argument("--xr", default="", help="cross-encoder: model.onnx,tokenizer.json[,cache.sqlite3]")
-    p.add_argument("--ctx-index", default="", choices=["", "prev", "noprev"],
-                   help="context-enriched index/embedding text (change C); rendering unchanged")
-    p.add_argument("--ids", default="",
-                   help="file with one world id (meta id: LoCoMo sample, LongMemEval question) per line; "
-                        "only these worlds run")
+    p.add_argument(
+        "--counter",
+        default="char",
+        help='token counter: "char" (3.5 chars/token) or a tokenizer.json path',
+    )
+    p.add_argument(
+        "--audit-counter",
+        default="",
+        help="also count each loaded text with this counter (column tokens_audit)",
+    )
+    p.add_argument(
+        "--xr", default="", help="cross-encoder: model.onnx,tokenizer.json[,cache.sqlite3]"
+    )
+    p.add_argument(
+        "--ctx-index",
+        default="",
+        choices=["", "prev", "noprev"],
+        help="context-enriched index/embedding text (change C); rendering unchanged",
+    )
+    p.add_argument(
+        "--ids",
+        default="",
+        help="file with one world id (meta id: LoCoMo sample, LongMemEval question) per line; "
+        "only these worlds run",
+    )
     a = p.parse_args(argv)
 
     conditions = a.conditions.split(",") if a.conditions else sorted(REGISTRY)

@@ -18,11 +18,23 @@ import zipfile
 from pathlib import Path
 
 from archive.errors import FileError, FileLimitError, ProcessorUnavailable
-from archive.files.base import Deadline, Extraction, Segment, check_size, chunk_text, segments_from_text, strip_xml_text
+from archive.files.base import (
+    Deadline,
+    Extraction,
+    Segment,
+    check_size,
+    chunk_text,
+    strip_xml_text,
+)
 from archive.files.limits import DEFAULT, Limits
 
-_BOMS = ((b"\xef\xbb\xbf", "utf-8-sig"), (b"\xff\xfe\x00\x00", "utf-32"), (b"\x00\x00\xfe\xff", "utf-32"),
-         (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16"))
+_BOMS = (
+    (b"\xef\xbb\xbf", "utf-8-sig"),
+    (b"\xff\xfe\x00\x00", "utf-32"),
+    (b"\x00\x00\xfe\xff", "utf-32"),
+    (b"\xff\xfe", "utf-16"),
+    (b"\xfe\xff", "utf-16"),
+)
 
 
 def decode_text(raw: bytes) -> tuple[str, str]:
@@ -53,7 +65,9 @@ def _limit_segments(segs: list[Segment], lim: Limits, out: Extraction) -> list[S
 
 
 # ---------------------------------------------------------------- TXT, MD
-def extract_text_file(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> Extraction:
+def extract_text_file(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> Extraction:
     check_size(path, lim)
     with open(path, "rb") as f:
         raw = f.read(lim.max_text_chars * 4 + 4)
@@ -63,7 +77,9 @@ def extract_text_file(path: str | Path, lim: Limits = DEFAULT, deadline: Deadlin
     if len(text) > lim.max_text_chars:
         text = text[: lim.max_text_chars]
         out.warnings.append("dosya yazı sınırından uzun; başı alındı")
-    out.segments = _limit_segments([Segment(f"bölüm {k}", c) for k, c in enumerate(chunk_text(text), 1)], lim, out)
+    out.segments = _limit_segments(
+        [Segment(f"bölüm {k}", c) for k, c in enumerate(chunk_text(text), 1)], lim, out
+    )
     return out
 
 
@@ -83,14 +99,28 @@ def _read_part(z: zipfile.ZipFile, zi: zipfile.ZipInfo, lim: Limits, used: list[
     trusted), a ratio check and a total cap."""
     if zi.file_size > lim.max_zip_part_bytes:
         raise FileLimitError(f"zip part {zi.filename!r} declares {zi.file_size} bytes; refused")
-    if zi.file_size > (1 << 20) and zi.compress_size and zi.file_size / zi.compress_size > lim.max_zip_ratio:
-        raise FileLimitError(f"zip part {zi.filename!r} expands more than {lim.max_zip_ratio} times; refused (zip bomb)")
+    if (
+        zi.file_size > (1 << 20)
+        and zi.compress_size
+        and zi.file_size / zi.compress_size > lim.max_zip_ratio
+    ):
+        raise FileLimitError(
+            f"zip part {zi.filename!r} expands more than {lim.max_zip_ratio} times; refused (zip bomb)"
+        )
     with z.open(zi) as f:
         data = f.read(lim.max_zip_part_bytes + 1)
     if len(data) > lim.max_zip_part_bytes:
-        raise FileLimitError(f"zip part {zi.filename!r} is larger than {lim.max_zip_part_bytes} bytes; refused")
-    if len(data) > (1 << 20) and zi.compress_size and len(data) / zi.compress_size > lim.max_zip_ratio:
-        raise FileLimitError(f"zip part {zi.filename!r} expands more than {lim.max_zip_ratio} times; refused (zip bomb)")
+        raise FileLimitError(
+            f"zip part {zi.filename!r} is larger than {lim.max_zip_part_bytes} bytes; refused"
+        )
+    if (
+        len(data) > (1 << 20)
+        and zi.compress_size
+        and len(data) / zi.compress_size > lim.max_zip_ratio
+    ):
+        raise FileLimitError(
+            f"zip part {zi.filename!r} expands more than {lim.max_zip_ratio} times; refused (zip bomb)"
+        )
     used[0] += len(data)
     if used[0] > lim.max_zip_total_bytes:
         raise FileLimitError("the unpacked parts together exceed the limit; refused (zip bomb)")
@@ -100,7 +130,11 @@ def _read_part(z: zipfile.ZipFile, zi: zipfile.ZipInfo, lim: Limits, used: list[
 def _xml_blocks(data: bytes, lim: Limits, deadline: Deadline | None) -> list[str]:
     """Paragraphs (tables: one line per row, cells joined by " | ") of one WordprocessingML part.
     Refuses any DTD or entity declaration before the parser sees the bytes."""
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff") or data[:1] == b"\x00" or data[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+    if (
+        data[:2] in (b"\xff\xfe", b"\xfe\xff")
+        or data[:1] == b"\x00"
+        or data[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")
+    ):
         raise FileError("the XML part is not UTF-8 (refused)")
     if _DTD.search(data):
         raise FileError("the XML part declares a DTD or entities; refused")
@@ -159,7 +193,9 @@ def _xml_blocks(data: bytes, lim: Limits, deadline: Deadline | None) -> list[str
     return blocks
 
 
-def extract_docx(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> Extraction:
+def extract_docx(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> Extraction:
     check_size(path, lim)
     out = Extraction()
     try:
@@ -169,7 +205,9 @@ def extract_docx(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | N
     with z:
         infos = z.infolist()
         if len(infos) > lim.max_zip_entries:
-            raise FileLimitError(f"the DOCX has {len(infos)} parts; the limit is {lim.max_zip_entries}")
+            raise FileLimitError(
+                f"the DOCX has {len(infos)} parts; the limit is {lim.max_zip_entries}"
+            )
         by_name = {zi.filename: zi for zi in infos}
         if "word/document.xml" not in by_name:
             raise FileError("not a DOCX file (word/document.xml is missing)")
@@ -179,7 +217,13 @@ def extract_docx(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | N
             for name in sorted(n for n in by_name if test(n)):
                 try:
                     blocks = _xml_blocks(_read_part(z, by_name[name], lim, used), lim, deadline)
-                except (zipfile.BadZipFile, EOFError, OSError, RuntimeError, NotImplementedError) as exc:
+                except (
+                    zipfile.BadZipFile,
+                    EOFError,
+                    OSError,
+                    RuntimeError,
+                    NotImplementedError,
+                ) as exc:
                     raise FileError(f"the DOCX part {name!r} cannot be read: {exc}") from exc
                 if blocks:
                     sections.append((label, "\n".join(blocks)))
@@ -216,7 +260,9 @@ def _open_pdf(path: str | Path, lim: Limits):
             try:
                 ok = reader.decrypt("")
             except Exception as exc:  # unsupported algorithm (needs cryptography), wrong key
-                raise FileError(f"the PDF is encrypted and cannot be opened without a password ({exc})") from exc
+                raise FileError(
+                    f"the PDF is encrypted and cannot be opened without a password ({exc})"
+                ) from exc
             if not ok:
                 raise FileError("the PDF is encrypted with a password; not read")
         n = len(reader.pages)
@@ -227,7 +273,9 @@ def _open_pdf(path: str | Path, lim: Limits):
     return reader, n
 
 
-def extract_pdf(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> tuple[Extraction, list[int]]:
+def extract_pdf(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> tuple[Extraction, list[int]]:
     """Text of every page, page by page. A damaged page is skipped with a warning; pages without
     text are listed in the second result (a scanned page: OCR may read it)."""
     reader, n = _open_pdf(path, lim)
@@ -258,8 +306,9 @@ def extract_pdf(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | No
     return out, scanned
 
 
-def pdf_page_images(path: str | Path, pages: list[int], lim: Limits = DEFAULT,
-                    deadline: Deadline | None = None) -> tuple[dict[int, list], list[str]]:
+def pdf_page_images(
+    path: str | Path, pages: list[int], lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> tuple[dict[int, list], list[str]]:
     """Embedded page images of the given 1-based pages, as PIL images. A page whose image cannot be
     extracted (or claims too many pixels) is left out and named in the warnings."""
     reader, n = _open_pdf(path, lim)
@@ -282,7 +331,9 @@ def pdf_page_images(path: str | Path, pages: list[int], lim: Limits = DEFAULT,
         if imgs:
             got[no] = imgs
     if len(pages) > lim.ocr_pdf_images:
-        warn.append(f"taranmış {len(pages)} sayfadan ilk {lim.ocr_pdf_images} tanesi OCR'a gitti (sınır)")
+        warn.append(
+            f"taranmış {len(pages)} sayfadan ilk {lim.ocr_pdf_images} tanesi OCR'a gitti (sınır)"
+        )
     return got, warn
 
 

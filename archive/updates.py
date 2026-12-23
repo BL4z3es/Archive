@@ -24,15 +24,21 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
-from datetime import date, datetime
 
 from archive import dates as _dates
 
 TAG_TR = "(daha yeni bilgi var: {d})"
 TAG_EN = "(newer information exists: {d})"
 _FORGED = re.compile(r"\((daha yeni bilgi var|newer information exists):", re.I)
-SINGLE_ATTRS = {"home", "address", "phone", "email", "status"}  # one value at a time: a plain statement is enough
+SINGLE_ATTRS = {
+    "home",
+    "address",
+    "phone",
+    "email",
+    "status",
+}  # one value at a time: a plain statement is enough
 MAX_BACK_DAYS = 45  # "a month ago" style words move a statement's day back at most this far
 
 
@@ -71,36 +77,55 @@ _HEDGE_EN = re.compile(
     r"planned|going to|gonna|will|want|wants|wanna|wanted|thinking|considering|consider|dream|dreaming|someday|"
     r"soon|probably|supposed|applying|applied|apply|interested|looking for|looking to|tempted|used to|ever|"
     r"never|whether|rumou?r|joke|kidding|jk|lol|about to|intend|intending|proposed|if only)\b|'ll\b|'d\b",
-    re.I)
+    re.I,
+)
 _PRE_EN = re.compile(
     r"\b(?:said|says|say|told|tells|tell|think|thinks|thought|believe|believes|heard|hear|know|knows|knew|"
     r"asked|asks|ask|wonder|whether|that|because|when|while|although|though|until|imagine|suppose|pretend|"
     r"guess|assume|he|she|they|him|her|them|his|their|someone|everyone|people|apparently|supposedly|"
-    r"reportedly|article|according|quote|quoted|forgot|remember|remembered)\b", re.I)
+    r"reportedly|article|according|quote|quoted|forgot|remember|remembered)\b",
+    re.I,
+)
 _QUESTION_EN = re.compile(
     r"^\s*(?:do|does|did|are|is|am|was|were|have|has|had|can|could|will|would|should|what|where|when|who|why|how|which)\b",
-    re.I)
+    re.I,
+)
 _MULTI_EN = re.compile(
     r"\b(?:also|too|as well|second|another|other|both|part[- ]time|(?:on|at|during) (?:the )?weekends?|on the side|besides|additionally|"
-    r"in addition|plus|either|alongside|freelanc\w*|sometimes|occasionally|visiting|visit|vacation|holiday)\b", re.I)
+    r"in addition|plus|either|alongside|freelanc\w*|sometimes|occasionally|visiting|visit|vacation|holiday)\b",
+    re.I,
+)
 _PAST_EN = re.compile(
     r"\b(?:(?:months?|years?|decades?)\s+ago|in\s+(?:19|20)\d\d|when i was|as a (?:kid|child|teen|teenager)|"
-    r"back in|last year|in college|growing up|years|childhood)\b", re.I)
+    r"back in|last year|in college|growing up|years|childhood)\b",
+    re.I,
+)
 
 _HEDGE_TR = re.compile(
     r"(?<!\w)(?:belki|galiba|sanırım|herhalde|muhtemelen|olabilir|keşke|eğer|şayet|istiyorum|istiyoruz|istiyordum|"
     r"düşünüyorum|düşünüyoruz|planlıyorum|planlıyoruz|umuyorum|umarım|hayal|dedi|dediler|diyor|söyledi|söylüyor|"
     r"sanıyor|zannediyor|eskiden|önceden|çocukken|küçükken|bir zamanlar|olursa|olsa|rüya|şaka)(?!\w)"
-    r"|\w+(?:acağ|eceğ|acak|ecek|malı|meli|sam|sem|mayı|meyi|mağı|meği)\w*", re.I)
-_PRE_TR = re.compile(r"(?<!\w)(?:dedi|dediler|diyor|söyledi|söylüyor|sanıyor|zannediyor|biliyor|çünkü|eğer|ki|"
-                     r"o|onlar|annem|babam|kardeşim|ablam|abim|arkadaşım|eşim|sevgilim|komşum|müdürüm)(?!\w)", re.I)
+    r"|\w+(?:acağ|eceğ|acak|ecek|malı|meli|sam|sem|mayı|meyi|mağı|meği)\w*",
+    re.I,
+)
+_PRE_TR = re.compile(
+    r"(?<!\w)(?:dedi|dediler|diyor|söyledi|söylüyor|sanıyor|zannediyor|biliyor|çünkü|eğer|ki|"
+    r"o|onlar|annem|babam|kardeşim|ablam|abim|arkadaşım|eşim|sevgilim|komşum|müdürüm)(?!\w)",
+    re.I,
+)
 _QUESTION_TR = re.compile(
     r"(?<!\w)(?:m[ıiuü]|m[ıiuü]s[ıiuü]n|m[ıiuü]s[ıiuü]n[ıiuü]z|m[ıiuü]y[ıiuü]m|m[ıiuü]y[ıiuü]z|m[ıiuü]yd[ıiuü]|"
-    r"nerede|nereye|nereden|neden|nasıl|hangi|kim|ne zaman|niçin|kaç)(?!\w)", re.I)
+    r"nerede|nereye|nereden|neden|nasıl|hangi|kim|ne zaman|niçin|kaç)(?!\w)",
+    re.I,
+)
 _MULTI_TR = re.compile(
     r"(?<![\w'’])(?:da|de)(?![\w'’])|(?<!\w)(?:ayrıca|aynı zamanda|bir de|hem|ikinci|diğer|yarı zamanlı|"
-    r"part[- ]time|hafta sonları|ek olarak|başka)(?!\w)", re.I)
-_PAST_TR = re.compile(r"(?:(?:ay|yıl|sene)\s+önce|(?:19|20)\d\d|geçen (?:yıl|sene)|lisedeyken|üniversitedeyken)", re.I)
+    r"part[- ]time|hafta sonları|ek olarak|başka)(?!\w)",
+    re.I,
+)
+_PAST_TR = re.compile(
+    r"(?:(?:ay|yıl|sene)\s+önce|(?:19|20)\d\d|geçen (?:yıl|sene)|lisedeyken|üniversitedeyken)", re.I
+)
 
 _CUE_EN = re.compile(r"\b(?:now|no longer|anymore|recently|newly|new|finally|updated?)\b", re.I)
 _CUE_TR = re.compile(r"(?<!\w)(?:artık|yeni)(?!\w)", re.I)
@@ -115,20 +140,68 @@ _EMAIL = r"(?P<v>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)"
 _SUBJ = r"\b(?i:I|we)\b(?:'m|'re|'ve|'d)?"
 _NEG = r"(?P<neg>(?i:(?:do not|don't|didn't|did not|never|not|no longer)\s+))?"
 _ADV = r"(?:(?i:currently|now|still|just|recently|finally|officially|really|also|actually|right now|then)\s+)*"
-_EVENT = (r"meeting|appointment|interview|exam|flight|concert|party|wedding|trip|deadline|presentation|dinner|"
-          r"lunch|call|class|game|match|recital|conference|surgery|delivery|check-?up|graduation|ceremony|test|"
-          r"session|reservation|booking|shift|training|workshop|visit|screening|rehearsal|practice")
-_EVENT_TR = (r"toplantı|randevu|sınav|mülakat|uçuş|konser|parti|düğün|ders|maç|görüşme|etkinlik|sunum|"
-             r"yemek|toplantımız|ameliyat|seans|rezervasyon|tören|mezuniyet|kurs|antrenman")
+_EVENT = (
+    r"meeting|appointment|interview|exam|flight|concert|party|wedding|trip|deadline|presentation|dinner|"
+    r"lunch|call|class|game|match|recital|conference|surgery|delivery|check-?up|graduation|ceremony|test|"
+    r"session|reservation|booking|shift|training|workshop|visit|screening|rehearsal|practice"
+)
+_EVENT_TR = (
+    r"toplantı|randevu|sınav|mülakat|uçuş|konser|parti|düğün|ders|maç|görüşme|etkinlik|sunum|"
+    r"yemek|toplantımız|ameliyat|seans|rezervasyon|tören|mezuniyet|kurs|antrenman"
+)
 _STATUS_EN = r"single|married|engaged|divorced|widowed|separated"
 _PET_EN = r"dog|cat|puppy|kitten|parrot|rabbit|hamster|horse|bird|fish|turtle|guinea pig"
-_PET_TR = {"köpeğ": "dog", "köpek": "dog", "kedi": "cat", "papağan": "parrot", "tavşan": "rabbit", "hamster": "hamster",
-           "balık": "fish", "kuş": "bird", "kaplumbağa": "turtle"}
-_STATUS_TR = {"bekar": "single", "evli": "married", "nişanlı": "engaged", "boşanmış": "divorced", "dul": "widowed",
-              "bekâr": "single"}
-_STOP_VALUES = {"i", "it", "this", "that", "there", "the", "my", "monday", "tuesday", "wednesday", "thursday",
-                "friday", "saturday", "sunday", "january", "february", "march", "april", "may", "june", "july",
-                "august", "september", "october", "november", "december", "mr", "mrs", "ms", "dr"}
+_PET_TR = {
+    "köpeğ": "dog",
+    "köpek": "dog",
+    "kedi": "cat",
+    "papağan": "parrot",
+    "tavşan": "rabbit",
+    "hamster": "hamster",
+    "balık": "fish",
+    "kuş": "bird",
+    "kaplumbağa": "turtle",
+}
+_STATUS_TR = {
+    "bekar": "single",
+    "evli": "married",
+    "nişanlı": "engaged",
+    "boşanmış": "divorced",
+    "dul": "widowed",
+    "bekâr": "single",
+}
+_STOP_VALUES = {
+    "i",
+    "it",
+    "this",
+    "that",
+    "there",
+    "the",
+    "my",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "mr",
+    "mrs",
+    "ms",
+    "dr",
+}
 
 
 def _en_value(v: str, after: str) -> str | None:
@@ -155,12 +228,18 @@ def _when_norm(text: str, day: date) -> str | None:
     if refs:
         d = refs[0].day.isoformat()
     else:
-        m = re.search(r"(?<!\w)(" + "|".join(sorted([*_WD, *_WD_TR], key=len, reverse=True)) + r")(?!\w)", low)
+        m = re.search(
+            r"(?<!\w)(" + "|".join(sorted([*_WD, *_WD_TR], key=len, reverse=True)) + r")(?!\w)", low
+        )
         if m:
             d = f"wd{_WD.get(m.group(1), _WD_TR.get(m.group(1)))}"
     t = ""
-    m = (re.search(r"(?<!\d)(\d{1,2})[:.](\d{2})\s*(am|pm)?", low) or re.search(r"(?<!\d)(\d{1,2})()\s*(am|pm)\b", low)
-         or re.search(r"saat\s+(\d{1,2})()()", low) or re.search(r"\bat\s+(\d{1,2})()()(?![\d:])", low))
+    m = (
+        re.search(r"(?<!\d)(\d{1,2})[:.](\d{2})\s*(am|pm)?", low)
+        or re.search(r"(?<!\d)(\d{1,2})()\s*(am|pm)\b", low)
+        or re.search(r"saat\s+(\d{1,2})()()", low)
+        or re.search(r"\bat\s+(\d{1,2})()()(?![\d:])", low)
+    )
     if m:
         h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
         if ap == "pm" and h < 12:
@@ -197,103 +276,377 @@ def _p(pat: str) -> re.Pattern[str]:
 
 _EN: list[tuple[str, re.Pattern[str], str]] = [
     # home
-    ("home_live", _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:live|living|reside|residing|settled|staying|based|located)\s+"
-                     rf"{_ADV}(?:(?i:right now|here)\s+)?(?i:in|at|near)\s+{V_EN}"), "home"),
-    ("home_move", _p(rf"{_SUBJ}\s+(?:(?i:have|has)\s+)?{_ADV}(?i:moved|relocated|migrated|settled)\s+(?:(?i:house|out)\s+)?"
-                     rf"(?i:to|into)\s+{V_EN}"), "home"),
-    ("home_gone", _p(rf"{_SUBJ}\s+(?P<neg>(?i:no longer))\s+(?i:live|living|reside|residing|based)\s+(?i:in|at)\s+{V_EN}"), "home"),
-    ("home_any", _p(rf"{_SUBJ}\s+{_ADV}(?i:moved|relocated)\s+(?i:house|out|again|(?:to|into) (?:a|an|our|my) new "
-                    rf"(?:place|apartment|flat|house|city|home|town|neighbou?rhood|country|condo))"
-                    rf"(?=\s*$|\s+(?i:last|this|yesterday|recently|today|and|in the)\b)"), "home"),
+    (
+        "home_live",
+        _p(
+            rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:live|living|reside|residing|settled|staying|based|located)\s+"
+            rf"{_ADV}(?:(?i:right now|here)\s+)?(?i:in|at|near)\s+{V_EN}"
+        ),
+        "home",
+    ),
+    (
+        "home_move",
+        _p(
+            rf"{_SUBJ}\s+(?:(?i:have|has)\s+)?{_ADV}(?i:moved|relocated|migrated|settled)\s+(?:(?i:house|out)\s+)?"
+            rf"(?i:to|into)\s+{V_EN}"
+        ),
+        "home",
+    ),
+    (
+        "home_gone",
+        _p(
+            rf"{_SUBJ}\s+(?P<neg>(?i:no longer))\s+(?i:live|living|reside|residing|based)\s+(?i:in|at)\s+{V_EN}"
+        ),
+        "home",
+    ),
+    (
+        "home_any",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:moved|relocated)\s+(?i:house|out|again|(?:to|into) (?:a|an|our|my) new "
+            rf"(?:place|apartment|flat|house|city|home|town|neighbou?rhood|country|condo))"
+            rf"(?=\s*$|\s+(?i:last|this|yesterday|recently|today|and|in the)\b)"
+        ),
+        "home",
+    ),
     ("home_any2", _p(rf"{_SUBJ}\s+(?:(?i:have|has)\s+)?{_ADV}(?i:moved|relocated)\s*$"), "home"),
-    ("address", _p(r"(?i:\bmy\s+(?:new\s+|current\s+|old\s+)?(?:home\s+)?address\s+is\s+(?:now\s+)?)(?P<v>\S[^.!?;]{4,})"), "address"),
+    (
+        "address",
+        _p(
+            r"(?i:\bmy\s+(?:new\s+|current\s+|old\s+)?(?:home\s+)?address\s+is\s+(?:now\s+)?)(?P<v>\S[^.!?;]{4,})"
+        ),
+        "address",
+    ),
     # workplace
-    ("work_at", _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:work|working|employed)\s+{_ADV}(?i:at|for)\s+{V_EN}"), "workplace"),
-    ("work_start", _p(rf"{_SUBJ}\s+{_ADV}(?i:started|begun|began|start|starting)\s+(?i:working|work)\s+(?i:at|for)\s+{V_EN}"), "workplace"),
-    ("work_job", _p(rf"{_SUBJ}\s+{_ADV}(?i:got|landed|found|started|have|accepted)\s+(?i:a|my)\s+(?i:new\s+)?(?i:job|position|role)\s+"
-                    rf"(?i:at|with|for)\s+{V_EN}"), "workplace"),
+    (
+        "work_at",
+        _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:work|working|employed)\s+{_ADV}(?i:at|for)\s+{V_EN}"),
+        "workplace",
+    ),
+    (
+        "work_start",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:started|begun|began|start|starting)\s+(?i:working|work)\s+(?i:at|for)\s+{V_EN}"
+        ),
+        "workplace",
+    ),
+    (
+        "work_job",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:got|landed|found|started|have|accepted)\s+(?i:a|my)\s+(?i:new\s+)?(?i:job|position|role)\s+"
+            rf"(?i:at|with|for)\s+{V_EN}"
+        ),
+        "workplace",
+    ),
     ("work_left", _p(rf"{_SUBJ}\s+(?i:left|quit|resigned from)\s+{V_EN}"), "workplace"),
-    ("work_gone", _p(rf"{_SUBJ}\s+(?P<neg>(?i:no longer))\s+(?i:work|working|employed)\s+(?i:at|for)\s+{V_EN}"), "workplace"),
-    ("work_any", _p(rf"{_SUBJ}\s+{_ADV}(?i:switched|changed)\s+(?i:jobs|my job|companies|employers)\b"), "workplace"),
-    ("work_any2", _p(rf"{_SUBJ}\s+{_ADV}(?i:got|landed|found|started)\s+(?i:a\s+)?new\s+(?i:job)\b(?!\s+(?i:at|with|for)\s+[A-Z])"), "workplace"),
+    (
+        "work_gone",
+        _p(
+            rf"{_SUBJ}\s+(?P<neg>(?i:no longer))\s+(?i:work|working|employed)\s+(?i:at|for)\s+{V_EN}"
+        ),
+        "workplace",
+    ),
+    (
+        "work_any",
+        _p(rf"{_SUBJ}\s+{_ADV}(?i:switched|changed)\s+(?i:jobs|my job|companies|employers)\b"),
+        "workplace",
+    ),
+    (
+        "work_any2",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:got|landed|found|started)\s+(?i:a\s+)?new\s+(?i:job)\b(?!\s+(?i:at|with|for)\s+[A-Z])"
+        ),
+        "workplace",
+    ),
     ("work_any3", _p(rf"{_SUBJ}\s+(?i:quit|left)\s+my\s+(?i:job)\b"), "workplace"),
-    ("occ_as", _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:work|working)\s+(?i:as)\s+(?i:an?|the)\s+(?P<v>[A-Za-z][A-Za-z -]{{2,40}}?)"
-                 rf"(?=\s+(?i:at|for|in|and|but|now|with)\b|\s*$)"), "occupation"),
-    ("occ_promo", _p(rf"{_SUBJ}\s+(?:(?i:have been|got)\s+)?(?i:promoted)\s+(?i:to)\s+(?i:an?|the)?\s*(?P<v>[A-Za-z][A-Za-z -]{{2,40}}?)(?=\s*$)"), "occupation"),
+    (
+        "occ_as",
+        _p(
+            rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:work|working)\s+(?i:as)\s+(?i:an?|the)\s+(?P<v>[A-Za-z][A-Za-z -]{{2,40}}?)"
+            rf"(?=\s+(?i:at|for|in|and|but|now|with)\b|\s*$)"
+        ),
+        "occupation",
+    ),
+    (
+        "occ_promo",
+        _p(
+            rf"{_SUBJ}\s+(?:(?i:have been|got)\s+)?(?i:promoted)\s+(?i:to)\s+(?i:an?|the)?\s*(?P<v>[A-Za-z][A-Za-z -]{{2,40}}?)(?=\s*$)"
+        ),
+        "occupation",
+    ),
     # school
-    ("school_study", _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:study|studying|attend|attending)\s+{_ADV}(?i:at|in)\s+{V_EN}"), "school"),
-    ("school_student", _p(rf"{_SUBJ}\s+{_ADV}(?i:am|are|'m|'re)?\s*{_ADV}(?i:an?)\s+(?i:student|freshman|sophomore|junior|senior|grad student|"
-                          rf"phd student|undergrad)\s+(?i:at|in)\s+{V_EN}"), "school"),
+    (
+        "school_study",
+        _p(
+            rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:study|studying|attend|attending)\s+{_ADV}(?i:at|in)\s+{V_EN}"
+        ),
+        "school",
+    ),
+    (
+        "school_student",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:am|are|'m|'re)?\s*{_ADV}(?i:an?)\s+(?i:student|freshman|sophomore|junior|senior|grad student|"
+            rf"phd student|undergrad)\s+(?i:at|in)\s+{V_EN}"
+        ),
+        "school",
+    ),
     ("school_go", _p(rf"{_SUBJ}\s+{_NEG}{_ADV}(?i:go|going)\s+(?i:to)\s+{V_EN}"), "school"),
-    ("school_transfer", _p(rf"{_SUBJ}\s+(?:(?i:have|has)\s+)?{_ADV}(?i:transferred|enrolled|switched)\s+(?:(?i:schools?|universities|colleges)\s*)?(?i:to|at|in)\s+{V_EN}"), "school"),
+    (
+        "school_transfer",
+        _p(
+            rf"{_SUBJ}\s+(?:(?i:have|has)\s+)?{_ADV}(?i:transferred|enrolled|switched)\s+(?:(?i:schools?|universities|colleges)\s*)?(?i:to|at|in)\s+{V_EN}"
+        ),
+        "school",
+    ),
     # phone, email
-    ("phone", _p(r"(?i:\bmy\s+(?P<q>work |home |office |personal |cell |mobile |landline |new |current |old )?"
-                 r"(?P<q2>work |home |office |personal |cell |mobile |landline |new |current |old )?"
-                 r"(?:(?:phone|cell|mobile|telephone)\s*)?(?:number|phone|cell|mobile)\s+(?:is|:)\s*(?:now\s+)?)" + _PHONE), "phone"),
-    ("phone_new", _p(rf"{_SUBJ}\s+{_ADV}(?i:got|have|changed)\s+(?i:a new|my)\s+(?i:phone )?(?i:number)\s*(?i:to\b|[:,]|is\b)?\s*(?i:it's |it is |is )?"
-                     + _PHONE), "phone"),
-    ("email", _p(r"(?i:\bmy\s+(?P<q>work |personal |school |old |new |current )?(?P<q2>work |personal |school |old |new |current )?"
-                 r"e-?mail(?:\s+address)?\s+(?:is|:)\s*(?:now\s+)?)" + _EMAIL), "email"),
-    ("email_new", _p(rf"{_SUBJ}\s+{_ADV}(?i:changed|updated)\s+my\s+(?i:e-?mail(?: address)?)\s+(?i:to)\s+{_EMAIL}"), "email"),
-    ("email_new2", _p(rf"{_SUBJ}\s+(?i:got|have)\s+a\s+new\s+(?i:e-?mail(?: address)?)\s*[:,]?\s*(?i:it's |it is |is )?{_EMAIL}"), "email"),
+    (
+        "phone",
+        _p(
+            r"(?i:\bmy\s+(?P<q>work |home |office |personal |cell |mobile |landline |new |current |old )?"
+            r"(?P<q2>work |home |office |personal |cell |mobile |landline |new |current |old )?"
+            r"(?:(?:phone|cell|mobile|telephone)\s*)?(?:number|phone|cell|mobile)\s+(?:is|:)\s*(?:now\s+)?)"
+            + _PHONE
+        ),
+        "phone",
+    ),
+    (
+        "phone_new",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:got|have|changed)\s+(?i:a new|my)\s+(?i:phone )?(?i:number)\s*(?i:to\b|[:,]|is\b)?\s*(?i:it's |it is |is )?"
+            + _PHONE
+        ),
+        "phone",
+    ),
+    (
+        "email",
+        _p(
+            r"(?i:\bmy\s+(?P<q>work |personal |school |old |new |current )?(?P<q2>work |personal |school |old |new |current )?"
+            r"e-?mail(?:\s+address)?\s+(?:is|:)\s*(?:now\s+)?)" + _EMAIL
+        ),
+        "email",
+    ),
+    (
+        "email_new",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:changed|updated)\s+my\s+(?i:e-?mail(?: address)?)\s+(?i:to)\s+{_EMAIL}"
+        ),
+        "email",
+    ),
+    (
+        "email_new2",
+        _p(
+            rf"{_SUBJ}\s+(?i:got|have)\s+a\s+new\s+(?i:e-?mail(?: address)?)\s*[:,]?\s*(?i:it's |it is |is )?{_EMAIL}"
+        ),
+        "email",
+    ),
     # relationship
-    ("status_am", _p(rf"{_SUBJ}\s+(?:(?i:am|are)\s+)?{_NEG}{_ADV}(?P<v>(?i:{_STATUS_EN}))\b(?![\w-])"
-                     rf"(?!\s+(?i:to\s+(?:my|the|a|an|your|his|her|our)\b|in\b|with\b|minded|by\b|couple))"), "status"),
-    ("status_got", _p(rf"{_SUBJ}\s+{_ADV}(?i:got|become|became)\s+(?P<v>(?i:engaged|married|divorced|separated))\b"
-                      rf"(?!\s+(?i:to\s+(?:my|the|a|an)\b))"), "status"),
+    (
+        "status_am",
+        _p(
+            rf"{_SUBJ}\s+(?:(?i:am|are)\s+)?{_NEG}{_ADV}(?P<v>(?i:{_STATUS_EN}))\b(?![\w-])"
+            rf"(?!\s+(?i:to\s+(?:my|the|a|an|your|his|her|our)\b|in\b|with\b|minded|by\b|couple))"
+        ),
+        "status",
+    ),
+    (
+        "status_got",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:got|become|became)\s+(?P<v>(?i:engaged|married|divorced|separated))\b"
+            rf"(?!\s+(?i:to\s+(?:my|the|a|an)\b))"
+        ),
+        "status",
+    ),
     # pets
-    ("pet_now", _p(rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name)?\s+(?:(?i:is|are)\s+)?(?i:now)\s+(?i:called|named|)\s*{V_EN}"), "pet"),
-    ("pet_now2", _p(rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))'s\s+(?i:name)\s+(?i:is now|has changed to|is now called)\s+{V_EN}"), "pet"),
-    ("pet_rename", _p(rf"{_SUBJ}\s+{_ADV}(?i:renamed|changed)\s+(?i:my\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name)?\s*(?i:to|into)\s+{V_EN}"), "pet"),
-    ("pet_state", _p(rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name is|\s+is\s+(?i:called|named)|\s+(?i:called|named))\s+{V_EN}"), "pet"),
-    ("pet_have", _p(rf"{_SUBJ}\s+(?i:have|has|got|own)\s+an?\s+(?P<sp>(?i:{_PET_EN}))\s+(?i:called|named)\s+{V_EN}"), "pet"),
+    (
+        "pet_now",
+        _p(
+            rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name)?\s+(?:(?i:is|are)\s+)?(?i:now)\s+(?i:called|named|)\s*{V_EN}"
+        ),
+        "pet",
+    ),
+    (
+        "pet_now2",
+        _p(
+            rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))'s\s+(?i:name)\s+(?i:is now|has changed to|is now called)\s+{V_EN}"
+        ),
+        "pet",
+    ),
+    (
+        "pet_rename",
+        _p(
+            rf"{_SUBJ}\s+{_ADV}(?i:renamed|changed)\s+(?i:my\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name)?\s*(?i:to|into)\s+{V_EN}"
+        ),
+        "pet",
+    ),
+    (
+        "pet_state",
+        _p(
+            rf"(?i:\bmy\s+)(?P<sp>(?i:{_PET_EN}))(?:'s name is|\s+is\s+(?i:called|named)|\s+(?i:called|named))\s+{V_EN}"
+        ),
+        "pet",
+    ),
+    (
+        "pet_have",
+        _p(
+            rf"{_SUBJ}\s+(?i:have|has|got|own)\s+an?\s+(?P<sp>(?i:{_PET_EN}))\s+(?i:called|named)\s+{V_EN}"
+        ),
+        "pet",
+    ),
 ]
 _EVENT_EN_CHANGE = re.compile(
     rf"(?i:\b(?:the|my|our)\s+)(?P<t>(?i:(?:[a-z]+\s+){{0,2}}?(?:{_EVENT})))\s+"
     r"(?i:(?:has been|have been|was|is being|got|is now|is)\s+(?:moved|rescheduled|postponed|pushed|changed|delayed|shifted|brought forward|"
     r"pushed back|moved back|moved forward)\s*(?:back |forward )?(?:to|until|till|for)|is now (?:on|at|scheduled for)|"
-    r"has been moved|now (?:starts|is) (?:at|on))\s+(?P<when>.+)$")
+    r"has been moved|now (?:starts|is) (?:at|on))\s+(?P<when>.+)$"
+)
 _EVENT_EN_STATE = re.compile(
     rf"(?i:\b(?:the|my|our)\s+)(?P<t>(?i:(?:[a-z]+\s+){{0,2}}?(?:{_EVENT})))\s+(?i:is|starts|begins|will be|is scheduled)\s+"
-    r"(?i:(?:on|at|for|scheduled for)\s+)(?P<when>.+)$")
+    r"(?i:(?:on|at|for|scheduled for)\s+)(?P<when>.+)$"
+)
 
 _TR: list[tuple[str, re.Pattern[str], str]] = [
-    ("home_live", _p(rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:şu an|şimdi|hâlâ|halen|artık|yine|şuan|yeni)\s+)?(?:yaşıyorum|oturuyorum|yaşıyoruz|oturuyoruz)\b"), "home"),
-    ("home_move", _p(rf"{V_TR}(?:ya|ye|a|e|na|ne)\s+(?:\w+\s+){{0,3}}?(?:taşındım|taşındık|yerleştim|yerleştik)\b"), "home"),
-    ("home_gone", _p(rf"artık\s+{V_TR}(?:da|de|ta|te)\s+(?:yaşamıyorum|oturmuyorum|yaşamıyoruz)\b"), "home"),
-    ("address", _p(r"(?<!\w)(?:yeni\s+|eski\s+)?adresim\s*(?:artık\s+)?[:=]?\s*(?P<v>\S[^.!?;]{4,})"), "address"),
-    ("work_at", _p(rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:şu an|şimdi|hâlâ|halen|artık|yine|şuan)\s+)?(?:çalışıyorum|çalışıyoruz)\b"), "workplace"),
-    ("work_start", _p(rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:yeni|artık)\s+)?(?:çalışmaya başladım|işe başladım|çalışmaya başladık)\b"), "workplace"),
-    ("work_left", _p(rf"{V_TR}(?:dan|den|tan|ten)\s+(?:\w+\s+){{0,2}}?(?:ayrıldım|ayrıldık)\b"), "workplace"),
-    ("work_gone", _p(rf"artık\s+{V_TR}(?:da|de|ta|te)\s+(?:çalışmıyorum|çalışmıyoruz)\b"), "workplace"),
-    ("work_any", _p(r"(?<!\w)(?:iş değiştirdim|işten ayrıldım|yeni bir işe başladım|yeni işe başladım)(?!\w)"), "workplace"),
-    ("occ_as", _p(r"(?<!\w)(?P<v>[a-zçğışöü]{4,25})\s+olarak\s+(?:\w+\s+)?(?:çalışıyorum|çalışıyoruz)\b"), "occupation"),
-    ("school", _p(rf"{V_TR}(?:da|de|ta|te|nda|nde)\s+(?:(?:artık|yeni)\s+)?(?:okuyorum|okuyoruz)\b"), "school"),
-    ("school_nakil", _p(rf"{V_TR}(?:ya|ye|a|e|na|ne)\s+(?:\w+\s+){{0,2}}?(?:nakil oldum|geçtim|nakil olduk)\b"), "school"),
-    ("phone", _p(r"(?<!\w)(?P<q>iş |ev |ofis |işyeri )?(?:yeni |eski )?(?:cep |telefon )?(?:telefon numaram|numaram|telefonum|cep telefonum)\w*\s*"
-                 r"(?:artık\s+|şu\s+)?[:=]?\s*" + _PHONE), "phone"),
-    ("email", _p(r"(?<!\w)(?P<q>iş |okul |kişisel )?(?:yeni |eski )?(?:e-?posta|mail)(?: adresim|m|im)?\w*\s*(?:artık\s+|şu\s+)?[:=]?\s*" + _EMAIL), "email"),
-    ("status_state", _p(r"(?<!\w)(?P<v>bekar|bekâr|evli|nişanlı|boşanmış|dul)(?:ım|im|um|üm|yım|yim|yum|yüm|ız|iz|uz|üz|yız|yiz)(?!\w)"), "status"),
-    ("status_got", _p(r"(?<!\w)(?P<v>evlendim|evlendik|nişanlandım|nişanlandık|boşandım|boşandık)(?!\w)"), "status"),
-    ("status_gone", _p(r"(?<!\w)artık\s+(?P<v>bekar|bekâr|evli|nişanlı)\s+değilim(?!\w)"), "status"),
-    ("pet_name", _p(rf"(?<!\w)(?P<sp>{'|'.join(_PET_TR)})\w*\s+adı\s+(?:artık\s+)?(?P<v>[a-zçğışöü]+)(?!\w)"), "pet"),
-    ("pet_change", _p(rf"(?<!\w)(?P<sp>{'|'.join(_PET_TR)})\w*\s+adını\s+(?P<v>[a-zçğışöü]+)\s+(?:olarak\s+değiştirdim|yaptım|koydum|yaptık|koyduk)"), "pet"),
+    (
+        "home_live",
+        _p(
+            rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:şu an|şimdi|hâlâ|halen|artık|yine|şuan|yeni)\s+)?(?:yaşıyorum|oturuyorum|yaşıyoruz|oturuyoruz)\b"
+        ),
+        "home",
+    ),
+    (
+        "home_move",
+        _p(
+            rf"{V_TR}(?:ya|ye|a|e|na|ne)\s+(?:\w+\s+){{0,3}}?(?:taşındım|taşındık|yerleştim|yerleştik)\b"
+        ),
+        "home",
+    ),
+    (
+        "home_gone",
+        _p(rf"artık\s+{V_TR}(?:da|de|ta|te)\s+(?:yaşamıyorum|oturmuyorum|yaşamıyoruz)\b"),
+        "home",
+    ),
+    (
+        "address",
+        _p(r"(?<!\w)(?:yeni\s+|eski\s+)?adresim\s*(?:artık\s+)?[:=]?\s*(?P<v>\S[^.!?;]{4,})"),
+        "address",
+    ),
+    (
+        "work_at",
+        _p(
+            rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:şu an|şimdi|hâlâ|halen|artık|yine|şuan)\s+)?(?:çalışıyorum|çalışıyoruz)\b"
+        ),
+        "workplace",
+    ),
+    (
+        "work_start",
+        _p(
+            rf"{V_TR}(?:da|de|ta|te)\s+(?:(?:yeni|artık)\s+)?(?:çalışmaya başladım|işe başladım|çalışmaya başladık)\b"
+        ),
+        "workplace",
+    ),
+    (
+        "work_left",
+        _p(rf"{V_TR}(?:dan|den|tan|ten)\s+(?:\w+\s+){{0,2}}?(?:ayrıldım|ayrıldık)\b"),
+        "workplace",
+    ),
+    (
+        "work_gone",
+        _p(rf"artık\s+{V_TR}(?:da|de|ta|te)\s+(?:çalışmıyorum|çalışmıyoruz)\b"),
+        "workplace",
+    ),
+    (
+        "work_any",
+        _p(
+            r"(?<!\w)(?:iş değiştirdim|işten ayrıldım|yeni bir işe başladım|yeni işe başladım)(?!\w)"
+        ),
+        "workplace",
+    ),
+    (
+        "occ_as",
+        _p(r"(?<!\w)(?P<v>[a-zçğışöü]{4,25})\s+olarak\s+(?:\w+\s+)?(?:çalışıyorum|çalışıyoruz)\b"),
+        "occupation",
+    ),
+    (
+        "school",
+        _p(rf"{V_TR}(?:da|de|ta|te|nda|nde)\s+(?:(?:artık|yeni)\s+)?(?:okuyorum|okuyoruz)\b"),
+        "school",
+    ),
+    (
+        "school_nakil",
+        _p(rf"{V_TR}(?:ya|ye|a|e|na|ne)\s+(?:\w+\s+){{0,2}}?(?:nakil oldum|geçtim|nakil olduk)\b"),
+        "school",
+    ),
+    (
+        "phone",
+        _p(
+            r"(?<!\w)(?P<q>iş |ev |ofis |işyeri )?(?:yeni |eski )?(?:cep |telefon )?(?:telefon numaram|numaram|telefonum|cep telefonum)\w*\s*"
+            r"(?:artık\s+|şu\s+)?[:=]?\s*" + _PHONE
+        ),
+        "phone",
+    ),
+    (
+        "email",
+        _p(
+            r"(?<!\w)(?P<q>iş |okul |kişisel )?(?:yeni |eski )?(?:e-?posta|mail)(?: adresim|m|im)?\w*\s*(?:artık\s+|şu\s+)?[:=]?\s*"
+            + _EMAIL
+        ),
+        "email",
+    ),
+    (
+        "status_state",
+        _p(
+            r"(?<!\w)(?P<v>bekar|bekâr|evli|nişanlı|boşanmış|dul)(?:ım|im|um|üm|yım|yim|yum|yüm|ız|iz|uz|üz|yız|yiz)(?!\w)"
+        ),
+        "status",
+    ),
+    (
+        "status_got",
+        _p(r"(?<!\w)(?P<v>evlendim|evlendik|nişanlandım|nişanlandık|boşandım|boşandık)(?!\w)"),
+        "status",
+    ),
+    (
+        "status_gone",
+        _p(r"(?<!\w)artık\s+(?P<v>bekar|bekâr|evli|nişanlı)\s+değilim(?!\w)"),
+        "status",
+    ),
+    (
+        "pet_name",
+        _p(
+            rf"(?<!\w)(?P<sp>{'|'.join(_PET_TR)})\w*\s+adı\s+(?:artık\s+)?(?P<v>[a-zçğışöü]+)(?!\w)"
+        ),
+        "pet",
+    ),
+    (
+        "pet_change",
+        _p(
+            rf"(?<!\w)(?P<sp>{'|'.join(_PET_TR)})\w*\s+adını\s+(?P<v>[a-zçğışöü]+)\s+(?:olarak\s+değiştirdim|yaptım|koydum|yaptık|koyduk)"
+        ),
+        "pet",
+    ),
 ]
 _EVENT_TR_CHANGE = re.compile(
-    rf"^(?:benim\s+|bizim\s+)?(?P<t>{_EVENT_TR})\w*\s+(?P<when>.+?)\s*(?:ertelendi|alındı|değişti|çekildi|kaydırıldı|aktarıldı|ileri alındı|geri alındı)$")
-_EVENT_TR_STATE = re.compile(
-    rf"^(?:benim\s+|bizim\s+)?(?P<t>{_EVENT_TR})\w*\s+(?P<when>.+?)$")
+    rf"^(?:benim\s+|bizim\s+)?(?P<t>{_EVENT_TR})\w*\s+(?P<when>.+?)\s*(?:ertelendi|alındı|değişti|çekildi|kaydırıldı|aktarıldı|ileri alındı|geri alındı)$"
+)
+_EVENT_TR_STATE = re.compile(rf"^(?:benim\s+|bizim\s+)?(?P<t>{_EVENT_TR})\w*\s+(?P<when>.+?)$")
 
 
 # ============================================================== extraction
 _SENT = re.compile(r"(?<=[.!?])\s+|\n+")
-_CLAUSE = re.compile(r"\s*[,;]\s*|:\s+(?=(?:I|we|We|I'm|I've)\b)|\s+(?:but|then)\s+|\s+and\s+(?=(?:I|we|now|just|then|I'm|I've|we're|we've)\b)|\s+[—–]\s+| - ")
-_LEAD_EN = re.compile(r"^(?:(?:and|so|well|yeah|oh|hey|btw|anyway|actually|update|news|ok|okay|yes|hi|hello|also)\W+)*(?:I|we|We)\b")
-_BARE_EN = re.compile(r"^(?:(?:now|just|recently|finally|currently|then)\s+)*(?:work|working|live|living|moved|relocated|started|study|studying)\b", re.I)
+_CLAUSE = re.compile(
+    r"\s*[,;]\s*|:\s+(?=(?:I|we|We|I'm|I've)\b)|\s+(?:but|then)\s+|\s+and\s+(?=(?:I|we|now|just|then|I'm|I've|we're|we've)\b)|\s+[—–]\s+| - "
+)
+_LEAD_EN = re.compile(
+    r"^(?:(?:and|so|well|yeah|oh|hey|btw|anyway|actually|update|news|ok|okay|yes|hi|hello|also)\W+)*(?:I|we|We)\b"
+)
+_BARE_EN = re.compile(
+    r"^(?:(?:now|just|recently|finally|currently|then)\s+)*(?:work|working|live|living|moved|relocated|started|study|studying)\b",
+    re.I,
+)
 _QUOTES = '"“”«»'
-_BACK_RE = re.compile(r"\b(?:yesterday|last (?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
-                      r"(?:\d{1,2}|a|an|one|two|three|four|a couple of|a few|several)\s+(?:days?|weeks?)\s+ago)\b"
-                      r"|(?<!\w)(?:dün|geçen (?:hafta|ay)|\d{1,2}\s+(?:gün|hafta)\s+önce)(?!\w)", re.I)
+_BACK_RE = re.compile(
+    r"\b(?:yesterday|last (?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"(?:\d{1,2}|a|an|one|two|three|four|a couple of|a few|several)\s+(?:days?|weeks?)\s+ago)\b"
+    r"|(?<!\w)(?:dün|geçen (?:hafta|ay)|\d{1,2}\s+(?:gün|hafta)\s+önce)(?!\w)",
+    re.I,
+)
 
 
 def _back_days(sent: str, day: date) -> int:
@@ -333,13 +686,25 @@ def _claims_en(clause: str, sent: str, day: date) -> list[Claim]:
             neg = (gd.get("neg") or "").strip().lower()
             if neg and neg != "no longer":
                 continue  # a plain negation says nothing about the new value
-            after = clause[m.end():]
+            after = clause[m.end() :]
             v = gd.get("v")
             a, kind, val, weak = attr, "state", None, False
             if name.endswith("_gone") or neg == "no longer":
                 kind = "retract"
-            elif name in ("home_move", "work_start", "work_job", "pet_now", "pet_now2", "pet_rename", "status_got",
-                          "school_transfer", "phone_new", "email_new", "email_new2", "occ_promo"):
+            elif name in (
+                "home_move",
+                "work_start",
+                "work_job",
+                "pet_now",
+                "pet_now2",
+                "pet_rename",
+                "status_got",
+                "school_transfer",
+                "phone_new",
+                "email_new",
+                "email_new2",
+                "occ_promo",
+            ):
                 kind = "change"
             elif name == "work_left":
                 kind = "retract"
@@ -362,11 +727,25 @@ def _claims_en(clause: str, sent: str, day: date) -> list[Claim]:
                 if len(val) < 7:
                     continue
                 q = " ".join(x for x in (gd.get("q"), gd.get("q2")) if x).lower()
-                a = "phone:" + ("work" if re.search(r"work|office", q) else "home" if re.search(r"home|landline", q) else "main")
+                a = "phone:" + (
+                    "work"
+                    if re.search(r"work|office", q)
+                    else "home"
+                    if re.search(r"home|landline", q)
+                    else "main"
+                )
             elif attr == "email":
                 val = v.lower()
                 q = " ".join(x for x in (gd.get("q"), gd.get("q2")) if x).lower()
-                a = "email:" + ("work" if "work" in q else "school" if "school" in q else "personal" if "personal" in q else "main")
+                a = "email:" + (
+                    "work"
+                    if "work" in q
+                    else "school"
+                    if "school" in q
+                    else "personal"
+                    if "personal" in q
+                    else "main"
+                )
             elif attr == "status":
                 val = v.lower()
                 if re.match(r"\s*(?:,\s*)?(?:and|&)\s+", after) and False:
@@ -376,18 +755,32 @@ def _claims_en(clause: str, sent: str, day: date) -> list[Claim]:
                 a = "pet:" + gd["sp"].lower().replace("puppy", "dog").replace("kitten", "cat")
             elif attr == "occupation":
                 val = _norm_value(v)
-                if val in ("it", "well", "hard", "much", "a team", "team", "freelancer") or len(val.split()) > 4:
+                if (
+                    val in ("it", "well", "hard", "much", "a team", "team", "freelancer")
+                    or len(val.split()) > 4
+                ):
                     continue
             else:
                 val = _en_value(v, after)
                 if val is None:
                     continue
                 if name == "school_go":
-                    if not re.search(r"school|college|universit|academy|institute|high|\buni\b|campus", val):
+                    if not re.search(
+                        r"school|college|universit|academy|institute|high|\buni\b|campus", val
+                    ):
                         weak = True
-                elif name == "school_transfer" and not re.search(r"school|college|universit|academy|institute|high|\buni\b", val):
+                elif name == "school_transfer" and not re.search(
+                    r"school|college|universit|academy|institute|high|\buni\b", val
+                ):
                     weak = True
-            if attr in ("home", "workplace", "school", "pet", "status", "occupation") and _PAST_EN.search(clause):
+            if attr in (
+                "home",
+                "workplace",
+                "school",
+                "pet",
+                "status",
+                "occupation",
+            ) and _PAST_EN.search(clause):
                 continue
             out.append(Claim(a, val, kind, _back_days(sent, day), weak, sent))
     if not out:
@@ -425,10 +818,21 @@ def _claims_tr(low: str, sent: str, day: date) -> list[Claim]:
             a, val = attr, None
             kind = _kind(low, m.end(), "state")
             if v:
-                v = re.sub(r"^(?:(?:artık|yeni|şu an|şuan|şimdi|geçen \w+|bu \w+|dün|bugün|ben|biz|hâlâ|halen|yine)\s+)+", "", v)
+                v = re.sub(
+                    r"^(?:(?:artık|yeni|şu an|şuan|şimdi|geçen \w+|bu \w+|dün|bugün|ben|biz|hâlâ|halen|yine)\s+)+",
+                    "",
+                    v,
+                )
             if name in ("home_gone", "work_gone", "status_gone", "work_left"):
                 kind = "retract"
-            elif name in ("home_move", "work_start", "work_any", "status_got", "school_nakil", "pet_change"):
+            elif name in (
+                "home_move",
+                "work_start",
+                "work_any",
+                "status_got",
+                "school_nakil",
+                "pet_change",
+            ):
                 kind = "change"
             if name == "work_any":
                 val = None
@@ -444,20 +848,43 @@ def _claims_tr(low: str, sent: str, day: date) -> list[Claim]:
                 val = _digits(v)
                 if len(val) < 7:
                     continue
-                a = "phone:" + ("work" if re.search(r"iş|ofis", gd.get("q") or "") else "home" if "ev" in (gd.get("q") or "") else "main")
+                a = "phone:" + (
+                    "work"
+                    if re.search(r"iş|ofis", gd.get("q") or "")
+                    else "home"
+                    if "ev" in (gd.get("q") or "")
+                    else "main"
+                )
             elif attr == "email":
                 val = v.lower()
-                a = "email:" + ("work" if "iş" in (gd.get("q") or "") else "school" if "okul" in (gd.get("q") or "") else "main")
+                a = "email:" + (
+                    "work"
+                    if "iş" in (gd.get("q") or "")
+                    else "school"
+                    if "okul" in (gd.get("q") or "")
+                    else "main"
+                )
             elif attr == "pet":
                 val = _norm_value(v)
-                a = "pet:" + _PET_TR.get(re.match(rf"(?:{'|'.join(_PET_TR)})", gd["sp"]).group(0), "pet")
+                a = "pet:" + _PET_TR.get(
+                    re.match(rf"(?:{'|'.join(_PET_TR)})", gd["sp"]).group(0), "pet"
+                )
             else:
                 val = _norm_value(re.sub(r"\s+", " ", v))
                 if val in ("o", "bu", "şu", "ben", "biz") or not val:
                     continue
-                if name == "school" and not re.search(r"üniversite|okul|lise|kolej|enstitü|akademi", val):
+                if name == "school" and not re.search(
+                    r"üniversite|okul|lise|kolej|enstitü|akademi", val
+                ):
                     pass
-            if attr in ("home", "workplace", "school", "pet", "status", "occupation") and _PAST_TR.search(low):
+            if attr in (
+                "home",
+                "workplace",
+                "school",
+                "pet",
+                "status",
+                "occupation",
+            ) and _PAST_TR.search(low):
                 continue
             out.append(Claim(a, val, kind, _back_days(sent, day), False, sent))
     if not out:
@@ -466,7 +893,9 @@ def _claims_tr(low: str, sent: str, day: date) -> list[Claim]:
             if m:
                 when = _when_norm(m.group("when"), day)
                 if when:
-                    out.append(Claim(f"event:{_norm_value(m.group('t'))}", when, kind, 0, False, sent))
+                    out.append(
+                        Claim(f"event:{_norm_value(m.group('t'))}", when, kind, 0, False, sent)
+                    )
                     break
     return out
 
@@ -476,9 +905,12 @@ _TRIGGER = re.compile(
     r"liv|resid|settle|stay|based|locat|mov|relocat|migrat|address|work|employ|start|began|begun|got|land|found|left|"
     r"quit|resign|switch|chang|promot|stud|attend|student|freshman|sophomore|junior|senior|go to|going to|transfer|"
     r"enroll|phone|cell|mobile|number|e-?mail|single|married|engaged|divorc|widow|separat|becom|became|renam|"
-    r"called|named|name|puppy|kitten|" + "|".join(re.escape(x) for x in sorted({*_EVENT.split("|"), *_PET_EN.split("|")})) +
-    r"|yaşıyor|oturuyor|taşın|yerleş|çalış|işe|ayrıl|iş değ|okuyor|nakil|geçtim|telefon|numara|posta|mail|adres|"
-    r"bekar|bekâr|evli|nişanl|boşan|dul|evlen|adı|adını|" + "|".join(sorted({*_EVENT_TR.split("|"), *_PET_TR})))
+    r"called|named|name|puppy|kitten|"
+    + "|".join(re.escape(x) for x in sorted({*_EVENT.split("|"), *_PET_EN.split("|")}))
+    + r"|yaşıyor|oturuyor|taşın|yerleş|çalış|işe|ayrıl|iş değ|okuyor|nakil|geçtim|telefon|numara|posta|mail|adres|"
+    r"bekar|bekâr|evli|nişanl|boşan|dul|evlen|adı|adını|"
+    + "|".join(sorted({*_EVENT_TR.split("|"), *_PET_TR}))
+)
 
 
 def extract(text: str, day: date | None = None) -> list[Claim]:
@@ -569,7 +1001,7 @@ def find_marks(stmts: list[Stmt]) -> list[Mark]:
             if c.value is None or c.kind == "retract" or c.weak:
                 continue
             best = None
-            for new in g[i + 1:]:
+            for new in g[i + 1 :]:
                 n = new.claim
                 if _eff(new) <= date.fromisoformat(old.day):
                     continue
@@ -583,10 +1015,25 @@ def find_marks(stmts: list[Stmt]) -> list[Mark]:
                     best = new
             if best is None:
                 continue
-            if any(x.claim.value == c.value and x.claim.kind != "retract" and x.order > best.order for x in g):
+            if any(
+                x.claim.value == c.value and x.claim.kind != "retract" and x.order > best.order
+                for x in g
+            ):
                 continue  # the old value was said again after the marker: nothing is outdated
-            marks.append(Mark(attr, who, old.sid, old.num, old.day, best.sid, best.num, best.day,
-                              c.sent, best.claim.sent))
+            marks.append(
+                Mark(
+                    attr,
+                    who,
+                    old.sid,
+                    old.num,
+                    old.day,
+                    best.sid,
+                    best.num,
+                    best.day,
+                    c.sent,
+                    best.claim.sent,
+                )
+            )
     marks.sort(key=lambda m: (m.old_day, m.old_sid, m.old_num, m.attr))
     return marks
 
@@ -601,7 +1048,9 @@ class UpdateIndex:
         self._cache: dict[str, tuple[Any, list[Stmt]]] = {}  # sid -> (token, statements)
         self._ext: dict[tuple[str, str], list[Claim]] = {}  # (text, day) -> claims
         self._marks: list[Mark] = []
-        self._by_id: dict[str, tuple[Mark, str]] = {}  # node id of the older statement -> (mark, tag)
+        self._by_id: dict[
+            str, tuple[Mark, str]
+        ] = {}  # node id of the older statement -> (mark, tag)
         self._parts: dict[str, list[str]] = {}
 
     # -- rows
@@ -610,7 +1059,8 @@ class UpdateIndex:
         if m.path is None:
             return {}
         rows = m.system.store.db.execute(
-            "SELECT sid, seq, rev, date FROM aio_sessions WHERE user = ? ORDER BY seq", (m.user,)).fetchall()
+            "SELECT sid, seq, rev, date FROM aio_sessions WHERE user = ? ORDER BY seq", (m.user,)
+        ).fetchall()
         return {sid: (seq, rev, d) for sid, seq, rev, d in rows}
 
     def _claims_of(self, text: str, day: str) -> list[Claim]:
@@ -672,9 +1122,17 @@ class UpdateIndex:
 
     def chains(self) -> list[dict]:
         """Current marks as plain data (no text)."""
-        return [{"speaker": k.who, "attribute": k.attr, "old": f"{k.old_sid}:{k.old_num:05d}",
-                 "new": f"{k.new_sid}:{k.new_num:05d}", "old_date": k.old_day, "new_date": k.new_day}
-                for k in self.marks()]
+        return [
+            {
+                "speaker": k.who,
+                "attribute": k.attr,
+                "old": f"{k.old_sid}:{k.old_num:05d}",
+                "new": f"{k.new_sid}:{k.new_num:05d}",
+                "old_date": k.old_day,
+                "new_date": k.new_day,
+            }
+            for k in self.marks()
+        ]
 
     def _node_id(self, sid: str, num: int, sent: str) -> str:
         """Id of the node (part) of turn `num` that holds the sentence."""
@@ -701,8 +1159,10 @@ class UpdateIndex:
             return None
         if not self._by_id and self._marks:
             for k in self._marks:
-                self._by_id.setdefault(self._node_id(k.old_sid, k.old_num, k.old_sent),
-                                       (k, self._node_id(k.new_sid, k.new_num, k.new_sent)))
+                self._by_id.setdefault(
+                    self._node_id(k.old_sid, k.old_num, k.old_sent),
+                    (k, self._node_id(k.new_sid, k.new_num, k.new_sent)),
+                )
         hit = self._by_id.get(node_id)
         return None if hit is None else (hit[1], hit[0].new_day)
 
@@ -712,7 +1172,9 @@ class UpdateIndex:
 
 
 # =============================================================== rendering
-_TR_HINT = re.compile(r"[çğışöüÇĞİŞÖÜ]|\b(?:ve|bir|bu|için|ben|artık|yeni|ama|çok|ile)\b")  # no re.I: "I" would match "ı"
+_TR_HINT = re.compile(
+    r"[çğışöüÇĞİŞÖÜ]|\b(?:ve|bir|bu|için|ben|artık|yeni|ama|çok|ile)\b"
+)  # no re.I: "I" would match "ı"
 
 
 def tag_for(text: str, day: str) -> str:
@@ -732,7 +1194,9 @@ def clean_node(node):
     return node if (t == node.text and lab == node.label) else replace(node, text=t, label=lab)
 
 
-def apply_default(lim, entries: list, blocks: dict, nodes: dict, used: int, budget: int, pins) -> int:
+def apply_default(
+    lim, entries: list, blocks: dict, nodes: dict, used: int, budget: int, pins
+) -> int:
     """Default rendering: add the note to every loaded turn that has a newer statement; bring in a
     newer turn that is not loaded when it fits. A turn that does not fit makes room only by
     displacing the lowest-ranked loaded turn (never a pin, a marked turn or a newer one). Nothing
@@ -767,7 +1231,7 @@ def apply_default(lim, entries: list, blocks: dict, nodes: dict, used: int, budg
                 ref = lim._ref(newer)
                 nb = render_node(nn, (), ref)
                 extra = (nn, nb, counter.count(nb + "\n"), ref)
-        for with_new in ([True, False] if extra else [False]):
+        for with_new in [True, False] if extra else [False]:
             need = tok - e.tokens + (extra[2] if with_new else 0)
             victim = None
             if used + need > budget:
@@ -796,7 +1260,9 @@ def apply_default(lim, entries: list, blocks: dict, nodes: dict, used: int, budg
     return used
 
 
-def compact_pass(lim, chosen: list[str], items: dict, tags: dict, make_item, assemble, budget: int, pinset) -> list[str]:
+def compact_pass(
+    lim, chosen: list[str], items: dict, tags: dict, make_item, assemble, budget: int, pinset
+) -> list[str]:
     """Compact pack: the same for the line rendering. `assemble(ids)` gives (blocks, text); a
     trial is kept only when the finished text, counted whole, is within the budget."""
     idx = lim.updates
@@ -817,7 +1283,7 @@ def compact_pass(lim, chosen: list[str], items: dict, tags: dict, make_item, ass
         if newer not in cur:
             nit = items.get(newer) or make_item(newer)
         done = False
-        for with_new in ([True, False] if nit else [False]):
+        for with_new in [True, False] if nit else [False]:
             for victim_ok in (False, True):
                 trial = list(cur)
                 if with_new:

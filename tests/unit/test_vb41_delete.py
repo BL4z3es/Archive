@@ -1,11 +1,13 @@
 """vB4.1 item 9: forget, edit, users; raw-byte proof."""
+
 import os
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
-import vb41_util as U  # noqa: E402
-import archive.vb3_aio as A  # noqa: E402
+import vb41_util as U
+
+import archive.vb3_aio as A
 
 PREV = {"embedder": "hashing", "context_index": "prev"}
 SECRET = "ZEBRAQ7731SECRET"
@@ -53,7 +55,9 @@ def test_ctx_prev_rebuild_equals_clean_build():
     # a memory that never saw the secret turn, same numbers: build with explicit numbers
     ref = U.mk(config=PREV)
     rows = [(n, w, t) for n, (w, t) in enumerate(tr) if n != 2]
-    ref._apply_change("s1", date="2023-05-08", remove=set(), insert=rows, create=True, next_i=6, rev=0)
+    ref._apply_change(
+        "s1", date="2023-05-08", remove=set(), insert=rows, create=True, next_i=6, rev=0
+    )
     a, b = U.dump(m), U.dump(ref)
     assert a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
     assert m.recall("locker plum") == ref.recall("locker plum")
@@ -66,7 +70,12 @@ def test_forget_first_and_last_turn_and_session():
     m.forget(ids=["s1:00000", "s1:00005"])
     assert [e.relation for e in st.edges_of("s1:00001", "in")] == ["in session"] or True
     assert not [e for e in st.edges_of("s1:00001", "in") if e.relation == "next"]
-    assert {n.split(":")[1] for n in st.node_ids() if n != "s1"} == {"00001", "00002", "00003", "00004"}
+    assert {n.split(":")[1] for n in st.node_ids() if n != "s1"} == {
+        "00001",
+        "00002",
+        "00003",
+        "00004",
+    }
     r = m.forget(sid="s1")
     assert r["sessions"] == 1 and st.count_nodes() == 0 and m.sessions() == []
     assert m.forget(sid="s1")["unknown"] == 1
@@ -132,8 +141,12 @@ def test_reindex_does_not_bring_text_back():
     n = m.reindex(d + "/b.db", context_index="off")
     assert n.system.store.text_search(SECRET, 5) == []
     assert [x[0] for x in n.system.store.node_ids() and n.sessions()] == ["s1"]
-    assert n.system.store.get_node("s1:00003") is not None and n.system.store.get_node("s1:00002") is None
-    n.close(); m.close()
+    assert (
+        n.system.store.get_node("s1:00003") is not None
+        and n.system.store.get_node("s1:00002") is None
+    )
+    n.close()
+    m.close()
     assert not U.raw_has(d + "/b.db", SECRET)
 
 
@@ -142,7 +155,9 @@ def test_second_index_is_purged_and_repaired():
     try:
         d = tempfile.mkdtemp()
         p = d + "/a.db"
-        m = U.mk(p, config={"embedder": "hashing", "second_embedder": "gemma", "context_index": "prev"})
+        m = U.mk(
+            p, config={"embedder": "hashing", "second_embedder": "gemma", "context_index": "prev"}
+        )
         _session(m)
         assert U.raw_has(p + ".second.sqlite3", SECRET)
         m.forget(ids=["s1:00002"])
@@ -154,11 +169,15 @@ def test_second_index_is_purged_and_repaired():
         m.close()
         # a crash between the two commits: the second file is behind -> repaired on open
         import sqlite3
+
         db = sqlite3.connect(p + ".second.sqlite3")
         db.execute("UPDATE aio_sessions SET rev = 0")
         db.execute("DELETE FROM nodes WHERE id = 's1:00004'")
-        db.commit(); db.close()
-        m = U.mk(p, config={"embedder": "hashing", "second_embedder": "gemma", "context_index": "prev"})
+        db.commit()
+        db.close()
+        m = U.mk(
+            p, config={"embedder": "hashing", "second_embedder": "gemma", "context_index": "prev"}
+        )
         assert m._second.system.store.get_node("s1:00004") is not None
         assert [r["rev"] for r in m._second._all_rows()] == [r["rev"] for r in m._all_rows()]
         m.forget(user="")  # everything
@@ -176,14 +195,20 @@ def test_users_isolated():
     tr = U.turns(8, 9, 15)
     for who, mem in (("alice", both), ("bob", both)):
         mem.add_session("2023-05-08", tr, sid=f"s-{who}", user=who)
-    both.add_session("2023-05-09", [("Ada", "bob only zxyfact about a purple trombone")], sid="b2", user="bob")
+    both.add_session(
+        "2023-05-09", [("Ada", "bob only zxyfact about a purple trombone")], sid="b2", user="bob"
+    )
     only.add_session("2023-05-08", tr, sid="s-alice")
     a, b = both.for_user("alice"), both.for_user("bob")
     # identical content, speaker names and texts, other ids
     assert [x[2] for x in a.sessions()] == [x[2] for x in b.sessions()][:1]
     ast, bst = a.system.store, b.system.store
     assert set(ast.node_ids()).isdisjoint(bst.node_ids())
-    assert ast.get_node("s-bob:00001") is None and ast.edges_of("s-bob:00001") == [] and ast.get_vector("s-bob:00001") is None
+    assert (
+        ast.get_node("s-bob:00001") is None
+        and ast.edges_of("s-bob:00001") == []
+        and ast.get_vector("s-bob:00001") is None
+    )
     assert ast.node_history("s-bob:00001") == [] and ast.access_history("s-bob:00001") == []
     # statistics: alice's search in a shared file equals her search in a file that has only her data
     ost = only.system.store
@@ -194,7 +219,9 @@ def test_users_isolated():
         v = a.system.embedder.embed([q])[0]
         assert [h.id for h in ast.knn(v, 20)] == [h.id for h in ost.knn(v, 20)]
     assert "trombone" in b.recall("purple trombone")
-    assert a.tool("ltm_search", {"query": "trombone"}) == "no results" or "trombone" not in a.tool("ltm_search", {"query": "trombone"})
+    assert a.tool("ltm_search", {"query": "trombone"}) == "no results" or "trombone" not in a.tool(
+        "ltm_search", {"query": "trombone"}
+    )
     assert "not found" in a.tool("ltm_node", {"node_id": "b2:00000"})
     assert both.users() == ["alice", "bob"]
     # forget of one user leaves the other untouched
@@ -206,7 +233,8 @@ def test_users_isolated():
     assert not U.raw_has(p, "s-alice")
     # per-call user on recall
     assert "trombone" in both.recall("purple trombone", user="bob")
-    both.close(); only.close()
+    both.close()
+    only.close()
 
 
 def test_users_in_memory_and_default_unchanged():
@@ -226,8 +254,18 @@ def test_users_in_memory_and_default_unchanged():
 def test_user_isolation_speakers_forget_tools_and_routes():
     d = tempfile.mkdtemp()
     m = U.mk(d + "/a.db", config={"embedder": "hashing"}, autopreset="rules")
-    m.add_session("2023-05-08", [("Ada", "ada likes the zxqharbour walk"), ("Can", "can likes the river walk")], sid="a1", user="alice")
-    m.add_session("2023-05-08", [("Zephyr", "zephyr hides a zxqtreasure"), ("Quinn", "quinn knows where")], sid="b1", user="bob")
+    m.add_session(
+        "2023-05-08",
+        [("Ada", "ada likes the zxqharbour walk"), ("Can", "can likes the river walk")],
+        sid="a1",
+        user="alice",
+    )
+    m.add_session(
+        "2023-05-08",
+        [("Zephyr", "zephyr hides a zxqtreasure"), ("Quinn", "quinn knows where")],
+        sid="b1",
+        user="bob",
+    )
     a, b = m.for_user("alice"), m.for_user("bob")
     assert a.speakers() == {"Ada", "Can"} and b.speakers() == {"Zephyr", "Quinn"}
     # a name that only exists for bob does nothing for alice
@@ -236,7 +274,9 @@ def test_user_isolation_speakers_forget_tools_and_routes():
     lim = a.system.limbo
     lim._speakers()
     assert set(lim._spk.values()) <= {"Ada", "Can"}
-    assert a.last_route() is not None and b.last_route() is None  # each view has its own router state
+    assert (
+        a.last_route() is not None and b.last_route() is None
+    )  # each view has its own router state
     # forgetting another user's id from alice's view deletes nothing
     r = a.forget(ids=["b1:00000", "b1"])
     assert r["unknown"] == 2 and r["turns"] == 0
@@ -245,7 +285,7 @@ def test_user_isolation_speakers_forget_tools_and_routes():
     try:
         a.edit("b1:00000", "overwritten")
         raise AssertionError
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         assert "overwritten" not in str(e)
     assert "zxqtreasure" in b.recall("zxqtreasure")
     # tools stay inside the user
@@ -260,8 +300,9 @@ def test_user_isolation_speakers_forget_tools_and_routes():
 
 
 def test_cli_users_and_forget():
-    import io
     import contextlib
+    import io
+
     from archive.vb41 import main
 
     d = tempfile.mkdtemp()
@@ -283,7 +324,9 @@ def test_cli_users_and_forget():
     assert code == 2 and "selector" in err
     code, out, _ = run("forget", p, "--user", "alice", "--dry-run")
     assert code == 0 and "dry run" in out and U.raw_has(p, SECRET)
-    code, out, err = run("forget", p, "--user", "alice")  # stdin is not a terminal: it refuses without --yes
+    code, out, err = run(
+        "forget", p, "--user", "alice"
+    )  # stdin is not a terminal: it refuses without --yes
     assert code == 2 and "--yes" in err and U.raw_has(p, SECRET)
     code, out, _ = run("forget", p, "--user", "alice", "--yes")
     assert code == 0 and "sessions=1" in out and SECRET not in out
@@ -308,7 +351,9 @@ def test_users_may_use_identical_session_ids_in_a_file_and_in_memory():
         # a write of one user does not tell another user's ids apart: both can edit and forget "s1:00002"
         m.edit("s1:00002", "alice only text zxqalice", user="alice")
         assert "zxqalice" in m.for_user("alice").recall("zxqalice")
-        assert "zxqalice" not in m.for_user("bob").recall("zxqalice") and "zxqalice" not in m.recall("zxqalice")
+        assert "zxqalice" not in m.for_user("bob").recall(
+            "zxqalice"
+        ) and "zxqalice" not in m.recall("zxqalice")
         assert m.forget(ids=["s1:00001"], user="bob")["turns"] == 1
         assert m.for_user("alice").system.store.get_node("s1:00001") is not None
         assert m.system.store.get_node("s1:00001") is not None

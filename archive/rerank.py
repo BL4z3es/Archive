@@ -49,9 +49,18 @@ class CrossEncoder:
 
     KNOWN_INPUTS = ("input_ids", "attention_mask", "token_type_ids")
 
-    def __init__(self, model_path: str, tokenizer_path: str, max_len: int = 256,
-                 batch: int = 32, cache_path: str | None = None, threads: int = 4,
-                 *, session=None, tokenizer=None) -> None:
+    def __init__(
+        self,
+        model_path: str,
+        tokenizer_path: str,
+        max_len: int = 256,
+        batch: int = 32,
+        cache_path: str | None = None,
+        threads: int = 4,
+        *,
+        session=None,
+        tokenizer=None,
+    ) -> None:
         if session is None:
             import onnxruntime as ort
 
@@ -71,8 +80,10 @@ class CrossEncoder:
         declared = [i.name for i in self._sess.get_inputs()]
         unknown = [n for n in declared if n not in self.KNOWN_INPUTS]
         if unknown:
-            raise ValueError(f"cross-encoder {model_path}: unsupported model inputs {unknown}; "
-                             f"expected some of {list(self.KNOWN_INPUTS)}")
+            raise ValueError(
+                f"cross-encoder {model_path}: unsupported model inputs {unknown}; "
+                f"expected some of {list(self.KNOWN_INPUTS)}"
+            )
         if "input_ids" not in declared:
             raise ValueError(f"cross-encoder {model_path}: the model declares no input_ids input")
         self.inputs = tuple(declared)
@@ -99,9 +110,11 @@ class CrossEncoder:
         for i in range(0, len(ps), self.batch):
             enc = self._tok.encode_batch([(q, p) for p in ps[i : i + self.batch]])
             ids = np.array([e.ids for e in enc], dtype=np.int64)
-            cols = {"input_ids": ids,
-                    "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64),
-                    "token_type_ids": np.array([e.type_ids for e in enc], dtype=np.int64)}
+            cols = {
+                "input_ids": ids,
+                "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64),
+                "token_type_ids": np.array([e.type_ids for e in enc], dtype=np.int64),
+            }
             feed = {n: cols[n] for n in self.inputs}
             out.extend(_logits(self._sess.run(None, feed)[0]))
         self.infer_ms += (time.perf_counter() - t0) * 1000.0
@@ -114,7 +127,9 @@ class CrossEncoder:
         for i, p in enumerate(passages):
             v = self._memo.get((query, p))
             if v is None and self._db is not None:
-                row = self._db.execute("SELECT s FROM ce WHERE k=?", (self._key(query, p),)).fetchone()
+                row = self._db.execute(
+                    "SELECT s FROM ce WHERE k=?", (self._key(query, p),)
+                ).fetchone()
                 v = None if row is None else row[0]
             if v is None:
                 todo.append(i)
@@ -126,8 +141,10 @@ class CrossEncoder:
                 res[i] = s
                 self._memo[(query, passages[i])] = s
             if self._db is not None:
-                self._db.executemany("INSERT OR REPLACE INTO ce VALUES (?, ?)",
-                                     [(self._key(query, passages[i]), s) for i, s in zip(todo, new, strict=True)])
+                self._db.executemany(
+                    "INSERT OR REPLACE INTO ce VALUES (?, ?)",
+                    [(self._key(query, passages[i]), s) for i, s in zip(todo, new, strict=True)],
+                )
                 self._db.commit()
         return res  # type: ignore[return-value]
 
@@ -142,10 +159,14 @@ def _logits(raw) -> list[float]:
         return [float(x) for x in a[:, 0]]
     if a.ndim == 2 and a.shape[1] == 2:
         return [float(x) for x in a[:, 1] - a[:, 0]]
-    raise ValueError(f"cross-encoder output of shape {a.shape} is not understood (want (B,), (B,1) or (B,2))")
+    raise ValueError(
+        f"cross-encoder output of shape {a.shape} is not understood (want (B,), (B,1) or (B,2))"
+    )
 
 
-def reorder(ids: list[str], scores: list[float], mode: str = "pure", cut: float | None = None) -> list[str]:
+def reorder(
+    ids: list[str], scores: list[float], mode: str = "pure", cut: float | None = None
+) -> list[str]:
     """`ids` in their original order with their reranker `scores`; returns the new order."""
     if mode not in RERANK_MODES:
         raise ValueError(f"rerank mode must be one of {RERANK_MODES}, not {mode!r}")

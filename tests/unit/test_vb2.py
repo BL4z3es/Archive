@@ -5,15 +5,24 @@ from evals.conditions import make
 
 
 def test_config_is_the_measured_one():
-    sd = make("limbo_v4", speaker_bonus=0.2, speaker_penalty=0.1, ltr_pool=100, ltr_mode="rrf",
-              ltr_model="evals/configs/SD_ltr_model.json").config
+    sd = make(
+        "limbo_v4",
+        speaker_bonus=0.2,
+        speaker_penalty=0.1,
+        ltr_pool=100,
+        ltr_mode="rrf",
+        ltr_model="evals/configs/SD_ltr_model.json",
+    ).config
     a, b = asdict(CONFIG), asdict(sd)
     a.pop("ltr_model"), b.pop("ltr_model")
     assert a == b
 
 
 def test_index_text():
-    assert index_text("Ada", "2023-05-08", "Yes!", "a b") == ("[Ada, 2023-05-08] a b || Yes!", "a b")
+    assert index_text("Ada", "2023-05-08", "Yes!", "a b") == (
+        "[Ada, 2023-05-08] a b || Yes!",
+        "a b",
+    )
     assert index_text("Ada", "2023-05-08", "Yes!") == ("[Ada, 2023-05-08] Yes!", "")
 
 

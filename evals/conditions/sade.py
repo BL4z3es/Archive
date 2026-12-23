@@ -30,7 +30,9 @@ class _Sade:
         pool, tail = mem[: self.xr_pool], mem[self.xr_pool :]
         q = bt.task.title
         sc = self.cross_encoder.scores(q, [self.store.get_node(i).embed_text() for i in pool])
-        return reorder(pool, sc, self.xr_mode, self.xr_cut) + ([] if self.xr_cut is not None else tail)
+        return reorder(pool, sc, self.xr_mode, self.xr_cut) + (
+            [] if self.xr_cut is not None else tail
+        )
 
     def load(self, bt, step, stm, budget):
         used, ids, out = 0, [], []
@@ -53,8 +55,13 @@ class _Sade:
 class BM25Sade(_Sade, BM25):
     name = "bm25_sade"
 
-    def __init__(self, pool: int = SADE_POOL, xr_pool: int = 0, xr_mode: str = "pure",
-                 xr_cut: float | None = None) -> None:
+    def __init__(
+        self,
+        pool: int = SADE_POOL,
+        xr_pool: int = 0,
+        xr_mode: str = "pure",
+        xr_cut: float | None = None,
+    ) -> None:
         super().__init__(pool)
         self.xr_pool, self.xr_mode, self.xr_cut = xr_pool, xr_mode, xr_cut
 
@@ -63,7 +70,12 @@ class BM25Sade(_Sade, BM25):
 class HibritSade(_Sade, HybridRRF):
     name = "hibrit_sade"
 
-    def __init__(self, pool: int = SADE_POOL, xr_pool: int = 0, xr_mode: str = "pure",
-                 xr_cut: float | None = None) -> None:
+    def __init__(
+        self,
+        pool: int = SADE_POOL,
+        xr_pool: int = 0,
+        xr_mode: str = "pure",
+        xr_cut: float | None = None,
+    ) -> None:
         super().__init__(pool)
         self.xr_pool, self.xr_mode, self.xr_cut = xr_pool, xr_mode, xr_cut

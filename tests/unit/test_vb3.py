@@ -1,4 +1,5 @@
 """vB3 checks (plain asserts: `python tests/unit/test_vb3.py` also runs them without pytest)."""
+
 import json
 import sys
 import types
@@ -7,7 +8,6 @@ from pathlib import Path
 
 from archive.vb3 import BM25, CONFIG, VB3Memory
 from evals.conditions import make
-from evals.conditions.vb3 import v6_config, v7_config
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "tests/evals/fixtures/amb_limbo_configs_v1_v7.json"
@@ -16,12 +16,22 @@ FIX = ROOT / "tests/evals/fixtures/amb_limbo_configs_v1_v7.json"
 def _provider():
     """evals.amb.provider with a stubbed memory_bench (not installed here)."""
     if "memory_bench" not in sys.modules:
-        mods = {n: types.ModuleType(n) for n in
-                ("memory_bench", "memory_bench.memory", "memory_bench.memory.base", "memory_bench.models")}
+        mods = {
+            n: types.ModuleType(n)
+            for n in (
+                "memory_bench",
+                "memory_bench.memory",
+                "memory_bench.memory.base",
+                "memory_bench.models",
+            )
+        }
         mods["memory_bench.memory.base"].MemoryProvider = type("MemoryProvider", (), {})
-        mods["memory_bench.models"].Document = type("Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)})
+        mods["memory_bench.models"].Document = type(
+            "Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)}
+        )
         sys.modules.update(mods)
     from evals.amb import provider
+
     return provider
 
 
@@ -41,9 +51,17 @@ def test_conditions_are_the_providers_v6_v7():
 def test_vb3_config_is_the_measured_one():
     spec = json.loads((ROOT / "evals/configs/vb3.json").read_text())
     assert asdict(make("limbo_vb3").config) == asdict(CONFIG)
-    assert {k: spec["limbo_config"][k] for k in spec["limbo_config"]}.items() <= asdict(CONFIG).items()
-    assert (spec["text_rank"], spec["bm25_k1"], spec["bm25_b"]) == (BM25["text_rank"], BM25["bm25_k1"], BM25["bm25_b"])
-    assert spec["embedder"] == "gemma" and spec["ctx_index"] == "" and spec["split_long_turns"] is True
+    assert {k: spec["limbo_config"][k] for k in spec["limbo_config"]}.items() <= asdict(
+        CONFIG
+    ).items()
+    assert (spec["text_rank"], spec["bm25_k1"], spec["bm25_b"]) == (
+        BM25["text_rank"],
+        BM25["bm25_k1"],
+        BM25["bm25_b"],
+    )
+    assert (
+        spec["embedder"] == "gemma" and spec["ctx_index"] == "" and spec["split_long_turns"] is True
+    )
     p = _provider()
     assert asdict(p.limbo_config("vb3")) == asdict(CONFIG)
 
@@ -67,6 +85,7 @@ def test_round_trip_split_and_dates(tmp_path):
 
 if __name__ == "__main__":
     import tempfile
+
     for n, f in list(globals().items()):
         if n.startswith("test_"):
             f(*([Path(tempfile.mkdtemp())] if f.__code__.co_argcount else []))

@@ -61,7 +61,8 @@ def old_home(tmp_path: Path) -> Settings:
     )
     db.execute("INSERT INTO vectors VALUES ('n1', ?, ?)", (len(vec), vec.tobytes()))
     db.execute(
-        "INSERT INTO nodes_fts VALUES ('n1', 'deploy window deploy window deploys happen on friday')"
+        "INSERT INTO nodes_fts VALUES ('n1',"
+        " 'deploy window deploy window deploys happen on friday')"
     )
     db.commit()
     db.close()

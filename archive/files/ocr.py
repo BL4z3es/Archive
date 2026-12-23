@@ -90,7 +90,9 @@ def label_components(mask: np.ndarray) -> tuple[np.ndarray, int]:
         for s, e in zip(starts.tolist(), ends.tolist(), strict=True):
             parent.append(len(parent))
             rid = len(parent) - 1
-            while j < len(prev) and prev[j][1] < s:  # previous run ends left of s-1 (8-neighbour: e2 >= s)
+            while (
+                j < len(prev) and prev[j][1] < s
+            ):  # previous run ends left of s-1 (8-neighbour: e2 >= s)
                 j += 1
             k = j
             while k < len(prev) and prev[k][0] <= e:
@@ -110,7 +112,9 @@ def label_components(mask: np.ndarray) -> tuple[np.ndarray, int]:
     return lab, len(remap)
 
 
-def oriented_rect(ys: np.ndarray, xs: np.ndarray) -> tuple[np.ndarray, float, float, np.ndarray, np.ndarray]:
+def oriented_rect(
+    ys: np.ndarray, xs: np.ndarray
+) -> tuple[np.ndarray, float, float, np.ndarray, np.ndarray]:
     """(centre, long side, short side, long axis, short axis) of the oriented bounding rectangle
     of a pixel set; axis-aligned when the set is not elongated."""
     pts = np.stack([xs, ys], 1).astype(np.float64)
@@ -130,8 +134,16 @@ def oriented_rect(ys: np.ndarray, xs: np.ndarray) -> tuple[np.ndarray, float, fl
     return centre, float(hi_u - lo_u), float(hi_v - lo_v), u, v
 
 
-def det_boxes(prob: np.ndarray, sx: float, sy: float, *, max_boxes: int, thresh: float = DET_THRESH,
-              box_thresh: float = BOX_THRESH, unclip: float = UNCLIP_RATIO) -> list[np.ndarray]:
+def det_boxes(
+    prob: np.ndarray,
+    sx: float,
+    sy: float,
+    *,
+    max_boxes: int,
+    thresh: float = DET_THRESH,
+    box_thresh: float = BOX_THRESH,
+    unclip: float = UNCLIP_RATIO,
+) -> list[np.ndarray]:
     """Boxes (4x2, picture coordinates; upper left, upper right, lower right, lower left) from a DB
     probability map (H', W')."""
     mask = prob > thresh
@@ -162,8 +174,14 @@ def det_boxes(prob: np.ndarray, sx: float, sy: float, *, max_boxes: int, thresh:
             continue
         dist = L * S * unclip / (2.0 * (L + S))
         L2, S2 = L + 2 * dist, S + 2 * dist
-        corners = np.array([centre - u * L2 / 2 - v * S2 / 2, centre + u * L2 / 2 - v * S2 / 2,
-                            centre + u * L2 / 2 + v * S2 / 2, centre - u * L2 / 2 + v * S2 / 2])
+        corners = np.array(
+            [
+                centre - u * L2 / 2 - v * S2 / 2,
+                centre + u * L2 / 2 - v * S2 / 2,
+                centre + u * L2 / 2 + v * S2 / 2,
+                centre - u * L2 / 2 + v * S2 / 2,
+            ]
+        )
         corners[:, 0] /= sx
         corners[:, 1] /= sy
         out.append((score, corners))
@@ -231,9 +249,13 @@ class Engine:
         prob = self.det.run(None, {self.det.get_inputs()[0].name: x})[0][0, 0]
         return det_boxes(prob, sx, sy, max_boxes=lim.ocr_max_boxes)
 
-    def recognise(self, crops: list[np.ndarray], deadline: Deadline | None = None) -> list[tuple[str, float]]:
+    def recognise(
+        self, crops: list[np.ndarray], deadline: Deadline | None = None
+    ) -> list[tuple[str, float]]:
         out: list[tuple[str, float] | None] = [None] * len(crops)
-        order = sorted(range(len(crops)), key=lambda i: crops[i].shape[1] / max(crops[i].shape[0], 1))
+        order = sorted(
+            range(len(crops)), key=lambda i: crops[i].shape[1] / max(crops[i].shape[0], 1)
+        )
         for k in range(0, len(order), 8):
             if deadline is not None:
                 deadline.check("OCR")
@@ -271,8 +293,12 @@ def reading_order(lines: list[Line]) -> list[list[Line]]:
     return [sorted(r, key=lambda x: x.cx) for r in rows]
 
 
-def read_image(img: np.ndarray, lim: Limits = DEFAULT, deadline: Deadline | None = None,
-               eng: Engine | None = None) -> list[Line]:
+def read_image(
+    img: np.ndarray,
+    lim: Limits = DEFAULT,
+    deadline: Deadline | None = None,
+    eng: Engine | None = None,
+) -> list[Line]:
     eng = eng or engine()
     with eng.lock:
         boxes = eng.detect(img, lim)
@@ -286,7 +312,9 @@ def read_image(img: np.ndarray, lim: Limits = DEFAULT, deadline: Deadline | None
         if not text or score < REC_SCORE_MIN:
             continue
         c = b.mean(0)
-        lines.append(Line(text, score, float(c[0]), float(c[1]), float(np.linalg.norm(b[3] - b[0])), b))
+        lines.append(
+            Line(text, score, float(c[0]), float(c[1]), float(np.linalg.norm(b[3] - b[0])), b)
+        )
     return lines
 
 
@@ -294,7 +322,9 @@ def lines_text(lines: list[Line]) -> str:
     return "\n".join(" ".join(ln.text for ln in row) for row in reading_order(lines))
 
 
-def extract_image(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> Extraction:
+def extract_image(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> Extraction:
     img = imaging.load_rgb(path, lim)
     return from_array(img, lim, deadline, "resim")
 
@@ -303,7 +333,12 @@ def from_array(img: np.ndarray, lim: Limits, deadline: Deadline | None, locator:
     from archive.files.base import chunk_text
 
     lines = read_image(img, lim, deadline)
-    out = Extraction(info={"ocr_lines": len(lines), "ocr_mean_conf": round(float(np.mean([ln.score for ln in lines])), 3) if lines else 0.0})
+    out = Extraction(
+        info={
+            "ocr_lines": len(lines),
+            "ocr_mean_conf": round(float(np.mean([ln.score for ln in lines])), 3) if lines else 0.0,
+        }
+    )
     text = lines_text(lines)
     out.segments = [Segment(locator, c) for c in chunk_text(text)]
     return out
@@ -315,5 +350,18 @@ def check_dictionary(chars: list[str], letters: str = "çğıöşüÇĞİÖŞÜ"
     return [c for c in letters if c not in have]
 
 
-__all__ = ["Engine", "FileError", "Line", "check_dictionary", "ctc_decode", "det_boxes", "engine", "extract_image",
-           "from_array", "label_components", "lines_text", "read_image", "reading_order"]
+__all__ = [
+    "Engine",
+    "FileError",
+    "Line",
+    "check_dictionary",
+    "ctc_decode",
+    "det_boxes",
+    "engine",
+    "extract_image",
+    "from_array",
+    "label_components",
+    "lines_text",
+    "read_image",
+    "reading_order",
+]

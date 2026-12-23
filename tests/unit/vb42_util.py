@@ -1,12 +1,14 @@
 """Helpers of the vB4.2 tests (hashing embedder: no text model needed)."""
+
 import glob
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
-import vb42_gen as G  # noqa: E402,F401
-from archive.vb42 import Archive  # noqa: E402
+import vb42_gen as G  # noqa: F401
+
+from archive.vb42 import Archive
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = Path(os.environ.get("ARCHIVE_MODELS_DIR") or ROOT.parent / "modeller")
@@ -34,6 +36,9 @@ def raw_has(path, needle: str) -> bool:
 
 
 def have_models(*names) -> bool:
-    need = {"ocr": "paddleocr/detection/v3/det.onnx", "audio": "whisper-base/onnx/encoder_model_quantized.onnx",
-            "photo": "clip/onnx/vision_model_quantized.onnx"}
+    need = {
+        "ocr": "paddleocr/detection/v3/det.onnx",
+        "audio": "whisper-base/onnx/encoder_model_quantized.onnx",
+        "photo": "clip/onnx/vision_model_quantized.onnx",
+    }
     return all((MODELS / need[n]).is_file() for n in names)

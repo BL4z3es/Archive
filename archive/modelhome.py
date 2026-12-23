@@ -26,9 +26,15 @@ REPOS: dict[str, tuple[str, str]] = {
     "potion-8m": ("minishlab/potion-base-8M", "bf8b056651a2c21b8d2565580b8569da283cab23"),
     "potion-32m": ("minishlab/potion-retrieval-32M", "6fc8051fab2a1e0ee76689cf08c853792ac285e7"),
     "potion": ("minishlab/potion-multilingual-128M", "73908c3438cf03b6a01bcb9611d62b23d0726f08"),
-    "gemma": ("onnx-community/embeddinggemma-300m-ONNX", "5090578d9565bb06545b4552f76e6bc2c93e4a66"),
+    "gemma": (
+        "onnx-community/embeddinggemma-300m-ONNX",
+        "5090578d9565bb06545b4552f76e6bc2c93e4a66",
+    ),
     "minilm": ("cross-encoder/ms-marco-MiniLM-L6-v2", "233902d25c440f23af6f7d6e94d2946bac0bee0a"),
-    "tinybert-l2": ("cross-encoder/ms-marco-TinyBERT-L2-v2", "81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc"),
+    "tinybert-l2": (
+        "cross-encoder/ms-marco-TinyBERT-L2-v2",
+        "81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc",
+    ),
     "bge-reranker-base": ("Xenova/bge-reranker-base", "280bcc27a84e0b898c251e06fddb25171bd9b101"),
     "paddleocr": ("monkt/paddleocr-onnx", "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65"),
     "whisper-base": ("onnx-community/whisper-base", "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c"),
@@ -38,7 +44,9 @@ MODEL2VEC_FILES = ("model.safetensors", "config.json", "tokenizer.json")
 
 
 def models_dir() -> Path:
-    return Path(os.environ.get(ENV_MODELS_DIR) or Path.home() / ".cache" / "archive-models").expanduser()
+    return Path(
+        os.environ.get(ENV_MODELS_DIR) or Path.home() / ".cache" / "archive-models"
+    ).expanduser()
 
 
 def env_name(name: str) -> str:
@@ -76,7 +84,9 @@ def hf_cache_root() -> Path:
     env = os.environ
     if env.get("HF_HUB_CACHE"):
         return Path(env["HF_HUB_CACHE"]).expanduser()
-    home = env.get("HF_HOME") or str(Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface")
+    home = env.get("HF_HOME") or str(
+        Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface"
+    )
     return Path(home).expanduser() / "hub"
 
 

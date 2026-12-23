@@ -85,7 +85,11 @@ def test_a_full_date_is_certain(text):
 
 
 def test_date_search_keeps_the_past_reading():
-    for q in ("What did I do on December 25?", "What did I do on the 25th of December?", "What happened on 25th of December?"):
+    for q in (
+        "What did I do on December 25?",
+        "What did I do on the 25th of December?",
+        "What happened on 25th of December?",
+    ):
         p = DS.resolve(q, W)
         assert (p.since, p.until) == (date(2022, 12, 25),) * 2, q
 

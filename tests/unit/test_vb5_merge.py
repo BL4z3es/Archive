@@ -6,7 +6,9 @@ from archive.vb5 import Archive
 
 def test_late_session_resolves_dates_from_its_own_day():
     mem = Archive.open(None, config={"preset": "nano", "resolve_dates": True})
-    mem.add_session("2023-05-08T23:59:58", [("A", "hello there")] * 5 + [("A", "I saw Rex yesterday")])
+    mem.add_session(
+        "2023-05-08T23:59:58", [("A", "hello there")] * 5 + [("A", "I saw Rex yesterday")]
+    )
     text = mem.recall("When did I see Rex?")
     assert "2023-05-07" in text or "7 May 2023" in text
 

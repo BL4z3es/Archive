@@ -1,15 +1,16 @@
 """vB4.1 item 1: atomic writes, add_turns, kill -9."""
+
 import os
 import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 import vb41_util as U  # noqa: E402
-from archive.errors import DuplicateId, NotFound  # noqa: E402
+
+from archive.errors import DuplicateId  # noqa: E402
 from archive.vb3_aio import SettingError  # noqa: E402
 
 CFGS = [{"embedder": "hashing"}, {"embedder": "hashing", "context_index": "prev"}]
@@ -39,41 +40,54 @@ def test_failure_injection_leaves_nothing():
                             if cnt[0] == nth:
                                 raise RuntimeError("injected")
                             return fn(*a, **k)
+
                         return w
 
                     if where == "embed":
                         orig = (mem.system.embedder, "embed")
                         o = mem.system.embedder.embed
                         mem.system.embedder.embed = boom(o)
-                        restore = lambda o=o: setattr(mem.system.embedder, "embed", o)  # noqa: E731
+                        restore = lambda o=o: setattr(mem.system.embedder, "embed", o)
                     elif where == "add_node":
                         o = st.add_node
                         st.add_node = boom(o)
-                        restore = lambda o=o: setattr(st, "add_node", o)  # noqa: E731
+                        restore = lambda o=o: setattr(st, "add_node", o)
                     elif where == "add_edge":
                         o = st.add_edge
                         st.add_edge = boom(o)
-                        restore = lambda o=o: setattr(st, "add_edge", o)  # noqa: E731
+                        restore = lambda o=o: setattr(st, "add_edge", o)
                     elif where == "put_row":
                         o = mem._put_row
                         mem._put_row = boom(o)
-                        restore = lambda o=o: setattr(mem, "_put_row", o)  # noqa: E731
+                        restore = lambda o=o: setattr(mem, "_put_row", o)
                     else:
                         o = st.set_dated
                         st.set_dated = boom(o)
-                        restore = lambda o=o: setattr(st, "set_dated", o)  # noqa: E731
+                        restore = lambda o=o: setattr(st, "set_dated", o)
                     raised = False
                     try:
-                        mem.add_session("2023-05-09", [("Can", "I bought a zxqbike yesterday."), ("Ada", "Nice!"), ("Can", "Red one.")], sid="new")
+                        mem.add_session(
+                            "2023-05-09",
+                            [
+                                ("Can", "I bought a zxqbike yesterday."),
+                                ("Ada", "Nice!"),
+                                ("Can", "Red one."),
+                            ],
+                            sid="new",
+                        )
                     except RuntimeError:
                         raised = True
                     restore()
                     injected[0] += raised
-                    if not raised:  # the injected call is beyond this session's calls: it just worked
+                    if (
+                        not raised
+                    ):  # the injected call is beyond this session's calls: it just worked
                         continue
                     assert _state(mem) == before, (path_kind, cfg, where, nth)
                     assert "zxqbike" not in mem.recall("red zxqbike")
-                    mem.add_session("2023-05-09", [("Can", "I bought a zxqbike yesterday.")], sid="new")  # id is free again
+                    mem.add_session(
+                        "2023-05-09", [("Can", "I bought a zxqbike yesterday.")], sid="new"
+                    )  # id is free again
                     assert "zxqbike" in mem.recall("zxqbike")
                     mem.close()
                     if path_kind == "file":
@@ -100,7 +114,8 @@ def test_add_turns_equals_one_shot():
             for q in U.questions(full) + ["long long long"]:
                 assert a.recall(q) == b.recall(q)
                 assert a.system.store.text_search(q, 5) == b.system.store.text_search(q, 5)
-            a.close(); b.close()
+            a.close()
+            b.close()
 
 
 def test_add_turns_rules():
@@ -142,7 +157,9 @@ def test_kill_9_during_write():
     for delay in (0.35, 0.6, 0.9, 1.3):
         d = tempfile.mkdtemp()
         p = d + "/a.db"
-        env = dict(os.environ, PYTHONPATH=str(U.ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        env = dict(
+            os.environ, PYTHONPATH=str(U.ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")
+        )
         proc = subprocess.Popen([sys.executable, "-c", CHILD, p], stdout=subprocess.PIPE, env=env)
         assert proc.stdout.readline().strip() == b"go"
         time.sleep(delay)

@@ -16,7 +16,6 @@ Command line: `python -m archive.vb42 --help`.
 from __future__ import annotations
 
 import sqlite3
-import threading
 from collections.abc import Iterable
 from datetime import date as _date
 from datetime import datetime
@@ -31,16 +30,24 @@ VERSION = "vB4.2"
 __all__ = ["VERSION", "Archive", "main"]
 
 KIND_WORDS = {  # searchable words of a file's reference node (not rendered)
-    "text": "yazı belgesi text document txt md", "pdf": "belge document pdf", "docx": "belge document docx word",
-    "image": "resim fotoğraf photo picture image", "audio": "ses kaydı konuşma müzik şarkı audio music song recording voice",
-    "music": "müzik şarkı music song", "video": "video kayıt recording", "other": "dosya file",
+    "text": "yazı belgesi text document txt md",
+    "pdf": "belge document pdf",
+    "docx": "belge document docx word",
+    "image": "resim fotoğraf photo picture image",
+    "audio": "ses kaydı konuşma müzik şarkı audio music song recording voice",
+    "music": "müzik şarkı music song",
+    "video": "video kayıt recording",
+    "other": "dosya file",
 }
 _KIND_OVERRIDE = {"photo": "image", "speech": "audio"}
 
 
 def _has_file_tables(db) -> bool:
     try:
-        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone() is not None
+        return (
+            db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone()
+            is not None
+        )
     except sqlite3.DatabaseError:
         return False
 
@@ -113,9 +120,18 @@ class Archive(_Archive41):
         return with_max_mb(self._s["files_max_mb"])
 
     # ---------------------------------------------------------------- adding
-    def add_file(self, path: str | Path, *, sid: str | None = None, date: Any = None, note: str = "",
-                 speaker: str | None = None, user: str | None = None, background: bool = False,
-                 kind: str | None = None) -> str:
+    def add_file(
+        self,
+        path: str | Path,
+        *,
+        sid: str | None = None,
+        date: Any = None,
+        note: str = "",
+        speaker: str | None = None,
+        user: str | None = None,
+        background: bool = False,
+        kind: str | None = None,
+    ) -> str:
         """Keep a file in the memory and return its id. With `sid` it belongs to that session (its
         date is the session's unless `date` is given) and sits between the neighbouring turns;
         without it `date` is required. The file is hashed, its original kept per `files_keep`, a
@@ -124,21 +140,33 @@ class Archive(_Archive41):
         ("audio" for speech, "music"). Errors: SettingError (files off, missing date),
         NotFound (unknown sid), FileError, FileLimitError."""
         if user is not None and check_user(user) != self.user:
-            return self.for_user(user).add_file(path, sid=sid, date=date, note=note, speaker=speaker,
-                                                background=background, kind=kind)
+            return self.for_user(user).add_file(
+                path,
+                sid=sid,
+                date=date,
+                note=note,
+                speaker=speaker,
+                background=background,
+                kind=kind,
+            )
         s = self._s
         if not s["files"]:
-            raise SettingError("files is off: turn it on with set(files=True) or open with config='documents' / 'multimodal'")
+            raise SettingError(
+                "files is off: turn it on with set(files=True) or open with config='documents' / 'multimodal'"
+            )
+        import time
+
         from archive.files import base
         from archive.files.store import FileRec
-        import time
 
         lim = self._limits()
         p = Path(path).expanduser()
         try:
             st = p.stat()
         except OSError as exc:
-            raise FileError(f"cannot read {str(p)[:200]!r}: {exc.strerror or type(exc).__name__}") from exc
+            raise FileError(
+                f"cannot read {str(p)[:200]!r}: {exc.strerror or type(exc).__name__}"
+            ) from exc
         import stat as _stat
 
         if not _stat.S_ISREG(st.st_mode):
@@ -154,9 +182,15 @@ class Archive(_Archive41):
             kind = _KIND_OVERRIDE.get(kind, kind)
             if kind not in base.KINDS:
                 raise SettingError(f"kind {kind!r} is not one of {list(base.KINDS)}")
-            ok = kind == detected or {kind, detected} == {"audio", "music"} or (kind == "audio" and detected == "video")
+            ok = (
+                kind == detected
+                or {kind, detected} == {"audio", "music"}
+                or (kind == "audio" and detected == "video")
+            )
             if not ok:
-                raise FileError(f"kind {kind!r} does not fit this file (it looks like {detected!r})")
+                raise FileError(
+                    f"kind {kind!r} does not fit this file (it looks like {detected!r})"
+                )
             pinned = kind in ("audio", "music")
             detected = kind
         day = self._file_date(sid, date)
@@ -196,8 +230,26 @@ class Archive(_Archive41):
                         tmp = None
                         blob = key
                         fs.hook("after_publish")
-                    rec = FileRec(fid, self.user, name, detected, day, sid, after, size, sha, keep, blob,
-                                  str(p) if keep == "path" else None, note, who, procs, info, int(time.time()), 0)
+                    rec = FileRec(
+                        fid,
+                        self.user,
+                        name,
+                        detected,
+                        day,
+                        sid,
+                        after,
+                        size,
+                        sha,
+                        keep,
+                        blob,
+                        str(p) if keep == "path" else None,
+                        note,
+                        who,
+                        procs,
+                        info,
+                        int(time.time()),
+                        0,
+                    )
                     fs.insert(rec)
                     self._reuse_results(fs, rec)
                     fs.replace_chunks(self.user, fid, ["ref"], [("ref", "", ref_text, vec)])
@@ -222,7 +274,9 @@ class Archive(_Archive41):
     def _file_date(self, sid: str | None, date: Any) -> str:
         if date is None:
             if sid is None:
-                raise SettingError("add_file: give date, or sid (the file then takes the date of its session)")
+                raise SettingError(
+                    "add_file: give date, or sid (the file then takes the date of its session)"
+                )
             with self._guard():
                 row = self._row(sid)
             if row is None:
@@ -238,20 +292,35 @@ class Archive(_Archive41):
                 return date
         except ValueError:
             pass
-        raise SettingError(f"add_file: date {date!r} is not a date (use an ISO text such as '2026-09-14')")
+        raise SettingError(
+            f"add_file: date {date!r} is not a date (use an ISO text such as '2026-09-14')"
+        )
 
     def _reuse_results(self, fs, rec) -> None:
         """Same content already read for this user: copy its chunks instead of reading again."""
         sib = fs.sibling(rec.user, rec.sha, rec.fid)
         if sib is None:
             return
-        done = [p for p, st in sib.procs.items() if st in ("done", "empty") and p in rec.procs and rec.procs[p] == "pending"]
+        done = [
+            p
+            for p, st in sib.procs.items()
+            if st in ("done", "empty") and p in rec.procs and rec.procs[p] == "pending"
+        ]
         if not done:
             return
         fs.copy_results(rec.user, sib.fid, rec.fid, done)
         for p in done:
             rec.procs[p] = sib.procs[p]
-        for k in ("pages", "encoding", "empty_pages", "parts", "scanned", "seconds", "languages", "tags"):
+        for k in (
+            "pages",
+            "encoding",
+            "empty_pages",
+            "parts",
+            "scanned",
+            "seconds",
+            "languages",
+            "tags",
+        ):
             if k in sib.info:
                 rec.info[k] = sib.info[k]
 
@@ -301,7 +370,6 @@ class Archive(_Archive41):
             res = service.run(rec, path, s, lim, lambda: bool(fam.cancel))
             items = []
             for proc, segs in res.segments.items():
-                stem = rec.name.rsplit(".", 1)[0]
                 items += [(proc, sg.locator, sg.text) for sg in segs]
             vecs = []
             if items:
@@ -314,8 +382,16 @@ class Archive(_Archive41):
                     if cur is None or cur.sha != rec.sha:
                         return False
                     for proc in res.segments:
-                        fs.replace_chunks(self.user, fid, [proc],
-                                          [(pr, loc, tx, v) for (pr, loc, tx), v in zip(items, vecs, strict=True) if pr == proc])
+                        fs.replace_chunks(
+                            self.user,
+                            fid,
+                            [proc],
+                            [
+                                (pr, loc, tx, v)
+                                for (pr, loc, tx), v in zip(items, vecs, strict=True)
+                                if pr == proc
+                            ],
+                        )
                     cur.procs.update(res.states)
                     if res.kind:
                         cur.kind = res.kind
@@ -403,10 +479,21 @@ class Archive(_Archive41):
             return [self._describe(r) for r in fs.list(self.user)]
 
     def _describe(self, r) -> dict[str, Any]:
-        return {"id": r.fid, "name": r.name, "kind": r.kind, "date": r.date, "size": r.size, "status": r.status(),
-                "processors": dict(r.procs), "sid": r.sid, "note": r.note, "speaker": r.speaker,
-                "keep": r.keep, "original": r.keep in ("copy", "path") and r.keep != "none",
-                "queued": (self.user, r.fid) in getattr(self._family, "inflight", ())}
+        return {
+            "id": r.fid,
+            "name": r.name,
+            "kind": r.kind,
+            "date": r.date,
+            "size": r.size,
+            "status": r.status(),
+            "processors": dict(r.procs),
+            "sid": r.sid,
+            "note": r.note,
+            "speaker": r.speaker,
+            "keep": r.keep,
+            "original": r.keep in ("copy", "path") and r.keep != "none",
+            "queued": (self.user, r.fid) in getattr(self._family, "inflight", ()),
+        }
 
     def file_status(self, id: str) -> dict[str, Any]:
         """Status of one file (NotFound for an unknown id): the fields of `files()` plus warnings."""
@@ -432,8 +519,15 @@ class Archive(_Archive41):
             return None if p is None else str(p)
 
     # -------------------------------------------------------------- recall
-    def recall(self, question: str, *, user: str | None = None, now: Any = None, since: Any = None,
-               until: Any = None) -> str:
+    def recall(
+        self,
+        question: str,
+        *,
+        user: str | None = None,
+        now: Any = None,
+        since: Any = None,
+        until: Any = None,
+    ) -> str:
         """As vB4.1. With files on and file evidence for the question, the answer ends with the file
         pieces ("[dosya NAME, LOCATOR @ DATE] ..."); they take part of Limbo's budget (see the
         notes) and the ordinary evidence is packed into the rest. `now` (datetime, date or ISO
@@ -466,7 +560,9 @@ class Archive(_Archive41):
             if block is None:
                 return main
             btext = block.text
-            if self._s["updates"] != "off":  # file names and notes cannot imitate the note of vB4.3 part C
+            if (
+                self._s["updates"] != "off"
+            ):  # file names and notes cannot imitate the note of vB4.3 part C
                 from archive.updates import clean_text
 
                 btext = clean_text(btext)
@@ -481,15 +577,31 @@ class Archive(_Archive41):
             from archive.files import photo
 
             photo_q = photo.embed_text
-        search = R.FileSearch(fs, self.user, self.system.embedder, self.system.counter, self._s, self._row,
-                              self.system.limbo.compact_cfg is not None, photo_q)
+        search = R.FileSearch(
+            fs,
+            self.user,
+            self.system.embedder,
+            self.system.counter,
+            self._s,
+            self._row,
+            self.system.limbo.compact_cfg is not None,
+            photo_q,
+        )
         limbo = compute_budget(self.system.profile, 0).limbo_tokens
         return search.block(question, when, limbo)
 
     # --------------------------------------------------------------- delete
-    def forget(self, *, sid: str | None = None, ids: Iterable[str] | None = None, text_match: str | None = None,
-               user: str | None = None, dry_run: bool = False, vacuum: bool = False,
-               file: str | Iterable[str] | None = None) -> dict[str, Any]:
+    def forget(
+        self,
+        *,
+        sid: str | None = None,
+        ids: Iterable[str] | None = None,
+        text_match: str | None = None,
+        user: str | None = None,
+        dry_run: bool = False,
+        vacuum: bool = False,
+        file: str | Iterable[str] | None = None,
+    ) -> dict[str, Any]:
         """As vB4.1, plus `file`: a file id (or a list). Selectors combine as a union, like the
         others. Deleting a session deletes its files; `user` alone deletes all that user's files.
         With `file` or another selector, `user` only says whose data is meant. `dry_run` with
@@ -502,8 +614,9 @@ class Archive(_Archive41):
         fids = [file] if isinstance(file, str) else [str(f) for f in file]
         who = self.user if user is None else check_user(user)
         if who != self.user:
-            return self.for_user(who).forget(sid=sid, ids=ids, text_match=text_match, dry_run=dry_run,
-                                             vacuum=vacuum, file=fids)
+            return self.for_user(who).forget(
+                sid=sid, ids=ids, text_match=text_match, dry_run=dry_run, vacuum=vacuum, file=fids
+            )
         if sid is None and ids is None and text_match is None:
             return self._forget_files_only(fids, dry_run, vacuum)
         out = self._forget_core(sid, ids, text_match, None, dry_run, vacuum, fids)
@@ -516,7 +629,14 @@ class Archive(_Archive41):
         with self._guard():
             self._pending_files = list(fids)
             try:
-                out = super().forget(sid=sid, ids=ids, text_match=text_match, user=user, dry_run=dry_run, vacuum=vacuum)
+                out = super().forget(
+                    sid=sid,
+                    ids=ids,
+                    text_match=text_match,
+                    user=user,
+                    dry_run=dry_run,
+                    vacuum=vacuum,
+                )
             finally:
                 self._pending_files = []
             fs = self._fs()
@@ -539,23 +659,52 @@ class Archive(_Archive41):
         out["files"] = len(gone)
         for table, key in (("file_chunks", "file_chunks"), ("file_images", "file_images")):
             for f in gone:
-                out[key] += fs.db.execute(f"SELECT COUNT(*) FROM {table} WHERE user = ? AND fid = ?",
-                                          (self.user, f)).fetchone()[0]
+                out[key] += fs.db.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE user = ? AND fid = ?", (self.user, f)
+                ).fetchone()[0]
         mine, kept = set(), set()
         for u, f, blob in fs.db.execute("SELECT user, fid, blob FROM files WHERE blob IS NOT NULL"):
             (mine if u == self.user and f in gone else kept).add(blob)
         out["blobs"] = len(mine - kept)
         return out
 
-    def _forget_files_only(self, fids: list[str], dry_run: bool = False, vacuum: bool = False) -> dict[str, Any]:
+    def _forget_files_only(
+        self, fids: list[str], dry_run: bool = False, vacuum: bool = False
+    ) -> dict[str, Any]:
         with self._guard():
             if dry_run:
-                out = dict.fromkeys(("turns", "sessions", "nodes", "versions", "vectors", "edges", "access",
-                                     "episodes", "dates"), 0)
+                out = dict.fromkeys(
+                    (
+                        "turns",
+                        "sessions",
+                        "nodes",
+                        "versions",
+                        "vectors",
+                        "edges",
+                        "access",
+                        "episodes",
+                        "dates",
+                    ),
+                    0,
+                )
                 out.update(self._count_files(fids), dry_run=True)
                 return out
             fs = self._fs()
-            out = dict.fromkeys(("turns", "sessions", "nodes", "versions", "vectors", "edges", "access", "episodes", "dates", "unknown"), 0)
+            out = dict.fromkeys(
+                (
+                    "turns",
+                    "sessions",
+                    "nodes",
+                    "versions",
+                    "vectors",
+                    "edges",
+                    "access",
+                    "episodes",
+                    "dates",
+                    "unknown",
+                ),
+                0,
+            )
             if fs is None:
                 out["unknown"] = len(fids)
                 out.update(files=0, file_chunks=0, file_images=0, blobs=0)
@@ -606,8 +755,13 @@ class Archive(_Archive41):
         with self._guard():
             s = self._reindex_settings(new_path, overrides)
             with _undo_new_files(new_path):
-                new = type(self).open(new_path, window=self.window, config=s, user=self.user,
-                                      lock_timeout=self._family.lock_timeout)
+                new = type(self).open(
+                    new_path,
+                    window=self.window,
+                    config=s,
+                    user=self.user,
+                    lock_timeout=self._family.lock_timeout,
+                )
                 try:
                     for u in self.users():
                         src = self.for_user(u)

@@ -44,7 +44,9 @@ DOC_PREFIX = "title: none | text: "
 def _model_dir(model_dir: str | os.PathLike | None) -> Path:
     if model_dir is not None:
         return Path(model_dir)
-    from archive import modelhome as mh  # explicit env dir, models directory, local HF cache; never the network
+    from archive import (
+        modelhome as mh,  # explicit env dir, models directory, local HF cache; never the network
+    )
 
     found = mh.local_dir("gemma", FILES) or mh.hf_cache_dir("gemma", FILES)
     if found is None:

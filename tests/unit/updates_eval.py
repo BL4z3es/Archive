@@ -1,4 +1,5 @@
 """Pair evaluation of archive/updates.py on example lists (see updates_cases.py)."""
+
 from __future__ import annotations
 
 from archive import updates as U
@@ -8,7 +9,11 @@ OLD_DAY, NEW_DAY = "2023-01-10", "2023-03-05"
 
 def _stmts(who, text, day, sid, num):
     from datetime import date
-    return [U.Stmt(who, day, (day, 0, num), sid, num, c) for c in U.extract(text, date.fromisoformat(day))]
+
+    return [
+        U.Stmt(who, day, (day, 0, num), sid, num, c)
+        for c in U.extract(text, date.fromisoformat(day))
+    ]
 
 
 def pair_marks(item):

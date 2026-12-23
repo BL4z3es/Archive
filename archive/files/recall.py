@@ -40,14 +40,81 @@ NAME_BOOST = 0.25
 NEIGHBOUR_CHARS = 140
 
 FILE_WORDS = {  # exact, folded
-    "file", "files", "document", "documents", "doc", "docx", "pdf", "homework", "assignment", "attachment",
-    "attached", "upload", "uploaded", "photo", "photos", "picture", "pictures", "image", "images", "screenshot",
-    "scan", "recording", "recordings", "audio", "voice", "song", "songs", "music", "track", "transcript",
-    "dosya", "dosyalar", "belge", "belgeler", "ödev", "ödevler", "resim", "resimler", "fotoğraf", "fotoğraflar",
-    "foto", "kayıt", "şarkı", "müzik", "ses", "ek", "ekler",
+    "file",
+    "files",
+    "document",
+    "documents",
+    "doc",
+    "docx",
+    "pdf",
+    "homework",
+    "assignment",
+    "attachment",
+    "attached",
+    "upload",
+    "uploaded",
+    "photo",
+    "photos",
+    "picture",
+    "pictures",
+    "image",
+    "images",
+    "screenshot",
+    "scan",
+    "recording",
+    "recordings",
+    "audio",
+    "voice",
+    "song",
+    "songs",
+    "music",
+    "track",
+    "transcript",
+    "dosya",
+    "dosyalar",
+    "belge",
+    "belgeler",
+    "ödev",
+    "ödevler",
+    "resim",
+    "resimler",
+    "fotoğraf",
+    "fotoğraflar",
+    "foto",
+    "kayıt",
+    "şarkı",
+    "müzik",
+    "ses",
+    "ek",
+    "ekler",
 }
-FILE_STEMS = ("dosya", "belge", "ödev", "resim", "fotoğraf", "kayıt", "şarkı", "müzik", "yüklediğ", "attach", "upload")
-PHOTO_WORDS = {"photo", "photos", "picture", "pictures", "image", "images", "resim", "resimler", "fotoğraf", "fotoğraflar", "foto", "screenshot"}
+FILE_STEMS = (
+    "dosya",
+    "belge",
+    "ödev",
+    "resim",
+    "fotoğraf",
+    "kayıt",
+    "şarkı",
+    "müzik",
+    "yüklediğ",
+    "attach",
+    "upload",
+)
+PHOTO_WORDS = {
+    "photo",
+    "photos",
+    "picture",
+    "pictures",
+    "image",
+    "images",
+    "resim",
+    "resimler",
+    "fotoğraf",
+    "fotoğraflar",
+    "foto",
+    "screenshot",
+}
 _FOLDED_FILE_WORDS = {fold(w) for w in FILE_WORDS}
 _FOLDED_STEMS = tuple(fold(w) for w in FILE_STEMS)
 _FOLDED_PHOTO = {fold(w) for w in PHOTO_WORDS}
@@ -71,7 +138,9 @@ def name_match(q: str, recs: list[FileRec]) -> set[str]:
     for r in recs:
         full = fold(r.name)
         stem = fold(r.name.rsplit(".", 1)[0]) if "." in r.name else full
-        if (len(full) >= 4 and full in fq) or (len(stem) >= 4 and re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", fq)):
+        if (len(full) >= 4 and full in fq) or (
+            len(stem) >= 4 and re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", fq)
+        ):
             out.add(r.fid)
     return out
 
@@ -105,11 +174,18 @@ def date_windows(q: str, now: datetime) -> list[tuple[date, date]]:
             out.append((date(d.year, 1, 1), date(d.year, 12, 31)))
     covered = [(r.start, r.end) for r in D.find(q, now)]
     low = q.lower()
-    for m in re.finditer(r"(?<!\w)(?:in|during|from|of)?\s*(" + "|".join(D.MONTHS) + r")(?!\s*\d)(?!\w)", low):
+    for m in re.finditer(
+        r"(?<!\w)(?:in|during|from|of)?\s*(" + "|".join(D.MONTHS) + r")(?!\s*\d)(?!\w)", low
+    ):
         if any(s <= m.start(1) < e for s, e in covered):
             continue
         out.append(_month_window(_MON[m.group(1)], now))
-    for m in re.finditer(r"(?<!\w)(" + "|".join(_TR_MON) + r")(?:'?(?:da|de|ta|te|dan|den|tan|ten|daki|deki))?(?!\w)", low):
+    for m in re.finditer(
+        r"(?<!\w)("
+        + "|".join(_TR_MON)
+        + r")(?:'?(?:da|de|ta|te|dan|den|tan|ten|daki|deki))?(?!\w)",
+        low,
+    ):
         if any(s <= m.start(1) < e for s, e in covered):
             continue
         out.append(_month_window(_TR_MON[m.group(1)], now))
@@ -153,8 +229,17 @@ class FileSearch:
     """What one recall needs from the memory: the user's files and their text index, the text
     embedder, a token counter, session rows (for neighbouring turns) and the switches."""
 
-    def __init__(self, fs: FileStore, user: str, embedder, counter, settings: dict, row, compact: bool,
-                 photo_query=None) -> None:
+    def __init__(
+        self,
+        fs: FileStore,
+        user: str,
+        embedder,
+        counter,
+        settings: dict,
+        row,
+        compact: bool,
+        photo_query=None,
+    ) -> None:
         self.fs, self.user, self.embedder, self.counter = fs, user, embedder, counter
         self.s, self.row, self.compact = settings, row, compact
         self.photo_query = photo_query  # question -> CLIP text vector (only called when needed)
@@ -168,7 +253,9 @@ class FileSearch:
         named = name_match(question, list(recs.values()))
         intent = refers_to_file(question) or bool(named)
         wins = date_windows(question, now) if intent else []
-        in_win = {f for f, r in recs.items() if (d := file_day(r)) and any(a <= d <= b for a, b in wins)}
+        in_win = {
+            f for f, r in recs.items() if (d := file_day(r)) and any(a <= d <= b for a, b in wins)
+        }
         focus = bool(named or in_win)
         hits: list[Hit] = []
         ix = self.fs.text_index(self.user)
@@ -186,14 +273,28 @@ class FileSearch:
                 fid = ix.fid[i]
                 if fid not in recs:
                     continue
-                boost = (NAME_BOOST if fid in named else 0.0) + (DATE_BOOST if fid in in_win else 0.0)
-                if ix.proc[i] == "ref":  # a reference line is evidence only for a file question that matches its words
+                boost = (NAME_BOOST if fid in named else 0.0) + (
+                    DATE_BOOST if fid in in_win else 0.0
+                )
+                if (
+                    ix.proc[i] == "ref"
+                ):  # a reference line is evidence only for a file question that matches its words
                     if not (intent and (bm[i] >= BM25_MIN or fid in named or fid in in_win)):
                         continue
                 elif not (ok[i] or fid in named or fid in in_win):
                     continue
                 if True:
-                    hits.append(Hit(recs[fid], float(score[i]) + boost, "chunk", ix.proc[i], ix.loc[i], ix.text[i], ix.ord[i]))
+                    hits.append(
+                        Hit(
+                            recs[fid],
+                            float(score[i]) + boost,
+                            "chunk",
+                            ix.proc[i],
+                            ix.loc[i],
+                            ix.text[i],
+                            ix.ord[i],
+                        )
+                    )
             hits = self._gate(hits, named, in_win)
         hits += self._photos(question, recs, intent, in_win, named)
         hits.sort(key=lambda h: (-h.score, h.rec.fid, h.ord))
@@ -210,7 +311,14 @@ class FileSearch:
                 out.append(h)
         return out
 
-    def _photos(self, question: str, recs: dict[str, FileRec], intent: bool, in_win: set[str], named: set[str]) -> list[Hit]:
+    def _photos(
+        self,
+        question: str,
+        recs: dict[str, FileRec],
+        intent: bool,
+        in_win: set[str],
+        named: set[str],
+    ) -> list[Hit]:
         if not (self.s["files"] and self.s["files_photo"]) or self.photo_query is None:
             return []
         if not self.fs.has_images(self.user):
@@ -221,8 +329,13 @@ class FileSearch:
         if mat is None:
             return []
         sims = mat @ self.photo_query(question)
-        floor = (photo.PHOTO_MIN_COS_ASKED if asks_photo(question)
-                 else photo.PHOTO_MIN_COS if intent else photo.PHOTO_MIN_COS_PLAIN)
+        floor = (
+            photo.PHOTO_MIN_COS_ASKED
+            if asks_photo(question)
+            else photo.PHOTO_MIN_COS
+            if intent
+            else photo.PHOTO_MIN_COS_PLAIN
+        )
         med = float(np.median(sims))
         out = []
         for k in np.argsort(-sims)[:MAX_PHOTOS]:
@@ -261,8 +374,17 @@ class FileSearch:
 
     def _reference_parts(self, h: Hit) -> list[str]:
         r = h.rec
-        parts = [{"image": "resim", "audio": "ses kaydı", "music": "müzik", "video": "video", "pdf": "PDF",
-                  "docx": "belge", "text": "yazı dosyası"}.get(r.kind, "dosya")]
+        parts = [
+            {
+                "image": "resim",
+                "audio": "ses kaydı",
+                "music": "müzik",
+                "video": "video",
+                "pdf": "PDF",
+                "docx": "belge",
+                "text": "yazı dosyası",
+            }.get(r.kind, "dosya")
+        ]
         if h.proc == "music" and h.text:
             parts.append(clean_line(h.text, 240))
         if r.note:

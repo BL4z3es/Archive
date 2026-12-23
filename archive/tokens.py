@@ -53,5 +53,5 @@ class TokenizerCounter:
 
 
 def make_counter(spec: str):
-    """"char" (default estimate) or a path to a tokenizer.json."""
+    """ "char" (default estimate) or a path to a tokenizer.json."""
     return DEFAULT_COUNTER if spec in ("", "char") else TokenizerCounter(spec)

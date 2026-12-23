@@ -44,7 +44,9 @@ def get_embedder(name: str = DEFAULT_EMBEDDER, **kwargs):
         try:
             from archive.embed.model2vec import small_embedder
         except ImportError as exc:
-            raise ConfigError(f"{name} needs the optional extra: pip install -e '.[embed]'") from exc
+            raise ConfigError(
+                f"{name} needs the optional extra: pip install -e '.[embed]'"
+            ) from exc
         return small_embedder(name, **kwargs)
     if name.startswith(("sif", "idf")):
         try:

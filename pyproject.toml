@@ -38,6 +38,17 @@ ignore = ["RUF001", "RUF002", "RUF003"]  # Turkish letters and arrows are intend
 [tool.ruff.lint.per-file-ignores]
 "archive/service/connect.py" = ["E501"]  # the page's HTML and CSS
 "archive/service/oauth.py" = ["E501"]  # the consent page and error texts
+# vB code (T-134): long Turkish messages and data lines, and its author's idioms, left as written
+"archive/{aio2,aio_presets,autopreset,dates,datesearch,models,nomatch,rerank,resources,updates}.py" = ["E501", "RUF005", "RUF059", "SIM"]
+"archive/{vb3,vb3_aio,vb41,vb41_cli,vb42,vb42_cli,vb43}.py" = ["E402", "E501", "RUF005", "RUF007", "RUF012", "RUF059", "SIM"]
+"archive/files/*.py" = ["E402", "E501", "RUF046", "SIM"]
+"archive/{embed/potion_lean,limbo/compact,ltm/sqlite_store}.py" = ["E501", "SIM"]
+"evals/amb/provider.py" = ["E501"]
+"evals/conditions/__init__.py" = ["E402"]
+"ornek.py" = ["E501"]
+"tests/unit/{test_vb*,test_aio2,test_autopreset,test_models,test_small_models,test_updates,updates_*,vb4*}.py" = [
+  "B007", "B023", "E501", "E731", "E741", "F841", "RUF005", "RUF043", "RUF059", "SIM",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

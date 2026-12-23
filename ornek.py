@@ -3,13 +3,17 @@
 python ornek.py            model dosyası gerektirmeyen "nano" ayarı
 python ornek.py potion     başka bir hazır ayar (önce: python -m archive.models download --preset potion)
 """
+
 import sys
 
 from archive.vb5 import Archive
 
 with Archive.open(window=4096, config=sys.argv[1] if len(sys.argv) > 1 else "nano") as mem:
-    mem.add_session("2023-05-08", [("Ada", "I finally adopted a cat yesterday!"),
-                                   ("Can", "That's great, what is the name?")], sid="s1")
+    mem.add_session(
+        "2023-05-08",
+        [("Ada", "I finally adopted a cat yesterday!"), ("Can", "That's great, what is the name?")],
+        sid="s1",
+    )
     mem.add_turns("s1", [("Ada", "Pamuk. She is white and very shy.")])
     print(mem.recall("What is the name of Ada's cat?"))
 

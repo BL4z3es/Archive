@@ -3,9 +3,9 @@
 Ayarlar üç yoldan verilebilir:
 
 ```python
-mem = Archive.open("hafiza.sqlite3", config="ayarlar.toml")          # dosya
+mem = Archive.open("hafiza.sqlite3", config="ayarlar.toml")  # dosya
 mem = Archive.open("hafiza.sqlite3", config={"preset": "potion", "decompose": True})
-mem = Archive.open("hafiza.sqlite3", bm25=False)                      # tek tek
+mem = Archive.open("hafiza.sqlite3", bm25=False)  # tek tek
 ```
 
 Açıklamalı bir ayar dosyası için: `python -m archive.vb5 init ayarlar.toml`. Dosyadan istediğiniz satırları silebilirsiniz; eksikler varsayılanı alır.

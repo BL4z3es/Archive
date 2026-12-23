@@ -21,15 +21,26 @@ from archive.files.base import Cancel, Deadline, Segment, clean_line, never
 from archive.files.limits import Limits
 from archive.files.store import FileRec
 
-SWITCH = {"text": "files_text", "ocr": "files_ocr", "audio": "files_audio", "photo": "files_photo", "music": "files_music"}
+SWITCH = {
+    "text": "files_text",
+    "ocr": "files_ocr",
+    "audio": "files_audio",
+    "photo": "files_photo",
+    "music": "files_music",
+}
 ORDER = ("text", "ocr", "audio", "music", "photo")
 RETRY = (None, "pending", "off", "unavailable")  # states that run again when the switch is on
 
 
 def applicable(kind: str) -> tuple[str, ...]:
     return {
-        "text": ("text",), "docx": ("text",), "pdf": ("text", "ocr"), "image": ("ocr", "photo"),
-        "audio": ("audio", "music"), "music": ("audio", "music"), "video": ("audio",),
+        "text": ("text",),
+        "docx": ("text",),
+        "pdf": ("text", "ocr"),
+        "image": ("ocr", "photo"),
+        "audio": ("audio", "music"),
+        "music": ("audio", "music"),
+        "video": ("audio",),
     }.get(kind, ())
 
 
@@ -45,7 +56,11 @@ def todo(rec: FileRec, s: dict) -> list[str]:
     """Processors to run now: applicable, switched on, and in a state that runs again."""
     if not s["files"]:
         return []
-    return [p for p in ORDER if p in applicable(rec.kind) and s[SWITCH[p]] and state_group(rec.procs.get(p)) in RETRY]
+    return [
+        p
+        for p in ORDER
+        if p in applicable(rec.kind) and s[SWITCH[p]] and state_group(rec.procs.get(p)) in RETRY
+    ]
 
 
 @dataclass
@@ -104,7 +119,13 @@ def run(rec: FileRec, path: Path, s: dict, lim: Limits, cancel: Cancel = never) 
                 ex, sc = T.extract(kind, path, lim, dl)
                 res.segments["text"] = ex.segments
                 res.warnings += ex.warnings
-                res.info.update({k: v for k, v in ex.info.items() if k in ("pages", "encoding", "empty_pages", "parts")})
+                res.info.update(
+                    {
+                        k: v
+                        for k, v in ex.info.items()
+                        if k in ("pages", "encoding", "empty_pages", "parts")
+                    }
+                )
                 if kind == "pdf":
                     scanned = sc
                     res.info["scanned"] = sc[:2000]
@@ -119,7 +140,13 @@ def run(rec: FileRec, path: Path, s: dict, lim: Limits, cancel: Cancel = never) 
                 ex = audio.extract_audio(path, s["files_audio_language"], lim, dl)
                 res.segments["audio"] = ex.segments
                 res.warnings += ex.warnings
-                res.info.update({k: v for k, v in ex.info.items() if k in ("seconds", "languages", "silent_windows", "dropped_windows")})
+                res.info.update(
+                    {
+                        k: v
+                        for k, v in ex.info.items()
+                        if k in ("seconds", "languages", "silent_windows", "dropped_windows")
+                    }
+                )
                 res.states["audio"] = "done" if ex.segments else "empty"
             elif proc == "music":
                 from archive.files import music
@@ -141,12 +168,16 @@ def run(rec: FileRec, path: Path, s: dict, lim: Limits, cancel: Cancel = never) 
             res.states[proc] = _msg("error", exc)
         except MemoryError:
             res.states[proc] = "limit: not enough memory"
-        except Exception as exc:  # a library failing on a damaged file: the type only, never its text
+        except (
+            Exception
+        ) as exc:  # a library failing on a damaged file: the type only, never its text
             res.states[proc] = f"error: {type(exc).__name__}"
     return res
 
 
-def _ocr(rec: FileRec, kind: str, path: Path, lim: Limits, dl: Deadline, scanned, res: Result, s: dict):
+def _ocr(
+    rec: FileRec, kind: str, path: Path, lim: Limits, dl: Deadline, scanned, res: Result, s: dict
+):
     from archive.files import ocr
     from archive.files.base import chunk_text
 
@@ -156,10 +187,17 @@ def _ocr(rec: FileRec, kind: str, path: Path, lim: Limits, dl: Deadline, scanned
     if kind != "pdf":
         return "n/a", []
     text_state = res.states.get("text", rec.procs.get("text"))
-    if state_group(text_state) in ("error", "limit"):  # unreadable file: there are no pages to look at
+    if state_group(text_state) in (
+        "error",
+        "limit",
+    ):  # unreadable file: there are no pages to look at
         return "skipped: PDF okunamadığı için sayfalarına bakılamadı", []
     if state_group(text_state) not in ("done", "empty") or scanned is None:
-        return ("skipped: PDF sayfaları files_text ile birlikte okunur" if not s["files_text"] else "pending"), []
+        return (
+            "skipped: PDF sayfaları files_text ile birlikte okunur"
+            if not s["files_text"]
+            else "pending"
+        ), []
     if not scanned:
         return "empty", []
     from archive.files import text as T

@@ -194,7 +194,8 @@ class ArchiveMemoryProvider(MemoryProvider):
         if old is not None:
             old.ms.close()
         graph = build_unit(
-            key or "all", self._docs[key],
+            key or "all",
+            self._docs[key],
             split=self.config_name in ("v5", "v6", "v7", *VB3_FAMILY)
             and (self.aio is None or self.aio["split_long_turns"]),
         )
@@ -205,9 +206,14 @@ class ArchiveMemoryProvider(MemoryProvider):
             from evals.ctxindex import index_plan
 
             plan = index_plan(world, self.aio["context_index"])
-            texts = [plan[n.id][0] if n.id in plan else t for n, t in zip(world.nodes, texts, strict=True)]
+            texts = [
+                plan[n.id][0] if n.id in plan else t
+                for n, t in zip(world.nodes, texts, strict=True)
+            ]
             extras = {i: x for i, (_, x) in plan.items() if x}
-        if self.config_name in VB3_FAMILY:  # BM25 store (MemorySystem.open takes no text-rank options)
+        if (
+            self.config_name in VB3_FAMILY
+        ):  # BM25 store (MemorySystem.open takes no text-rank options)
             from archive.ltm.sqlite_store import SQLiteLTM
             from archive.vb3 import BM25
             from archive.vb3_aio import store_options

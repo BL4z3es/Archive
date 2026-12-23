@@ -22,9 +22,35 @@ from archive.files.limits import DEFAULT, Limits
 KINDS = ("text", "pdf", "docx", "image", "audio", "music", "video", "other")
 TEXT_EXT = {".txt", ".md", ".markdown", ".text"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
-AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".wma", ".aiff", ".aif", ".caf", ".amr"}
+AUDIO_EXT = {
+    ".wav",
+    ".mp3",
+    ".m4a",
+    ".aac",
+    ".flac",
+    ".ogg",
+    ".oga",
+    ".opus",
+    ".wma",
+    ".aiff",
+    ".aif",
+    ".caf",
+    ".amr",
+}
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp"}
-MUSIC_EXT = {".mp3", ".m4a", ".flac", ".ogg", ".oga", ".opus", ".wma", ".aac", ".wav", ".aiff", ".aif"}
+MUSIC_EXT = {
+    ".mp3",
+    ".m4a",
+    ".flac",
+    ".ogg",
+    ".oga",
+    ".opus",
+    ".wma",
+    ".aac",
+    ".wav",
+    ".aiff",
+    ".aif",
+}
 
 
 @dataclass(frozen=True)
@@ -223,8 +249,16 @@ def check_image_header(path: str | Path, lim: Limits = DEFAULT) -> tuple[int, in
     if size is None:
         raise FileError("the image header is not understood (damaged or unsupported format)")
     w, h = size
-    if w <= 0 or h <= 0 or w > lim.max_image_side or h > lim.max_image_side or w * h > lim.max_pixels:
-        raise FileLimitError(f"the image claims {w}x{h} pixels; the limit is {lim.max_pixels} pixels")
+    if (
+        w <= 0
+        or h <= 0
+        or w > lim.max_image_side
+        or h > lim.max_image_side
+        or w * h > lim.max_pixels
+    ):
+        raise FileLimitError(
+            f"the image claims {w}x{h} pixels; the limit is {lim.max_pixels} pixels"
+        )
     return w, h
 
 
@@ -263,7 +297,9 @@ def clean_name(name: str, limit: int = DEFAULT.max_name_chars) -> str:
 
 def strip_xml_text(s: str) -> str:
     """Characters that are not allowed in XML 1.0 or are controls, removed from extracted text."""
-    return "".join(ch for ch in s if ch in "\n\t" or unicodedata.category(ch) not in ("Cc", "Cs", "Co", "Cn"))
+    return "".join(
+        ch for ch in s if ch in "\n\t" or unicodedata.category(ch) not in ("Cc", "Cs", "Co", "Cn")
+    )
 
 
 # ---------------------------------------------------------------------- chunks
@@ -314,5 +350,7 @@ def check_size(path: str | Path, lim: Limits) -> int:
     except OSError as exc:
         raise FileError(f"cannot read {path}: {exc}") from exc
     if n > lim.max_bytes:
-        raise FileLimitError(f"file is {n} bytes; the limit is {lim.max_bytes} bytes (files_max_mb)")
+        raise FileLimitError(
+            f"file is {n} bytes; the limit is {lim.max_bytes} bytes (files_max_mb)"
+        )
     return n

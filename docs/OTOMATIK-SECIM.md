@@ -19,7 +19,7 @@ mem = Archive.open(
 )
 mem.add_session("2023-05-08", [("Ada", "I finally adopted a cat yesterday!")])
 print(mem.recall("When did Ada adopt the cat?"))
-print(mem.picked)        # açılışta seçilen ayar, nedeni ve elenenler
+print(mem.picked)  # açılışta seçilen ayar, nedeni ve elenenler
 print(mem.last_route())  # son soruda seçilen ayar, nedeni ve elenenler
 ```
 

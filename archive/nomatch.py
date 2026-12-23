@@ -70,8 +70,13 @@ class Match:
     mode: str = "off"
 
     def as_dict(self) -> dict:
-        return {"score": self.score, "threshold": self.threshold, "decision": self.decision,
-                "reason": self.reason, "mode": self.mode}
+        return {
+            "score": self.score,
+            "threshold": self.threshold,
+            "decision": self.decision,
+            "reason": self.reason,
+            "mode": self.mode,
+        }
 
 
 def threshold_for(embedder: str, context_index: str = "off") -> float:
@@ -97,7 +102,9 @@ def check_settings(s: dict) -> None:
         threshold_for(*key_of(s))
 
 
-def features(store, embedder, question: str, qvec=None, count: int | None = None, *, cap: int = NAME_DF + 1) -> Evidence:
+def features(
+    store, embedder, question: str, qvec=None, count: int | None = None, *, cap: int = NAME_DF + 1
+) -> Evidence:
     """Evidence for one question against the memory messages of `store` (`count`: how many messages
     the question may see, when the store is narrowed to a period)."""
     n = _count(store) if count is None else count
@@ -133,22 +140,41 @@ def judge(limbo, question: str, s: dict, count: int | None = None) -> Match:
     threshold = threshold_for(*key_of(s))
     memo = getattr(limbo, "_qmemo", None)  # the vector the search is about to use anyway
     qvec = memo[1][0] if memo is not None and memo[0] == (question,) else None
-    return decide(features(limbo.store, limbo.embedder, question, qvec, count), threshold, s["no_match"])
+    return decide(
+        features(limbo.store, limbo.embedder, question, qvec, count), threshold, s["no_match"]
+    )
 
 
 def decide(ev: Evidence, threshold: float, mode: str) -> Match:
     if ev.messages == 0:
         return Match(None, threshold, "no_match", "the memory has no messages", mode)
     if ev.messages < MIN_MESSAGES:
-        return Match(round(ev.top, 4), threshold, "unknown",
-                     f"only {ev.messages} messages: too few to judge", mode)
+        return Match(
+            round(ev.top, 4),
+            threshold,
+            "unknown",
+            f"only {ev.messages} messages: too few to judge",
+            mode,
+        )
     if ev.top >= threshold:
-        return Match(round(ev.top, 4), threshold, "match", "a stored message is close to the question", mode)
+        return Match(
+            round(ev.top, 4), threshold, "match", "a stored message is close to the question", mode
+        )
     if ev.rare:
-        return Match(round(ev.top, 4), threshold, "match",
-                     f"no close message, but the memory contains the name {', '.join(ev.rare[:3])}", mode)
-    return Match(round(ev.top, 4), threshold, "no_match",
-                 "no stored message is close to the question and no name of the question occurs in the memory", mode)
+        return Match(
+            round(ev.top, 4),
+            threshold,
+            "match",
+            f"no close message, but the memory contains the name {', '.join(ev.rare[:3])}",
+            mode,
+        )
+    return Match(
+        round(ev.top, 4),
+        threshold,
+        "no_match",
+        "no stored message is close to the question and no name of the question occurs in the memory",
+        mode,
+    )
 
 
 def is_turkish(text: str) -> bool:
@@ -156,13 +182,20 @@ def is_turkish(text: str) -> bool:
     if any(c in low for c in "çğıöşü"):
         return True
     words = set(tokens(text))
-    return bool(words & {"ne", "nedir", "kim", "nerede", "neden", "nasıl", "hangi", "kaç", "mi", "mı", "mu", "mü"})
+    return bool(
+        words
+        & {"ne", "nedir", "kim", "nerede", "neden", "nasıl", "hangi", "kaç", "mi", "mı", "mu", "mü"}
+    )
 
 
 def note(question: str) -> str:
     """One line placed before the memory text (or alone with mode "empty")."""
     if is_turkish(question):
-        return ("Not: Bu hafızada sorunun cevabı olmayabilir (soruya yakın bir mesaj bulunamadı). "
-                "Bu, cevabın \"hayır\" olduğu anlamına gelmez; yalnızca hafızada kayıt olmayabilir.")
-    return ("Note: this memory may not contain the answer to this question (no stored message is close "
-            "to it). That does not mean the answer is \"no\"; it only means nothing may have been recorded.")
+        return (
+            "Not: Bu hafızada sorunun cevabı olmayabilir (soruya yakın bir mesaj bulunamadı). "
+            'Bu, cevabın "hayır" olduğu anlamına gelmez; yalnızca hafızada kayıt olmayabilir.'
+        )
+    return (
+        "Note: this memory may not contain the answer to this question (no stored message is close "
+        'to it). That does not mean the answer is "no"; it only means nothing may have been recorded.'
+    )

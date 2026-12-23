@@ -27,8 +27,10 @@ def make(name: str, **kwargs) -> Condition:
     return REGISTRY[name](**kwargs)
 
 
-from evals.conditions import baselines  # noqa: E402, F401
-from evals.conditions import sade  # noqa: E402, F401
+from evals.conditions import (
+    baselines,  # noqa: F401
+    sade,  # noqa: F401
+)
 
 with contextlib.suppress(ImportError):  # Limbo and its ablations (T-106)
     from evals.conditions import limbo  # noqa: F401

@@ -1,4 +1,5 @@
 """vB4.2: processors on good and hostile files (no model files needed unless said)."""
+
 import os
 import struct
 import sys
@@ -10,10 +11,12 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
-import vb42_util as U  # noqa: E402
-from archive.errors import FileError, FileLimitError  # noqa: E402
-from archive.files import audio, base, ocr, text as T  # noqa: E402
-from archive.files.limits import Limits  # noqa: E402
+import vb42_util as U
+
+from archive.errors import FileError, FileLimitError
+from archive.files import audio, base, ocr
+from archive.files import text as T
+from archive.files.limits import Limits
 
 
 def tmp():
@@ -37,17 +40,29 @@ def test_chunking_keeps_text_and_cap():
     t = "\n\n".join(f"Paragraph {k}. " + "word " * 80 for k in range(20))
     parts = base.chunk_text(t, 1000)
     assert all(len(p) <= 1000 for p in parts) and len(parts) > 5
-    assert "".join(p.replace("\n", "") for p in parts).replace(" ", "") == t.replace("\n", "").replace(" ", "")
+    assert "".join(p.replace("\n", "") for p in parts).replace(" ", "") == t.replace(
+        "\n", ""
+    ).replace(" ", "")
     assert base.chunk_text("   ") == []
 
 
 def test_docx_parts_and_tables():
     d = tmp()
-    U.G.make_docx(d / "r.docx", ["Başlık", "Gövde metni"], table=[["Ad", "Değer"], ["sıcaklık", "21"]],
-                  header="ÜSTBİLGİ", footnote="DİPNOT")
+    U.G.make_docx(
+        d / "r.docx",
+        ["Başlık", "Gövde metni"],
+        table=[["Ad", "Değer"], ["sıcaklık", "21"]],
+        header="ÜSTBİLGİ",
+        footnote="DİPNOT",
+    )
     ex = T.extract_docx(d / "r.docx")
     joined = " ".join(s.text for s in ex.segments)
-    assert "Gövde metni" in joined and "sıcaklık | 21" in joined and "ÜSTBİLGİ" in joined and "DİPNOT" in joined
+    assert (
+        "Gövde metni" in joined
+        and "sıcaklık | 21" in joined
+        and "ÜSTBİLGİ" in joined
+        and "DİPNOT" in joined
+    )
     assert {s.locator for s in ex.segments} >= {"bölüm 1", "üst bilgi", "dipnot"}
 
 
@@ -55,7 +70,10 @@ def test_docx_zip_bomb_and_ratio_refused():
     d = tmp()
     with zipfile.ZipFile(d / "b.docx", "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", "<Types/>")
-        z.writestr("word/document.xml", b"<w:document xmlns:w='x'>" + b"A" * (30 * 1024 * 1024) + b"</w:document>")
+        z.writestr(
+            "word/document.xml",
+            b"<w:document xmlns:w='x'>" + b"A" * (30 * 1024 * 1024) + b"</w:document>",
+        )
     with pytest.raises(FileLimitError, match="zip bomb"):
         T.extract_docx(d / "b.docx", Limits(max_zip_ratio=50))
     with pytest.raises(FileLimitError):
@@ -77,7 +95,9 @@ def test_docx_entities_and_dtd_refused():
         with pytest.raises(FileError, match="DTD|UTF-8"):
             T.extract_docx(d / name)
     with zipfile.ZipFile(d / "deep.docx", "w") as z:
-        z.writestr("word/document.xml", "<w:d xmlns:w='x'>" + "<w:p>" * 500 + "</w:p>" * 500 + "</w:d>")
+        z.writestr(
+            "word/document.xml", "<w:d xmlns:w='x'>" + "<w:p>" * 500 + "</w:p>" * 500 + "</w:d>"
+        )
     with pytest.raises(FileLimitError, match="deeper"):
         T.extract_docx(d / "deep.docx")
     (d / "trunc.docx").write_bytes((d / "e.docx").read_bytes()[:40])
@@ -94,7 +114,9 @@ def test_pdf_real_and_damaged():
     raw = (d / "o.pdf").read_bytes()
     (d / "t.pdf").write_bytes(raw[: len(raw) // 2])
     try:
-        T.extract_pdf(d / "t.pdf")  # pypdf may rebuild a truncated file; either result is fine, no crash
+        T.extract_pdf(
+            d / "t.pdf"
+        )  # pypdf may rebuild a truncated file; either result is fine, no crash
     except FileError:
         pass
     (d / "junk.pdf").write_bytes(b"%PDF-1.4\nthis is not a pdf at all\n")
@@ -124,7 +146,9 @@ def test_pdf_encrypted_is_refused():
 def test_image_header_limits():
     d = tmp()
     ihdr = struct.pack(">II", 100000, 100000) + b"\x08\x02\x00\x00\x00"
-    (d / "big.png").write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00" * 4)
+    (d / "big.png").write_bytes(
+        b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00" * 4
+    )
     with pytest.raises(FileLimitError, match="pixels"):
         base.check_image_header(d / "big.png")
     assert base.image_size(b"GIF89a" + struct.pack("<HH", 7, 9)) == (7, 9)
@@ -158,7 +182,9 @@ def test_ocr_pure_functions():
     for t, k in enumerate([1, 1, 0, 1, 2, 2, 0]):
         p[t, k] = 0.9
     text, conf = ocr.ctc_decode(p, chars)
-    assert text == "aab" and conf > 0.8  # repeats merge, the blank (class 0) separates two equal letters
+    assert (
+        text == "aab" and conf > 0.8
+    )  # repeats merge, the blank (class 0) separates two equal letters
     assert ocr.check_dictionary(list("çğıöşüÇĞİÖŞÜ")) == []
     assert ocr.check_dictionary(["a"]) != []
 
@@ -172,7 +198,11 @@ def test_audio_features_and_guards():
     row = m[:, 10].argmax()
     assert 8 < row < 20  # 440 Hz lands in the low mel bins
     assert audio.trim_repeats([1, 2, 3, 4, 4, 4, 4, 4, 9]) == [1, 2, 3, 4]
-    assert audio.compression_ratio("la " * 200) > 2.4 > audio.compression_ratio("the quick brown fox jumps over a lazy dog")
+    assert (
+        audio.compression_ratio("la " * 200)
+        > 2.4
+        > audio.compression_ratio("the quick brown fox jumps over a lazy dog")
+    )
 
 
 def test_wav_loading_and_limits():
@@ -208,7 +238,10 @@ def test_music_decision_and_line():
     assert music.looks_like_music({"artist": "A", "title": "T"}, ".mp3")
     assert not music.looks_like_music({}, ".mp3")
     assert not music.looks_like_music({"artist": "A", "genre": "Podcast"}, ".mp3")
-    assert music.line_of({"title": "T", "artist": "A", "duration": 125}) == "şarkı: T; sanatçı: A; süre: 2:05"
+    assert (
+        music.line_of({"title": "T", "artist": "A", "duration": 125})
+        == "şarkı: T; sanatçı: A; süre: 2:05"
+    )
 
 
 def test_real_ocr_if_models():

@@ -42,7 +42,9 @@ PART_RE = re.compile(r"^(.*)#p(\d+)$")
 PART_LABEL_RE = re.compile(r"\(part (\d+)/(\d+)\)\s*$")
 HEADERS = {"undated": "# undated", "other": "# other"}
 # lines of a message that would pass for a header or a line of the pack
-LAYOUT_RE = re.compile(rf" {{0,2}}(?:# (?:\d{{4}}-\d{{2}}-\d{{2}}|undated|other)\s*$|\[(?:{KINDS})\] .*: |{FRAME})")
+LAYOUT_RE = re.compile(
+    rf" {{0,2}}(?:# (?:\d{{4}}-\d{{2}}-\d{{2}}|undated|other)\s*$|\[(?:{KINDS})\] .*: |{FRAME})"
+)
 SAID_RE = re.compile(r" {0,2}(?:#\d+ )?([^:]{1,80}?)(?: \(part \d+/\d+\))?: ")
 
 
@@ -97,8 +99,17 @@ def _neighbour(store, nid: str, forward: bool) -> str | None:
     return None
 
 
-def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], cands: list,
-         refocus: bool, t0: float) -> PreloadReport:
+def pack(
+    lim,
+    stm,
+    budget: int,
+    order: list[str],
+    kept: dict,
+    pins: list[str],
+    cands: list,
+    refocus: bool,
+    t0: float,
+) -> PreloadReport:
     c, store, counter = lim.config, lim.store, lim.counter
     if c.stale_mode != "off":
         raise ValueError("compact_pack cannot mark stale facts: set stale_mode to 'off'")
@@ -143,7 +154,9 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
         m = PART_RE.match(nid)
         pm = PART_LABEL_RE.search(node.label)
         key = time_key(store, node, sessions)
-        if lim.updates is not None and node.kind != NodeKind.MEMORY:  # forged note in a name or file note (vB4.3 part C)
+        if (
+            lim.updates is not None and node.kind != NodeKind.MEMORY
+        ):  # forged note in a name or file note (vB4.3 part C)
             from archive.updates import clean_node
 
             node = clean_node(node)
@@ -160,9 +173,23 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
             prefix = f"{who}: "
             gday = at[:10]
             gkey = "undated" if not at else ""  # session id resolved lazily
-        return _Item(nid, prefix + quote_lines(node.text, forged), prefix, ref, gkey, gday, at, m.group(1) if m else nid,
-                     int(m.group(2)) if m else 1, cont, nid in pinset,
-                     base.score if base else 0.0, base.hops if base else 0, reasons, key)
+        return _Item(
+            nid,
+            prefix + quote_lines(node.text, forged),
+            prefix,
+            ref,
+            gkey,
+            gday,
+            at,
+            m.group(1) if m else nid,
+            int(m.group(2)) if m else 1,
+            cont,
+            nid in pinset,
+            base.score if base else 0.0,
+            base.hops if base else 0,
+            reasons,
+            key,
+        )
 
     def line_of(it: _Item) -> str:
         return (f"{it.ref} " if show_refs and it.ref else "") + it.text
@@ -209,7 +236,11 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
                         continue
                     nxt = _neighbour(store, cur, fwd)
                     nb = store.get_node(nxt) if nxt is not None else None
-                    if nb is None or nb.kind != NodeKind.MEMORY or (lim.scope is not None and not lim.scope.allows(nxt)):
+                    if (
+                        nb is None
+                        or nb.kind != NodeKind.MEMORY
+                        or (lim.scope is not None and not lim.scope.allows(nxt))
+                    ):
                         alive[(a, fwd)] = None
                         continue
                     if nxt in items or try_add(nxt, ("neighbour",)):
@@ -246,7 +277,9 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
 
         blocks: list[tuple[str, str]] = []  # (nid, text of this entry incl. header/line)
         lines: list[str] = []
-        line_tags: dict[int, list[str]] = {}  # line index -> notes (vB4.3 part C), put after the whole line
+        line_tags: dict[
+            int, list[str]
+        ] = {}  # line index -> notes (vB4.3 part C), put after the whole line
         for k in sorted(by_group, key=gorder):
             members = sorted(by_group[k], key=lambda i: (i.order, i.nid))
             day = min((i.gday for i in members if i.gday), default="")
@@ -255,14 +288,18 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
             prev: _Item | None = None
             for it in members:
                 ref = f"{it.ref} " if show_refs and it.ref else ""
-                if (prev is not None and k != "other" and it.base == prev.base
-                        and it.part == prev.part + 1):  # next part of the same turn: same line
-                    body = " " + it.text[len(it.prefix):]
+                if (
+                    prev is not None
+                    and k != "other"
+                    and it.base == prev.base
+                    and it.part == prev.part + 1
+                ):  # next part of the same turn: same line
+                    body = " " + it.text[len(it.prefix) :]
                     lines[-1] += body
                     blocks.append((it.nid, body))
                 else:
                     start = it.cont if it.part > 1 and it.cont else it.prefix
-                    ln = ref + start + it.text[len(it.prefix):]
+                    ln = ref + start + it.text[len(it.prefix) :]
                     blocks.append((it.nid, (head + "\n" if prev is None else "") + ln))
                     lines.append(ln)
                 tg = tags.get(it.nid)
@@ -271,7 +308,9 @@ def pack(lim, stm, budget: int, order: list[str], kept: dict, pins: list[str], c
                     blocks[-1] = (blocks[-1][0], blocks[-1][1] + " " + tg)
                 prev = it
         if line_tags:
-            lines = [ln + "".join(" " + t for t in line_tags.get(i, ())) for i, ln in enumerate(lines)]
+            lines = [
+                ln + "".join(" " + t for t in line_tags.get(i, ())) for i, ln in enumerate(lines)
+            ]
         return blocks, "\n".join(lines)
 
     if lim.updates is not None:  # vB4.3 part C

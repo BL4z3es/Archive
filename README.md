@@ -96,8 +96,10 @@ env/bin/python -m archive.models download potion # default model, about 530 MB; 
 from archive.vb5 import Archive
 
 mem = Archive.open("memory.sqlite3", window=8192)
-mem.add_session("2023-05-08", [("Ada", "I finally adopted a cat yesterday!"),
-                               ("Can", "That's great, what is the name?")])
+mem.add_session(
+    "2023-05-08",
+    [("Ada", "I finally adopted a cat yesterday!"), ("Can", "That's great, what is the name?")],
+)
 print(mem.recall("What pet did Ada adopt?"))
 mem.close()
 ```

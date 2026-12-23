@@ -1,6 +1,7 @@
 """vB3.AIO checks (plain asserts: `python tests/unit/test_vb3_aio.py` runs them too).
 Embedder "hashing" keeps almost everything model free; the learned ranker and the reranker
 tests need the potion model / the MiniLM directory and skip when they are absent."""
+
 import json
 import os
 import random
@@ -29,10 +30,18 @@ def corpus(seed=3):
     """24 sessions of mixed length turns, four speakers, two near duplicates on distant days."""
     r = random.Random(seed)
     names = ["Ada", "Can", "Mira", "Leo"]
-    topics = ["hiking trip to the mountains", "adopted a cat named Miso", "new job at the bakery",
-              "guitar lessons on tuesday", "moved to a flat near the harbour", "planning a wedding in june",
-              "training for a marathon", "fixing the old bicycle", "learning to bake sourdough bread",
-              "visiting grandmother in the village"]
+    topics = [
+        "hiking trip to the mountains",
+        "adopted a cat named Miso",
+        "new job at the bakery",
+        "guitar lessons on tuesday",
+        "moved to a flat near the harbour",
+        "planning a wedding in june",
+        "training for a marathon",
+        "fixing the old bicycle",
+        "learning to bake sourdough bread",
+        "visiting grandmother in the village",
+    ]
     fill = ["well", "really", "maybe", "sure", "fine", "because", "again", "cat", "bakery", "bread"]
     sessions = []
     for d in range(1, 25):
@@ -40,8 +49,13 @@ def corpus(seed=3):
         for i in range(12):
             who, t = r.choice(names), r.choice(topics)
             n = r.choice([8, 20, 40, 160])
-            turns.append((who, f"{who} said: I {t} {'yesterday' if i % 4 == 0 else 'today'}. "
-                          + " ".join(r.choice(fill) for _ in range(n))))
+            turns.append(
+                (
+                    who,
+                    f"{who} said: I {t} {'yesterday' if i % 4 == 0 else 'today'}. "
+                    + " ".join(r.choice(fill) for _ in range(n)),
+                )
+            )
         sessions.append((f"2023-05-{d:02d}", turns))
     sessions[2][1].append(("Ada", "Ada said: I moved to a flat near the harbour."))
     sessions[20][1].append(("Ada", "Ada said: I moved to a flat near the harbour."))
@@ -77,12 +91,22 @@ def raises(exc, fn, *a, text="", **kw):
 
 def _provider():
     if "memory_bench" not in sys.modules:
-        mods = {n: types.ModuleType(n) for n in
-                ("memory_bench", "memory_bench.memory", "memory_bench.memory.base", "memory_bench.models")}
+        mods = {
+            n: types.ModuleType(n)
+            for n in (
+                "memory_bench",
+                "memory_bench.memory",
+                "memory_bench.memory.base",
+                "memory_bench.models",
+            )
+        }
         mods["memory_bench.memory.base"].MemoryProvider = type("MemoryProvider", (), {})
-        mods["memory_bench.models"].Document = type("Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)})
+        mods["memory_bench.models"].Document = type(
+            "Document", (), {"__init__": lambda s, **k: s.__dict__.update(k)}
+        )
         sys.modules.update(mods)
     from evals.amb import provider
+
     return provider
 
 
@@ -90,7 +114,9 @@ def _provider():
 def test_default_config_is_vb3_potion():
     s, _ = A.resolve()
     assert asdict(A.build_config(s)) == asdict(VB3_CONFIG)
-    assert s["embedder"] == "potion" and s["context_index"] == "off" and s["learned_ranker"] is False
+    assert (
+        s["embedder"] == "potion" and s["context_index"] == "off" and s["learned_ranker"] is False
+    )
     assert A.store_options(s) == {"text_rank": "bm25", "bm25_k1": 1.2, "bm25_b": 0.75}
 
 
@@ -103,10 +129,17 @@ def test_gemma_preset_is_vb3_gemma():
 
 def test_locomo_preset_is_p4():
     s, _ = A.resolve("locomo")
-    assert (s["embedder"], s["context_index"], s["learned_ranker"], s["bm25"], s["speaker_prior"]) == (
-        "potion", "prev", True, True, True)
+    assert (
+        s["embedder"],
+        s["context_index"],
+        s["learned_ranker"],
+        s["bm25"],
+        s["speaker_prior"],
+    ) == ("potion", "prev", True, True, True)
     cfg = A.build_config(s)
-    assert cfg.ltr_pool == 100 and cfg.ltr_mode == "rrf" and cfg.ltr_model.endswith("potion_prev.json")
+    assert (
+        cfg.ltr_pool == 100 and cfg.ltr_mode == "rrf" and cfg.ltr_model.endswith("potion_prev.json")
+    )
     assert (cfg.speaker_bonus, cfg.speaker_penalty) == (0.2, 0.1)
     assert A.resolve()[0]["context_index"] == "off"  # the default stays vB3.potion
     try:
@@ -168,20 +201,41 @@ def test_render_toml_presets_round_trip(tmp_path):
 def test_every_instant_switch_changes_behaviour():
     mem = build()
     tested = set()
-    special = {"learned_ranker", "reranker", "reranker_model", "reranker_pool", "reranker_mode", "stale",
-               # vB3.AIO.2 keys: tests/unit/test_aio2.py
-               "reranker_light_model", "reranker_light_pool", "reranker_light_mode", "reranker_heavy_model",
-               "reranker_heavy_pool", "reranker_heavy_mode", "reranker_tiny_model", "reranker_tiny_pool",
-               "reranker_tiny_mode", "autopreset", "autopreset_allow", "autopreset_ban", "autopreset_max_heavy",
-               "max_ram_mb", "max_latency_ms", "compact_refs", "neighbour_turns", "neighbour_top",
-               # vB4.1: a loader choice; it must change nothing (tests/unit/test_vb41_vb2_auto_lean.py)
-               "potion_loader",
-               # vB4.2: file switches change nothing without file nodes (tests/unit/test_vb42_*.py)
-               *A.FILE_KEYS,
-               # vB4.3 A and B: notes and date ranges, tests/unit/test_vb43a.py
-               *A.VB43A_KEYS,
-               # vB4.3 part C: needs statements of changeable facts (tests/unit/test_updates.py)
-               "updates"}
+    special = {
+        "learned_ranker",
+        "reranker",
+        "reranker_model",
+        "reranker_pool",
+        "reranker_mode",
+        "stale",
+        # vB3.AIO.2 keys: tests/unit/test_aio2.py
+        "reranker_light_model",
+        "reranker_light_pool",
+        "reranker_light_mode",
+        "reranker_heavy_model",
+        "reranker_heavy_pool",
+        "reranker_heavy_mode",
+        "reranker_tiny_model",
+        "reranker_tiny_pool",
+        "reranker_tiny_mode",
+        "autopreset",
+        "autopreset_allow",
+        "autopreset_ban",
+        "autopreset_max_heavy",
+        "max_ram_mb",
+        "max_latency_ms",
+        "compact_refs",
+        "neighbour_turns",
+        "neighbour_top",
+        # vB4.1: a loader choice; it must change nothing (tests/unit/test_vb41_vb2_auto_lean.py)
+        "potion_loader",
+        # vB4.2: file switches change nothing without file nodes (tests/unit/test_vb42_*.py)
+        *A.FILE_KEYS,
+        # vB4.3 A and B: notes and date ranges, tests/unit/test_vb43a.py
+        *A.VB43A_KEYS,
+        # vB4.3 part C: needs statements of changeable facts (tests/unit/test_updates.py)
+        "updates",
+    }
     for name, sw in SWITCHES.items():
         if sw.when != "instant" or name in special:
             continue
@@ -238,16 +292,23 @@ def test_index_time_switches_change_the_memory():
     base = build()
     for kw in ({"context_index": "prev"}, {"split_long_turns": False}):
         other = build(**kw)
-        assert any(sig(base, q) != sig(other, q) for q in (Q, Q2)) or kw == {"split_long_turns": False}
+        assert any(sig(base, q) != sig(other, q) for q in (Q, Q2)) or kw == {
+            "split_long_turns": False
+        }
     # split off: long turns are cut at TEXT_CAP, so the stored text differs
     long_turn = [("Ada", "The harbour town has a lighthouse. " * 120)]
-    on, off = AIOMemory.open(None, embedder="hashing"), AIOMemory.open(None, embedder="hashing", split_long_turns=False)
+    on, off = (
+        AIOMemory.open(None, embedder="hashing"),
+        AIOMemory.open(None, embedder="hashing", split_long_turns=False),
+    )
     assert len(on.add_session("2023-05-08", long_turn)) > 1
     assert len(off.add_session("2023-05-08", long_turn)) == 1
     ctx = AIOMemory.open(None, embedder="hashing", context_index="prev")
     ids = ctx.add_session("2023-05-08", [("Ada", "I adopted a cat."), ("Can", "Zebra quartz.")])
     found = ctx.system.store.text_search("adopted cat", 5)
-    assert any(h.id == ids[1] for h in found), "previous turn words are in the index text of the next turn"
+    assert any(h.id == ids[1] for h in found), (
+        "previous turn words are in the index text of the next turn"
+    )
     plain = AIOMemory.open(None, embedder="hashing")
     ids = plain.add_session("2023-05-08", [("Ada", "I adopted a cat."), ("Can", "Zebra quartz.")])
     assert not any(h.id == ids[1] for h in plain.system.store.text_search("adopted cat", 5))
@@ -273,7 +334,14 @@ def test_ltr_registry_matches_embedder_and_index_mode():
 
 
 def test_learned_ranker_without_a_model_is_an_error():
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", learned_ranker=True, text="no trained model")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        learned_ranker=True,
+        text="no trained model",
+    )
     mem = build()
     raises(SettingError, mem.set, learned_ranker=True, text="no trained model")
     assert mem.settings()["learned_ranker"] is False
@@ -293,12 +361,28 @@ def test_learned_ranker_changes_the_ranking_with_potion():
 
 
 def test_reranker_needs_a_model_directory():
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=True, text="reranker_model")
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=True,
-           reranker_model="/no/such/dir", text="does not exist")
+    raises(
+        SettingError, AIOMemory.open, None, embedder="hashing", reranker=True, text="reranker_model"
+    )
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        reranker=True,
+        reranker_model="/no/such/dir",
+        text="does not exist",
+    )
     empty = tempfile.mkdtemp()
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", reranker=True,
-           reranker_model=empty, text="exactly one .onnx")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        reranker=True,
+        reranker_model=empty,
+        text="exactly one .onnx",
+    )
     mem = build()
     raises(SettingError, mem.set, reranker=True, text="reranker_model")
     assert mem.settings()["reranker"] == "off"
@@ -317,10 +401,19 @@ def test_reranker_changes_the_ranking():
 
 
 def test_reranker_and_learned_ranker_together_is_an_error():
-    s, _ = A.resolve(None, {"reranker": True, "learned_ranker": True, "reranker_model": str(MINILM)})
+    s, _ = A.resolve(
+        None, {"reranker": True, "learned_ranker": True, "reranker_model": str(MINILM)}
+    )
     raises(SettingError, A.check_combination, s, text="both on")
-    raises(SettingError, AIOMemory.open, None, reranker=True, learned_ranker=True,
-           reranker_model=str(MINILM), text="both on")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        reranker=True,
+        learned_ranker=True,
+        reranker_model=str(MINILM),
+        text="both on",
+    )
 
 
 # ------------------------------------------------------------ errors
@@ -328,16 +421,37 @@ def test_unknown_names_wrong_types_out_of_range_raise():
     mem = build()
     before = mem.settings()
     raises(SettingError, mem.set, bm26=True, text="unknown switch")
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", nonsense=1, text="unknown switch")
-    bad = [("bm25", 1), ("bm25", "yes"), ("bm25_k1", "high"), ("bm25_k1", True), ("bm25_b", 1.5),
-           ("bm25_b", -0.1), ("reranker_pool", 1), ("reranker_pool", 2.5), ("speaker_bonus", -1),
-           ("relevance_floor", 2), ("stale", "sometimes"), ("reranker_mode", "avg"),
-           ("reranker_model", 3), ("graph_gate", None)]
+    raises(
+        SettingError, AIOMemory.open, None, embedder="hashing", nonsense=1, text="unknown switch"
+    )
+    bad = [
+        ("bm25", 1),
+        ("bm25", "yes"),
+        ("bm25_k1", "high"),
+        ("bm25_k1", True),
+        ("bm25_b", 1.5),
+        ("bm25_b", -0.1),
+        ("reranker_pool", 1),
+        ("reranker_pool", 2.5),
+        ("speaker_bonus", -1),
+        ("relevance_floor", 2),
+        ("stale", "sometimes"),
+        ("reranker_mode", "avg"),
+        ("reranker_model", 3),
+        ("graph_gate", None),
+    ]
     for k, v in bad:
         raises(SettingError, mem.set, **{k: v})
         raises(SettingError, AIOMemory.open, None, embedder="hashing", **{k: v})
     raises(SettingError, AIOMemory.open, None, embedder="word2vec", text="not one of")
-    raises(SettingError, AIOMemory.open, None, embedder="hashing", context_index="next", text="not one of")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        embedder="hashing",
+        context_index="next",
+        text="not one of",
+    )
     assert mem.settings() == before, "a rejected set() changes nothing"
     # one bad value in a batch: the valid ones are not applied either
     raises(SettingError, mem.set, bm25=False, bm25_b=9.0)
@@ -355,13 +469,25 @@ def test_incompatible_combinations_raise():
 
 def test_bad_config_sources(tmp_path):
     raises(SettingError, AIOMemory.open, None, config="nonexistent", text="neither a preset")
-    raises(SettingError, AIOMemory.open, None, config=str(tmp_path / "missing.toml"), text="not found")
+    raises(
+        SettingError, AIOMemory.open, None, config=str(tmp_path / "missing.toml"), text="not found"
+    )
     (tmp_path / "bad.toml").write_text("bm25 = [\n")
-    raises(SettingError, AIOMemory.open, None, config=str(tmp_path / "bad.toml"), text="not valid TOML")
+    raises(
+        SettingError, AIOMemory.open, None, config=str(tmp_path / "bad.toml"), text="not valid TOML"
+    )
     (tmp_path / "typo.toml").write_text("bm25 = true\nspeaker_priors = true\n")
-    raises(SettingError, AIOMemory.open, None, config=str(tmp_path / "typo.toml"), text="unknown switch")
+    raises(
+        SettingError,
+        AIOMemory.open,
+        None,
+        config=str(tmp_path / "typo.toml"),
+        text="unknown switch",
+    )
     (tmp_path / "type.toml").write_text('bm25 = "true"\n')
-    raises(SettingError, AIOMemory.open, None, config=str(tmp_path / "type.toml"), text="true/false")
+    raises(
+        SettingError, AIOMemory.open, None, config=str(tmp_path / "type.toml"), text="true/false"
+    )
     raises(SettingError, AIOMemory.open, None, config={"preset": "nope"}, text="neither a preset")
     raises(SettingError, AIOMemory.open, None, config=3, text="config must be")
     # a toml file with a preset line and one override
@@ -412,12 +538,24 @@ def test_other_embedder_vectors_are_never_mixed(tmp_path):
 def test_reindex_equals_a_fresh_build_and_keeps_the_old_file(tmp_path):
     old_path = str(tmp_path / "old.sqlite3")
     sessions = corpus()
-    sessions[5][1].append(("Ada", "Very long turn.  \n\n" + "Trailing spaces and sentences. Another one! Really? " * 80 + "  "))
+    sessions[5][1].append(
+        (
+            "Ada",
+            "Very long turn.  \n\n"
+            + "Trailing spaces and sentences. Another one! Really? " * 80
+            + "  ",
+        )
+    )
     old = fill_memory(AIOMemory.open(old_path, embedder="hashing", window=4096), sessions)
     base = [sig(old, q) for q in (Q, Q2)]
     old_nodes = old.system.store.count_nodes()
-    for n, over in enumerate(({"context_index": "prev"}, {"split_long_turns": False},
-                              {"context_index": "prev", "split_long_turns": False})):
+    for n, over in enumerate(
+        (
+            {"context_index": "prev"},
+            {"split_long_turns": False},
+            {"context_index": "prev", "split_long_turns": False},
+        )
+    ):
         new_path = str(tmp_path / f"new{n}.sqlite3")
         new = old.reindex(new_path, **over)
         fresh = fill_memory(AIOMemory.open(None, embedder="hashing", window=4096, **over), sessions)
@@ -425,8 +563,9 @@ def test_reindex_equals_a_fresh_build_and_keeps_the_old_file(tmp_path):
             assert sig(new, q) == sig(fresh, q), over
             assert new.recall(q) == fresh.recall(q)
         assert new.settings()["context_index"] == over.get("context_index", "off")
-        assert [n.text for n in new.system.store.get_nodes(sorted(new.system.store.node_ids()))] == [
-            n.text for n in fresh.system.store.get_nodes(sorted(fresh.system.store.node_ids()))]
+        assert [
+            n.text for n in new.system.store.get_nodes(sorted(new.system.store.node_ids()))
+        ] == [n.text for n in fresh.system.store.get_nodes(sorted(fresh.system.store.node_ids()))]
         new.close()
         # the new file reopens with its own settings
         reopened = AIOMemory.open(new_path, window=4096)
@@ -447,8 +586,14 @@ def test_reindex_to_another_embedder_and_from_memory(tmp_path):
     new.close()
     raises(SettingError, mem.reindex, str(tmp_path / "n.sqlite3"), text="already exists")
     mem.set(decompose=True)
-    raises(SettingError, mem.reindex, str(tmp_path / "x.sqlite3"), embedder="hashing", learned_ranker=True,
-           text="no trained model")
+    raises(
+        SettingError,
+        mem.reindex,
+        str(tmp_path / "x.sqlite3"),
+        embedder="hashing",
+        learned_ranker=True,
+        text="no trained model",
+    )
     assert not (tmp_path / "x.sqlite3").exists(), "a refused reindex leaves no file behind"
     mem.set(decompose=False)
     fresh_ids = mem.reindex(None, context_index="prev")
@@ -461,10 +606,15 @@ def test_reindex_to_another_embedder_and_from_memory(tmp_path):
 def test_original_text_is_kept_exactly(tmp_path):
     path = str(tmp_path / "t.sqlite3")
     mem = AIOMemory.open(path, embedder="hashing")
-    odd = "  leading and trailing  \n\n" + "Sentence one. Sentence two!  \n\n\n" * 90 + "ünïcode ✓  "
+    odd = (
+        "  leading and trailing  \n\n" + "Sentence one. Sentence two!  \n\n\n" * 90 + "ünïcode ✓  "
+    )
     mem.add_session("2023-05-08T10:30:00", [("Ada", odd), ("Can", "short"), ("Can", "   ")])
     sessions = mem._sessions()
-    assert sessions[0][1] == "2023-05-08T10:30:00" and sessions[0][2] == [("Ada", odd), ("Can", "short")]
+    assert sessions[0][1] == "2023-05-08T10:30:00" and sessions[0][2] == [
+        ("Ada", odd),
+        ("Can", "short"),
+    ]
     mem.close()
     mem = AIOMemory.open(path)
     assert mem._sessions()[0][2][0][1] == odd
@@ -485,9 +635,22 @@ def test_cli(tmp_path):
     build(old).close()
     assert A.main(["show", "--db", old]) == 0
     assert A.main(["reindex", old, new, "--set", 'context_index="prev"']) == 0
-    assert A.read_index_meta(new)["context_index"] == "prev" and A.read_index_meta(old)["context_index"] == "off"
+    assert (
+        A.read_index_meta(new)["context_index"] == "prev"
+        and A.read_index_meta(old)["context_index"] == "off"
+    )
     assert A.main(["reindex", old, new]) == 2  # target exists
-    assert A.main(["reindex", old, str(tmp_path / "z.sqlite3"), "--set", 'embedder="potion"', "--set", "learned_ranker=true"]) in (0, 2)
+    assert A.main(
+        [
+            "reindex",
+            old,
+            str(tmp_path / "z.sqlite3"),
+            "--set",
+            'embedder="potion"',
+            "--set",
+            "learned_ranker=true",
+        ]
+    ) in (0, 2)
 
 
 def test_provider_configs(tmp_path):

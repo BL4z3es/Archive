@@ -1,8 +1,8 @@
 """archive.models: catalogue, downloader (local HTTP server and fixtures only; no real network),
 corrupted and interrupted downloads, licence confirmation, remove, lookup order."""
+
 import hashlib
 import http.server
-import os
 import sys
 import tempfile
 import threading
@@ -11,11 +11,12 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_small_models import env  # noqa: E402
-from test_vb3_aio import raises  # noqa: E402
+from test_small_models import env
+from test_vb3_aio import raises
 
-from archive import modelhome as mh, models as M  # noqa: E402
-from archive.errors import ConfigError  # noqa: E402
+from archive import modelhome as mh
+from archive import models as M
+from archive.errors import ConfigError
 
 REPO, REV = "acme/fake-model", "a" * 40
 GOOD = {"model.bin": b"0123456789" * 5000, "config.json": b'{"a": 1}\n'}
@@ -84,7 +85,11 @@ class sandbox:
         self.server = Server(GOOD, self.mode)
         self.model = _fake(lic=self.lic)
         M.CATALOGUE["fake"] = self.model
-        self.env = env(ARCHIVE_MODELS_DIR=self.tmp, ARCHIVE_MODELS_BASE_URL=self.server.url, ARCHIVE_MODEL_FAKE_DIR=None)
+        self.env = env(
+            ARCHIVE_MODELS_DIR=self.tmp,
+            ARCHIVE_MODELS_BASE_URL=self.server.url,
+            ARCHIVE_MODEL_FAKE_DIR=None,
+        )
         self.env.__enter__()
         return self
 
@@ -107,19 +112,31 @@ def test_catalogue_pins_match_the_repository_revisions_and_licences():
     for n, m in M.CATALOGUE.items():
         assert (m.repo, m.revision) == mh.REPOS[n] and len(m.revision) == 40
         assert all(f.algo in ("sha256", "git-sha1") and len(f.digest) in (64, 40) for f in m.files)
-    assert M.CATALOGUE["gemma"].needs_confirmation and not M.CATALOGUE["potion-2m"].needs_confirmation
-    assert M.CATALOGUE["potion-2m"].license == "mit" and M.CATALOGUE["minilm"].license == "apache-2.0"
+    assert (
+        M.CATALOGUE["gemma"].needs_confirmation and not M.CATALOGUE["potion-2m"].needs_confirmation
+    )
+    assert (
+        M.CATALOGUE["potion-2m"].license == "mit" and M.CATALOGUE["minilm"].license == "apache-2.0"
+    )
     assert M.CATALOGUE["bge-reranker-base"].license == ""  # the repository states none
     gemma_files = {f.path for f in M.CATALOGUE["gemma"].files}
     from archive.embed import gemma as g
+
     assert gemma_files == set(g.FILES)
 
 
 def test_catalogue_checksums_match_the_verified_local_files():
     root = Path(__file__).resolve().parents[3] / "modeller"
-    pairs = {"potion-2m": "potion-base-2M", "potion-8m": "potion-base-8M", "minilm": "minilm",
-             "tinybert-l2": "tinybert-l2", "bge-reranker-base": "bge-reranker-base",
-             "paddleocr": "paddleocr", "whisper-base": "whisper-base", "clip": "clip"}
+    pairs = {
+        "potion-2m": "potion-base-2M",
+        "potion-8m": "potion-base-8M",
+        "minilm": "minilm",
+        "tinybert-l2": "tinybert-l2",
+        "bge-reranker-base": "bge-reranker-base",
+        "paddleocr": "paddleocr",
+        "whisper-base": "whisper-base",
+        "clip": "clip",
+    }
     checked = 0
     for name, folder in pairs.items():
         for f in M.CATALOGUE[name].files:
@@ -161,7 +178,9 @@ def test_interrupted_download_leaves_no_file():
         try:
             M.download(["fake"], yes=True, out=quiet)
         except ConfigError as e:
-            assert "incomplete" in str(e) or "network" in str(e) or "IncompleteRead" in str(e), str(e)
+            assert "incomplete" in str(e) or "network" in str(e) or "IncompleteRead" in str(e), str(
+                e
+            )
         else:
             raise AssertionError("no error")
         assert not (sb.dir / "model.bin").exists() and not list(sb.dir.rglob("*.part"))
@@ -189,7 +208,9 @@ def test_https_only():
 
 def test_gemma_style_licence_needs_its_own_confirmation():
     with sandbox(lic="gemma") as sb:
-        raises(M.DownloadError, M.download, ["fake"], yes=True, out=quiet, text="licence not accepted")
+        raises(
+            M.DownloadError, M.download, ["fake"], yes=True, out=quiet, text="licence not accepted"
+        )
         assert not sb.server.hits
         M.download(["fake"], yes=True, accept_license=True, out=quiet)
         assert M.locate("fake")[0] == "models-dir"
@@ -211,7 +232,9 @@ def test_remove_deletes_only_catalogue_files_inside_the_models_dir():
         (sb.dir / "config.json").symlink_to(outside)  # resolves outside the models directory
         n = M.remove(["fake"], yes=True, out=quiet)
         assert n == 1 and not (sb.dir / "model.bin").exists()
-        assert (sb.dir / "mine.txt").read_text() == "keep" and outside.read_text() == "do not delete"
+        assert (
+            sb.dir / "mine.txt"
+        ).read_text() == "keep" and outside.read_text() == "do not delete"
         assert (sb.dir / "config.json").is_symlink()
         raises(ConfigError, M.remove, ["nope"], yes=True, out=quiet, text="unknown model")
 

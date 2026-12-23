@@ -16,15 +16,27 @@ def read_tags(path: str | Path, lim: Limits = DEFAULT) -> dict:
     try:
         from tinytag import TinyTag
     except ImportError as exc:
-        raise ProcessorUnavailable("music tags need tinytag: pip install 'archive[files]' (or: pip install tinytag)") from exc
+        raise ProcessorUnavailable(
+            "music tags need tinytag: pip install 'archive[files]' (or: pip install tinytag)"
+        ) from exc
     check_size(path, lim)
     try:
         t = TinyTag.get(str(path))
     except Exception as exc:
         raise FileError(f"the tags cannot be read ({type(exc).__name__})") from exc
-    out = {"title": t.title, "artist": t.artist, "album": t.album, "year": t.year, "genre": t.genre,
-           "duration": t.duration}
-    return {k: (clean_line(str(v), 200) if isinstance(v, str) else v) for k, v in out.items() if v not in (None, "")}
+    out = {
+        "title": t.title,
+        "artist": t.artist,
+        "album": t.album,
+        "year": t.year,
+        "genre": t.genre,
+        "duration": t.duration,
+    }
+    return {
+        k: (clean_line(str(v), 200) if isinstance(v, str) else v)
+        for k, v in out.items()
+        if v not in (None, "")
+    }
 
 
 def looks_like_music(tags: dict, ext: str) -> bool:
@@ -47,7 +59,12 @@ def duration_text(sec: float | None) -> str:
 
 def line_of(tags: dict) -> str:
     parts = []
-    for key, label in (("title", "şarkı"), ("artist", "sanatçı"), ("album", "albüm"), ("year", "yıl")):
+    for key, label in (
+        ("title", "şarkı"),
+        ("artist", "sanatçı"),
+        ("album", "albüm"),
+        ("year", "yıl"),
+    ):
         if tags.get(key):
             parts.append(f"{label}: {tags[key]}")
     d = duration_text(tags.get("duration"))

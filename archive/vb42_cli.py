@@ -18,7 +18,9 @@ def _files_cmd(args) -> None:
         rows = mem.files()
         for r in rows:
             procs = ", ".join(f"{k}={v}" for k, v in r["processors"].items()) or "-"
-            print(f"{r['id']}  {r['name']}  {r['kind']}  {r['date'][:10]}  {r['size']} B  {r['status']}  [{procs}]")
+            print(
+                f"{r['id']}  {r['name']}  {r['kind']}  {r['date'][:10]}  {r['size']} B  {r['status']}  [{procs}]"
+            )
         if not rows:
             print("no files")
     finally:
@@ -31,9 +33,13 @@ def _add_cmd(args) -> None:
     cfg = args.config or "multimodal"
     mem = Archive.open(args.db, user=args.user or "", config=cfg)
     try:
-        fid = mem.add_file(args.path, sid=args.sid, date=args.date, note=args.note or "", speaker=args.speaker)
+        fid = mem.add_file(
+            args.path, sid=args.sid, date=args.date, note=args.note or "", speaker=args.speaker
+        )
         st = mem.file_status(fid)
-        print(f"{fid}: {st['status']}  " + ", ".join(f"{k}={v}" for k, v in st["processors"].items()))
+        print(
+            f"{fid}: {st['status']}  " + ", ".join(f"{k}={v}" for k, v in st["processors"].items())
+        )
         for w in st.get("warnings", []):
             print(f"  not: {w}")
     finally:
@@ -78,7 +84,10 @@ def main(argv: list[str] | None = None) -> int:
         if args_list and args_list[0] not in ("-h", "--help"):
             return vb3_aio.main(args_list, prog=PROG)
         p = argparse.ArgumentParser(prog=PROG, description="Archive: memory with files")
-        p.add_argument("command", help="init, presets, show, reindex, users, forget (as vB4.1); files, add-file, process, download")
+        p.add_argument(
+            "command",
+            help="init, presets, show, reindex, users, forget (as vB4.1); files, add-file, process, download",
+        )
         p.parse_args(args_list or ["-h"])
         return 0
     p = argparse.ArgumentParser(prog=PROG)
@@ -86,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("files", help="list the files of a memory file")
     f.add_argument("db")
     f.add_argument("--user")
-    a = sub.add_parser("add-file", help="add a file (files switches from --config, default: multimodal)")
+    a = sub.add_parser(
+        "add-file", help="add a file (files switches from --config, default: multimodal)"
+    )
     a.add_argument("db")
     a.add_argument("path")
     a.add_argument("--sid")
@@ -105,7 +116,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--yes", action="store_true")
     args = p.parse_args(args_list)
     try:
-        {"files": _files_cmd, "add-file": _add_cmd, "process": _process_cmd, "download": _download_cmd}[args.cmd](args)
+        {
+            "files": _files_cmd,
+            "add-file": _add_cmd,
+            "process": _process_cmd,
+            "download": _download_cmd,
+        }[args.cmd](args)
     except (ArchiveError, ConfigError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

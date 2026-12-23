@@ -11,7 +11,9 @@ from archive.vb5 import Archive
 
 
 def open_mem(path=None, window=4096, **switches):
-    return Archive.open(None if path is None else str(path), config={"preset": "nano", **switches}, window=window)
+    return Archive.open(
+        None if path is None else str(path), config={"preset": "nano", **switches}, window=window
+    )
 
 
 def filled(tmp_path, user):
@@ -20,7 +22,9 @@ def filled(tmp_path, user):
     ids = {}
     for u in ("", "bob"):
         for s in ("s1", "s2"):
-            m.add_session("2023-01-10", [("A", f"hello {s} {u}"), ("B", f"reply {s} {u}")], sid=s, user=u)
+            m.add_session(
+                "2023-01-10", [("A", f"hello {s} {u}"), ("B", f"reply {s} {u}")], sid=s, user=u
+            )
         fids = []
         for i in (1, 2):
             p = tmp_path / f"{u or 'me'}{i}.txt"
@@ -31,8 +35,13 @@ def filled(tmp_path, user):
 
 
 def state(m):
-    return {u: (sorted((s, len(t)) for s, _, t in m.for_user(u).sessions()),
-                sorted(f["id"] for f in m.files(u))) for u in ("", "bob")}
+    return {
+        u: (
+            sorted((s, len(t)) for s, _, t in m.for_user(u).sessions()),
+            sorted(f["id"] for f in m.files(u)),
+        )
+        for u in ("", "bob")
+    }
 
 
 SESS = [("s1", 2), ("s2", 2)]
@@ -133,29 +142,41 @@ def test_path_with_uri_characters_reopens(tmp_path, name):
 
 def test_dict_messages(tmp_path):
     a, b = open_mem(), open_mem()
-    a.add_session("2023-01-10", [{"role": "user", "content": "my cat is Pamuk", "id": 1},
-                                 {"role": "assistant", "name": "Ada", "content": [{"type": "text", "text": "nice"},
-                                                                                {"type": "text", "text": "name"}]},
-                                 {"role": "user", "speaker": "Can", "content": ""}], sid="s")
+    a.add_session(
+        "2023-01-10",
+        [
+            {"role": "user", "content": "my cat is Pamuk", "id": 1},
+            {
+                "role": "assistant",
+                "name": "Ada",
+                "content": [{"type": "text", "text": "nice"}, {"type": "text", "text": "name"}],
+            },
+            {"role": "user", "speaker": "Can", "content": ""},
+        ],
+        sid="s",
+    )
     b.add_session("2023-01-10", [("user", "my cat is Pamuk"), ("Ada", "nice\nname")], sid="s")
     assert a.sessions() == b.sessions()
     a.add_turns("s", [{"role": "user", "content": "more"}])
     assert a.sessions()[0][2][-1] == ("user", "more")
 
 
-@pytest.mark.parametrize("turns", [
-    [("A", "fine"), {"role": "user"}],
-    [("A", "fine"), {"content": "x"}],
-    [("A", "fine"), {"role": "user"}],
-    [("A", "fine"), {"role": "user", "content": [{"type": "hologram", "data": "u"}]}],
-    [("A", "fine"), {"role": "user", "content": [{"type": "text"}]}],
-    [("A", "fine"), {"role": 3, "content": "x"}],
-    [("A", "fine"), "ab"],
-    [("A", "fine"), ("a", "b", "c")],
-    [("A", "fine"), 5],
-    {"role": "user", "content": "x"},
-    "ab",
-])
+@pytest.mark.parametrize(
+    "turns",
+    [
+        [("A", "fine"), {"role": "user"}],
+        [("A", "fine"), {"content": "x"}],
+        [("A", "fine"), {"role": "user"}],
+        [("A", "fine"), {"role": "user", "content": [{"type": "hologram", "data": "u"}]}],
+        [("A", "fine"), {"role": "user", "content": [{"type": "text"}]}],
+        [("A", "fine"), {"role": 3, "content": "x"}],
+        [("A", "fine"), "ab"],
+        [("A", "fine"), ("a", "b", "c")],
+        [("A", "fine"), 5],
+        {"role": "user", "content": "x"},
+        "ab",
+    ],
+)
 def test_wrong_turn_shape_writes_nothing(tmp_path, turns):
     m = open_mem(tmp_path / "m.db")
     with pytest.raises(ValueError):
@@ -180,7 +201,12 @@ def test_reindex_from_vb2_keeps_long_messages(tmp_path, new):
         pytest.skip("no potion model (base vB2 uses it)")
     m = Archive.open(str(tmp_path / "a.db"), config="vb2")
     m.add_session("2023-01-10", [("A", LONG)], sid="s")
-    r = m.reindex(None if new is None else str(tmp_path / new), base="vB3", learned_ranker=False, embedder="hashing")
+    r = m.reindex(
+        None if new is None else str(tmp_path / new),
+        base="vB3",
+        learned_ranker=False,
+        embedder="hashing",
+    )
     assert r.settings()["split_long_turns"] is True
     assert "Zanzibar" in r.recall("Zanzibar secret")
     off = m.reindex(None, base="vB3", split_long_turns=False, learned_ranker=False)
@@ -188,7 +214,9 @@ def test_reindex_from_vb2_keeps_long_messages(tmp_path, new):
 
 
 def listing(d):
-    return sorted((str(p.relative_to(d)), p.read_bytes() if p.is_file() else b"/") for p in d.rglob("*"))
+    return sorted(
+        (str(p.relative_to(d)), p.read_bytes() if p.is_file() else b"/") for p in d.rglob("*")
+    )
 
 
 def fail_on_second_row(monkeypatch):
@@ -254,7 +282,13 @@ def test_cleanup_covers_second_index_files_and_spares_old_ones(tmp_path):
     (tmp_path / "b.db-wal").write_text("old", encoding="utf-8")
     before = listing(tmp_path)
     with pytest.raises(KeyError), _undo_new_files(str(tmp_path / "b.db")):
-        for name in ("b.db", "b.db-wal", "b.db-shm", "b.db.second.sqlite3", "b.db.second.sqlite3-wal"):
+        for name in (
+            "b.db",
+            "b.db-wal",
+            "b.db-shm",
+            "b.db.second.sqlite3",
+            "b.db.second.sqlite3-wal",
+        ):
             (tmp_path / name).write_text("new" if name != "b.db-wal" else "old", encoding="utf-8")
         raise KeyError
     assert listing(tmp_path) == before
@@ -263,8 +297,13 @@ def test_cleanup_covers_second_index_files_and_spares_old_ones(tmp_path):
 def budget_mem(window=4096, **switches):
     m = open_mem(window=window, **switches)
     for i in range(40):
-        m.add_session("2023-01-10", [("A", f"my cat number {i} is Pamuk and likes fish " * 3),
-                                     ("B", "ok " + "talk about boats " * 80)])
+        m.add_session(
+            "2023-01-10",
+            [
+                ("A", f"my cat number {i} is Pamuk and likes fish " * 3),
+                ("B", "ok " + "talk about boats " * 80),
+            ],
+        )
     return m
 
 
@@ -321,8 +360,10 @@ def test_no_match_note_fits_the_budget(tmp_path, window, files):
 def test_reserve_ramp_is_monotonic_and_keeps_fixed_windows():
     want = {4096: 1024, 8192: 1024, 16384: 1024, 32768: 4096, 65536: 4096, 131072: 8192}
     assert {w: profile_for_window(w).output_reserve for w in want} == want
-    room = [compute_budget(profile_for_window(w), 0).limbo_tokens
-            for w in [*range(16000, 21000), *range(65000, 71000)]]
+    room = [
+        compute_budget(profile_for_window(w), 0).limbo_tokens
+        for w in [*range(16000, 21000), *range(65000, 71000)]
+    ]
     assert room == sorted(room)
 
 
@@ -330,7 +371,9 @@ def test_edit_returns_all_ids_of_the_turn():
     m = open_mem()
     long = "alpha words here. " * 100 + "beta words here. " * 100
     m.add_session("2023-01-10", [("A", "short"), ("A", long)], sid="s")
-    parts = [i for i in ("s:00001", "s:00001#p2", "s:00001#p3") if m.system.store.get_node(i) is not None]
+    parts = [
+        i for i in ("s:00001", "s:00001#p2", "s:00001#p3") if m.system.store.get_node(i) is not None
+    ]
     assert len(parts) > 1
     assert m.edit("s:00001", long) == parts
     assert m.edit("s:00001", long + "gamma.") == parts
@@ -389,14 +432,25 @@ def test_no_match_note_never_grows_past_the_first_budget(monkeypatch):
 
 def test_messages_without_text():
     m = open_mem()
-    ids = m.add_session("2023-01-10", [
-        {"role": "user", "content": [{"type": "text", "text": "my new bike"}, {"type": "image_url", "image_url": {"url": "u"}}]},
-        {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]},
-        {"role": "assistant", "content": [{"type": "tool_use", "name": "x"}]},
-        {"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]},
-        {"role": "assistant", "content": "a fine bike"},
-    ])
+    ids = m.add_session(
+        "2023-01-10",
+        [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "my new bike"},
+                    {"type": "image_url", "image_url": {"url": "u"}},
+                ],
+            },
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]},
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "x"}]},
+            {"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]},
+            {"role": "assistant", "content": "a fine bike"},
+        ],
+    )
     assert len(ids) == 3  # tool calls hold nothing anyone said
     text = m.recall("bike")
-    assert "my new bike" in text and "[image]" in text and "a fine bike" in text and "None" not in text
+    assert (
+        "my new bike" in text and "[image]" in text and "a fine bike" in text and "None" not in text
+    )
     assert m.add_session("2023-01-11", [{"role": "assistant", "content": None}]) == []

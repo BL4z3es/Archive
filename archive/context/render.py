@@ -23,12 +23,15 @@ BREAKS = re.compile(r"(\r\n|[\n\r\u2028\u2029])")
 _RELATIONS = r"relations: .*[→←]"
 _FIRST = re.compile(_RELATIONS)  # the first text line follows the indent of a relations line
 _LATER = re.compile(
-    rf" {{0,2}}(?:\[(?:{KINDS})\] .*\((?:#\d+|id=[^)]*)\)\s*$|{_RELATIONS}|\(older; newer version: |{FRAME})"
+    rf" {{0,2}}(?:\[(?:{KINDS})\] .*\((?:#\d+|id=[^)]*)\)\s*$|{_RELATIONS}"
+    rf"|\(older; newer version: |{FRAME})"
 )
 QUOTE = "> "  # put before a line of user text that looks like a line of the layout
 
 
-def quote_lines(text: str, later: Callable[[str], object], first: Callable[[str], object] | None = None) -> str:
+def quote_lines(
+    text: str, later: Callable[[str], object], first: Callable[[str], object] | None = None
+) -> str:
     """`text` with QUOTE before every line that `later` (first line: `first`) says would pass
     for part of the layout. Any other text comes back unchanged."""
     parts = BREAKS.split(text)

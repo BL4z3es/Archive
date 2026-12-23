@@ -41,7 +41,9 @@ def read_header(path: str | os.PathLike[str]) -> tuple[dict, int, int]:
             raise LayoutUnexpected("safetensors: file too short")
         (n,) = struct.unpack("<Q", raw)
         if n <= 0 or n > HEADER_LIMIT or 8 + n > size:
-            raise LayoutUnexpected(f"safetensors: header length {n} does not fit the file ({size} bytes)")
+            raise LayoutUnexpected(
+                f"safetensors: header length {n} does not fit the file ({size} bytes)"
+            )
         try:
             header = json.loads(f.read(n))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -55,19 +57,34 @@ def read_header(path: str | os.PathLike[str]) -> tuple[dict, int, int]:
         try:
             dtype, shape, (a, b) = t["dtype"], t["shape"], t["data_offsets"]
         except (TypeError, KeyError, ValueError) as exc:
-            raise LayoutUnexpected(f"safetensors: tensor {name!r} lacks dtype, shape or offsets") from exc
-        if not (isinstance(dtype, str) and isinstance(shape, list) and all(isinstance(x, int) and x >= 0 for x in shape)):
+            raise LayoutUnexpected(
+                f"safetensors: tensor {name!r} lacks dtype, shape or offsets"
+            ) from exc
+        if not (
+            isinstance(dtype, str)
+            and isinstance(shape, list)
+            and all(isinstance(x, int) and x >= 0 for x in shape)
+        ):
             raise LayoutUnexpected(f"safetensors: tensor {name!r} has a malformed entry")
         if not (isinstance(a, int) and isinstance(b, int) and 0 <= a <= b and start + b <= size):
-            raise LayoutUnexpected(f"safetensors: tensor {name!r} offsets {a}-{b} lie outside the file")
+            raise LayoutUnexpected(
+                f"safetensors: tensor {name!r} offsets {a}-{b} lie outside the file"
+            )
     return header, start, size
 
 
 class LeanStaticModel:
     """What Model2VecEmbedder needs of a model: `dim` and `encode`."""
 
-    def __init__(self, table: np.ndarray, tokenizer, normalize: bool, unk_id: int | None,
-                 max_length: int | None, median_len: int = 0):
+    def __init__(
+        self,
+        table: np.ndarray,
+        tokenizer,
+        normalize: bool,
+        unk_id: int | None,
+        max_length: int | None,
+        median_len: int = 0,
+    ):
         self.embedding = table
         self.dim = int(table.shape[1])
         self._tok = tokenizer
@@ -86,10 +103,14 @@ class LeanStaticModel:
         header, start, _ = read_header(st)
         names = [k for k in header if k != "__metadata__"]
         if names != ["embeddings"]:
-            raise LayoutUnexpected(f"tensors {sorted(names)} (expected only 'embeddings'; weights or mapping tensors need the library)")
+            raise LayoutUnexpected(
+                f"tensors {sorted(names)} (expected only 'embeddings'; weights or mapping tensors need the library)"
+            )
         t = header["embeddings"]
         if t["dtype"] != "F32" or len(t["shape"]) != 2 or t["shape"][0] <= 0 or t["shape"][1] <= 0:
-            raise LayoutUnexpected(f"embeddings: dtype {t['dtype']}, shape {t['shape']} (expected 2-D float32)")
+            raise LayoutUnexpected(
+                f"embeddings: dtype {t['dtype']}, shape {t['shape']} (expected 2-D float32)"
+            )
         rows, dim = t["shape"]
         if dim % LANES:
             raise LayoutUnexpected(f"embedding dimension {dim} is not a multiple of {LANES}")
@@ -103,14 +124,18 @@ class LeanStaticModel:
         if not isinstance(cfg, dict) or not isinstance(cfg.get("normalize", False), bool):
             raise LayoutUnexpected("config.json: unexpected 'normalize'")
         if cfg.get("max_length", MAX_LENGTH) != MAX_LENGTH:
-            raise LayoutUnexpected(f"config.json: max_length {cfg.get('max_length')!r} (expected {MAX_LENGTH})")
+            raise LayoutUnexpected(
+                f"config.json: max_length {cfg.get('max_length')!r} (expected {MAX_LENGTH})"
+            )
         from tokenizers import Tokenizer
 
         tok = Tokenizer.from_file(str(tok_path))
         tok.no_truncation()
         tok.no_padding()
         if tok.get_vocab_size() != rows:
-            raise LayoutUnexpected(f"tokenizer has {tok.get_vocab_size()} tokens, table {rows} rows")
+            raise LayoutUnexpected(
+                f"tokenizer has {tok.get_vocab_size()} tokens, table {rows} rows"
+            )
         table = np.memmap(st, dtype="<f4", mode="r", offset=start + a, shape=(rows, dim))
         unk = _unk_id(tok_path, tok)
         median = int(np.median([len(t) for t in tok.get_vocab()]))

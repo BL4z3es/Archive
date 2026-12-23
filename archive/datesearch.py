@@ -42,7 +42,9 @@ from archive.contracts import NodeKind
 MODES = ("off", "boost", "filter")
 BOOST_PLACES = 10  # in boost mode a candidate in range moves up at least this many places ...
 BOOST_SHARE = 4  # ... or len(order) // BOOST_SHARE, whichever is more
-PROTECT_TOP = 3  # the best candidates of the plain ranking are never pushed behind out-of-range ones
+PROTECT_TOP = (
+    3  # the best candidates of the plain ranking are never pushed behind out-of-range ones
+)
 MIN_QUERY_WORDS = 2  # fewer words left after cutting the phrase: the question is kept whole
 
 _PREP = r"(?:in|on|during|at|of|for|over|within|throughout|around|from|by|since|until|till|before|after|between|through)"
@@ -77,7 +79,9 @@ def parse_bound(value, what: str) -> date | None:
             return date.fromisoformat(value.strip()[:10])
         except ValueError:
             pass
-    raise ValueError(f"{what} must be a date, a datetime or an ISO date text (YYYY-MM-DD), got {value!r}")
+    raise ValueError(
+        f"{what} must be a date, a datetime or an ISO date text (YYYY-MM-DD), got {value!r}"
+    )
 
 
 # --------------------------------------------------------------------------- ranges
@@ -94,7 +98,9 @@ class Period:
     def contains(self, day: date | None) -> bool:
         if day is None:
             return False
-        return (self.since is None or day >= self.since) and (self.until is None or day <= self.until)
+        return (self.since is None or day >= self.since) and (
+            self.until is None or day <= self.until
+        )
 
     def label(self) -> str:
         a = self.since.isoformat() if self.since else "..."
@@ -102,8 +108,15 @@ class Period:
         return a if a == b else f"{a} - {b}"
 
     def as_dict(self) -> dict:
-        return {"since": self.since, "until": self.until, "source": self.source, "mode": self.mode,
-                "phrase": self.phrase, "query": self.query, "lowered": self.lowered}
+        return {
+            "since": self.since,
+            "until": self.until,
+            "source": self.source,
+            "mode": self.mode,
+            "phrase": self.phrase,
+            "query": self.query,
+            "lowered": self.lowered,
+        }
 
 
 def _month_bounds(d: date) -> tuple[date, date]:
@@ -130,7 +143,9 @@ class _Ref:
     lo: date
     hi: date
     kind: str = "date"  # "date" | "year" | "rolling"
-    mon: int = 0  # bare month (no year said): its number, so a year named in the same question can fix it
+    mon: int = (
+        0  # bare month (no year said): its number, so a year named in the same question can fix it
+    )
 
 
 def _span_of(r: D.DateRef, text: str, today: date) -> _Ref:
@@ -141,11 +156,19 @@ def _span_of(r: D.DateRef, text: str, today: date) -> _Ref:
         if "weekend" in phrase or "hafta sonu" in phrase:
             hi = lo + timedelta(days=1)
         elif re.search(r"(?:days?|gün)\s+(?:ago|önce)", phrase) and (
-                not re.match(r"(?:1|a|an|one|bir)\s", phrase) or re.search(r"hundred|yüz", phrase)):
+            not re.match(r"(?:1|a|an|one|bir)\s", phrase) or re.search(r"hundred|yüz", phrase)
+        ):
             lo, hi = d - timedelta(days=1), d + timedelta(days=1)  # "3 days ago" is said loosely
-        elif not re.search(r"\d{4}", phrase) and re.search(r"[a-zçğıöşü]+\.?\s+\d|\d(?:st|nd|rd|th)?\s+(?:of\s+)?[a-zçğıöşü]", phrase) \
-                and not re.search(r"yesterday|today|tomorrow|dün|bugün|yarın|last|next|this|geçen|gelecek", phrase) \
-                and d > today:  # "May 3" said before May 3 this year: last year's
+        elif (
+            not re.search(r"\d{4}", phrase)
+            and re.search(
+                r"[a-zçğıöşü]+\.?\s+\d|\d(?:st|nd|rd|th)?\s+(?:of\s+)?[a-zçğıöşü]", phrase
+            )
+            and not re.search(
+                r"yesterday|today|tomorrow|dün|bugün|yarın|last|next|this|geçen|gelecek", phrase
+            )
+            and d > today
+        ):  # "May 3" said before May 3 this year: last year's
             try:
                 lo = hi = d.replace(year=d.year - 1)
             except ValueError:
@@ -160,22 +183,36 @@ def _span_of(r: D.DateRef, text: str, today: date) -> _Ref:
     return _Ref(r.start, r.end, date(d.year, 1, 1), date(d.year, 12, 31), "year")
 
 
-_EN_MON = "|".join(sorted(D.MONTHS + ["jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "sep", "oct", "nov", "dec"],
-                          key=len, reverse=True))
+_EN_MON = "|".join(
+    sorted(
+        D.MONTHS
+        + ["jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "sep", "oct", "nov", "dec"],
+        key=len,
+        reverse=True,
+    )
+)
 _TR_MON = "|".join(D.TR_MONTHS)
 _TR_SUF = r"(?:['’]?(?:ta|te|da|de|tan|ten|dan|den|ya|ye|a|e|ın|in|un|ün|ı|i)(?![a-zçğıöşü]))?"
 _NUMW = {**{k: v for k, v in D.NUMBER_WORDS.items() if " " not in k}}
 _EN_ROLL = re.compile(
-    rf"(?<!\w)(?:in |over |during |within )?the\s+(?:last|past)\s+(\d{{1,3}}|{D._EN_HUNDRED}|{D._EN_COMPOUND}|{'|'.join(k for k in _NUMW if k.isalpha() and k not in ('a', 'an', 'on', 'bir', 'few', 'several', 'couple'))})\s+(day|week|month|year)s(?!\w)")
+    rf"(?<!\w)(?:in |over |during |within )?the\s+(?:last|past)\s+(\d{{1,3}}|{D._EN_HUNDRED}|{D._EN_COMPOUND}|{'|'.join(k for k in _NUMW if k.isalpha() and k not in ('a', 'an', 'on', 'bir', 'few', 'several', 'couple'))})\s+(day|week|month|year)s(?!\w)"
+)
 _TR_ROLL = re.compile(
-    rf"(?<!\w)son\s+(\d{{1,3}}|birkaç|{D._TR_HUNDRED}|{D._TR_COMPOUND}|iki|üç|dört|beş|altı|yedi|sekiz|dokuz)\s+(gün|hafta|ay|yıl|sene)(?:da|de|içinde)?(?!\w)")
+    rf"(?<!\w)son\s+(\d{{1,3}}|birkaç|{D._TR_HUNDRED}|{D._TR_COMPOUND}|iki|üç|dört|beş|altı|yedi|sekiz|dokuz)\s+(gün|hafta|ay|yıl|sene)(?:da|de|içinde)?(?!\w)"
+)
 _THIS = re.compile(r"(?<!\w)(?:this|bu)\s+(week|month|year|hafta|ay|yıl|sene)(?!\w)")
 _ON_WD = re.compile(rf"(?<!\w)on\s+({'|'.join(D.WEEKDAYS)})(?!\w)")
 _EN_MONTH = re.compile(rf"(?<!\w){_PREP}\s+({_EN_MON})\.?(?!\s*\d)(?!\w)")
-_TR_MONTH = re.compile(rf"(?<!\w)({_TR_MON})(?:(?:['’](?:ta|te|da|de|tan|ten|dan|den|ya|ye|a|e|ın|in))|(?:\s+ay(?:ı|ında|ından|a|ında|ında))|(?:ta|te|da|de|tan|ten|dan|den)(?![a-zçğıöşü]))(?!\w)")
+_TR_MONTH = re.compile(
+    rf"(?<!\w)({_TR_MON})(?:(?:['’](?:ta|te|da|de|tan|ten|dan|den|ya|ye|a|e|ın|in))|(?:\s+ay(?:ı|ında|ından|a|ında|ında))|(?:ta|te|da|de|tan|ten|dan|den)(?![a-zçğıöşü]))(?!\w)"
+)
 _TR_MONTH_YEAR = re.compile(rf"(?<!\w)({_TR_MON})\s+({_YEAR_RE}){_TR_SUF}(?!\w)")
 _EN_YEAR = re.compile(rf"(?<!\w)({_YEAR_RE})(?!\w)")
-_TR_YEAR = re.compile(rf"(?<!\w)({_YEAR_RE})\s*(?:yılında|yılı|yılının|senesinde|['’]?(?:te|ta|de|da|ten|tan|den|dan)(?![a-zçğıöşü]))")
+_TR_YEAR = re.compile(
+    rf"(?<!\w)({_YEAR_RE})\s*(?:yılında|yılı|yılının|senesinde|['’]?(?:te|ta|de|da|ten|tan|den|dan)(?![a-zçğıöşü]))"
+)
+
+
 def _extra_refs(text: str, low: str, today: date) -> list[_Ref]:
     out: list[_Ref] = []
     for m in _EN_ROLL.finditer(low):
@@ -187,9 +224,16 @@ def _extra_refs(text: str, low: str, today: date) -> list[_Ref]:
         days = {"gün": 1, "hafta": 7, "ay": 30, "yıl": 365, "sene": 365}[m.group(2)] * n
         out.append(_Ref(m.start(), m.end(), today - timedelta(days=days), today, "rolling"))
     for m in _THIS.finditer(low):
-        u = {"hafta": "week", "ay": "month", "yıl": "year", "sene": "year"}.get(m.group(1), m.group(1))
-        lo, hi = _week_bounds(today) if u == "week" else _month_bounds(today) if u == "month" else (
-            date(today.year, 1, 1), date(today.year, 12, 31))
+        u = {"hafta": "week", "ay": "month", "yıl": "year", "sene": "year"}.get(
+            m.group(1), m.group(1)
+        )
+        lo, hi = (
+            _week_bounds(today)
+            if u == "week"
+            else _month_bounds(today)
+            if u == "month"
+            else (date(today.year, 1, 1), date(today.year, 12, 31))
+        )
         out.append(_Ref(m.start(), m.end(), lo, hi, "year" if u == "year" else "date"))
     for m in _ON_WD.finditer(low):
         wd = D.WEEKDAYS.index(m.group(1))
@@ -197,7 +241,7 @@ def _extra_refs(text: str, low: str, today: date) -> list[_Ref]:
         out.append(_Ref(m.start(), m.end(), day, day))
     for m in _EN_MONTH.finditer(low):
         name = m.group(1)
-        if name == "may" and "May" not in text[m.start():m.end()]:
+        if name == "may" and "May" not in text[m.start() : m.end()]:
             continue  # the verb
         mon = D._MON_ABBR.get(name[:3]) if name not in ("sept",) else 9
         if mon:
@@ -216,12 +260,14 @@ def _extra_refs(text: str, low: str, today: date) -> list[_Ref]:
 
 
 def _bare_years(low: str, taken: list[_Ref]) -> list[_Ref]:
-    """"in 2023", "since 2021", and the second year of "between 2021 and 2023"."""
+    """ "in 2023", "since 2021", and the second year of "between 2021 and 2023"."""
     out: list[_Ref] = []
-    cands = [m for m in _EN_YEAR.finditer(low) if not any(r.start <= m.start() < r.end for r in taken)]
+    cands = [
+        m for m in _EN_YEAR.finditer(low) if not any(r.start <= m.start() < r.end for r in taken)
+    ]
     prev: _Ref | None = None
     for m in cands:
-        head = low[max(0, m.start() - 14): m.start()]
+        head = low[max(0, m.start() - 14) : m.start()]
         ok = re.search(rf"(?<!\w){_PREP}\s+$", head) is not None
         if not ok and prev is not None and prev.kind == "year":
             gap = low[prev.end : m.start()]
@@ -238,10 +284,12 @@ _WHEN_EN = re.compile(
     r"(?<!\w)(?:when\s+(?:did|do|does|was|were|is|are|will|would|has|have|had|can|could|should)"
     r"|^\W*(?:and\s+|so\s+|but\s+)?when\b|what\s+(?:date|day|time|year|month|week)\b|which\s+(?:date|day|year|month|week)\b"
     r"|how\s+long\s+(?:ago|has|have|had|since|before|until)|how\s+(?:many|much)\s+(?:days?|weeks?|months?|years?)\s+"
-    r"(?:ago|since|before|after|between|until|passed|has|have|had)|how\s+long\b[^?]*\b(?:ago|since))")
+    r"(?:ago|since|before|after|between|until|passed|has|have|had)|how\s+long\b[^?]*\b(?:ago|since))"
+)
 _WHEN_TR = re.compile(
     r"(?<!\w)(?:ne\s+zaman|hangi\s+(?:gün|tarih|tarihte|ay|yıl|hafta|saat|günde|ayda|yılda)|kaç\s+(?:gün|hafta|ay|yıl|sene)\s+"
-    r"(?:önce|sonra|geçti)|ne\s+kadar\s+(?:önce|süre)|tarihi\s+ne)")
+    r"(?:önce|sonra|geçti)|ne\s+kadar\s+(?:önce|süre)|tarihi\s+ne)"
+)
 
 
 def asks_when(question: str) -> bool:
@@ -266,7 +314,7 @@ def _pieces(low: str, refs: list[_Ref]) -> list[_Piece]:
     for i, r in enumerate(refs):
         if i in used:
             continue
-        head = low[max(0, (refs[i - 1].end if i else 0)): r.start]
+        head = low[max(0, (refs[i - 1].end if i else 0)) : r.start]
         tail_end = refs[i + 1].start if i + 1 < len(refs) else len(low)
         tail = low[r.end : tail_end]
         nxt = refs[i + 1] if i + 1 < len(refs) and (i + 1) not in used else None
@@ -279,17 +327,23 @@ def _pieces(low: str, refs: list[_Ref]) -> list[_Piece]:
             if mh and re.fullmatch(r"\s*(?:and|to|until|till|through|-|–)\s*", gap):
                 pair = (base + mh.start(), nxt.end)
             else:
-                ma = re.match(r"\s*(?:arasında|arası|arasındaki)", low[nxt.end:])
-                mk = re.match(r"\s*kadar(?!\w)", low[nxt.end:])
+                ma = re.match(r"\s*(?:arasında|arası|arasındaki)", low[nxt.end :])
+                mk = re.match(r"\s*kadar(?!\w)", low[nxt.end :])
                 if ma and re.fullmatch(r"\s*(?:ile|ve)\s*", gap):
                     pair = (r.start, nxt.end + ma.end())
-                elif mk and re.search(r"(?:tan|ten|dan|den)$", low[r.start:r.end]) and not gap.strip():
+                elif (
+                    mk
+                    and re.search(r"(?:tan|ten|dan|den)$", low[r.start : r.end])
+                    and not gap.strip()
+                ):
                     pair = (r.start, nxt.end + mk.end())  # Haziran'dan Eylül'e kadar
         if pair is not None:
             pieces.append(_Piece(r.lo, nxt.hi, pair))
             used |= {i, i + 1}
             continue
-        m = re.search(r"(?<!\w)(since|after|following|before|prior to|until|till|up to|by|from)\s*$", head)
+        m = re.search(
+            r"(?<!\w)(since|after|following|before|prior to|until|till|up to|by|from)\s*$", head
+        )
         if m:
             w = m.group(1)
             cut = (max(0, (refs[i - 1].end if i else 0)) + m.start(), r.end)
@@ -321,7 +375,9 @@ def _pieces(low: str, refs: list[_Ref]) -> list[_Piece]:
         start = r.start
         if head_cut and r.kind != "rolling":
             start = max(0, (refs[i - 1].end if i else 0)) + head_cut.start()
-        tail_cut = re.match(r"['’]?(?:te|ta|de|da|ten|tan|den|dan|deki|daki|teki|taki)(?![a-zçğıöşü])", low[r.end:])
+        tail_cut = re.match(
+            r"['’]?(?:te|ta|de|da|ten|tan|den|dan|deki|daki|teki|taki)(?![a-zçğıöşü])", low[r.end :]
+        )
         pieces.append(_Piece(r.lo, r.hi, (start, r.end + (tail_cut.end() if tail_cut else 0))))
     return pieces
 
@@ -346,7 +402,9 @@ def _norm(text: str) -> str:
     return out if len(out) == len(text) else text
 
 
-def find_period(question: str, now: datetime) -> tuple[date | None, date | None, list[tuple[int, int]]] | None:
+def find_period(
+    question: str, now: datetime
+) -> tuple[date | None, date | None, list[tuple[int, int]]] | None:
     """(since, until, spans of the words used) for the dates in a question, or None."""
     today = now.date()
     low = _norm(question)
@@ -408,15 +466,24 @@ def resolve(question: str, now, since=None, until=None, mode: str = "filter") ->
     query = _cut_text(question, spans) if spans else question
     if len(re.findall(r"\w+", query)) < MIN_QUERY_WORDS:
         query = question
-    if a is not None or b is not None:  # the caller's range wins; a date phrase in the text is cut all the same
+    if (
+        a is not None or b is not None
+    ):  # the caller's range wins; a date phrase in the text is cut all the same
         return Period(a, b, "caller", mode, "", query)
     if found is None:
         return None
     lo, hi, spans = found
     phrase = "; ".join(question[s:e].strip() for s, e in sorted(spans))
     if asks_when(question):  # "When did ...": a date inside is not trusted as a limit
-        return Period(lo, hi, "question", "boost", phrase, query,
-                      "the question asks when something happened" if mode == "filter" else "")
+        return Period(
+            lo,
+            hi,
+            "question",
+            "boost",
+            phrase,
+            query,
+            "the question asks when something happened" if mode == "filter" else "",
+        )
     return Period(lo, hi, "question", mode, phrase, query)
 
 
@@ -534,9 +601,13 @@ def empty_note(question: str, period: Period, messages_in_range: int) -> str:
     if is_turkish(question):
         if messages_in_range == 0:
             return f"Not: Hafızada {when} aralığında kayıtlı mesaj yok; başka tarihlerin mesajları bilerek gösterilmedi."
-        return (f"Not: Hafızada {when} aralığında {messages_in_range} mesaj var ama hiçbiri soruyla eşleşmedi; "
-                "başka tarihlerin mesajları bilerek gösterilmedi.")
+        return (
+            f"Not: Hafızada {when} aralığında {messages_in_range} mesaj var ama hiçbiri soruyla eşleşmedi; "
+            "başka tarihlerin mesajları bilerek gösterilmedi."
+        )
     if messages_in_range == 0:
         return f"Note: the memory has no messages from {when}; messages from other dates are deliberately not shown."
-    return (f"Note: the memory has {messages_in_range} messages from {when} but none matched the question; "
-            "messages from other dates are deliberately not shown.")
+    return (
+        f"Note: the memory has {messages_in_range} messages from {when} but none matched the question; "
+        "messages from other dates are deliberately not shown."
+    )

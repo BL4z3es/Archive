@@ -6,6 +6,7 @@
 
 Gold is matched by stored node id (a split turn counts every part), never by text.
 """
+
 from __future__ import annotations
 
 import evals.public.common as common
@@ -34,8 +35,12 @@ def dev_worlds(suite=loc):
 def feed(mem, sessions) -> dict[str, list[str]]:
     """Add every session; returns {dataset turn id: [stored node ids]}."""
     gold_of: dict[str, list[str]] = {}
-    for n, s in enumerate(sessions):  # fixed session ids: node ids (and tie breaks) repeat across runs
-        ids = mem.add_session(s.when.isoformat(), [(t.speaker, t.text) for t in s.turns], sid=f"s{n:03d}")
+    for n, s in enumerate(
+        sessions
+    ):  # fixed session ids: node ids (and tie breaks) repeat across runs
+        ids = mem.add_session(
+            s.when.isoformat(), [(t.speaker, t.text) for t in s.turns], sid=f"s{n:03d}"
+        )
         k = 0
         for t in s.turns:
             if not t.text or not t.text.strip():

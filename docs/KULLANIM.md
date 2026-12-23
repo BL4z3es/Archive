@@ -20,10 +20,13 @@ mem = Archive.open("hafiza.sqlite3", window=8192)
 ## Konuşma kaydetmek
 
 ```python
-ids = mem.add_session("2023-05-08T14:30:00", [
-    ("Ada", "I moved to Izmir last week."),
-    ("Can", "How is the new flat?"),
-])
+ids = mem.add_session(
+    "2023-05-08T14:30:00",
+    [
+        ("Ada", "I moved to Izmir last week."),
+        ("Can", "How is the new flat?"),
+    ],
+)
 ```
 
 - Tarih `YYYY-MM-DD` veya saatli ISO biçimindedir. Göreli tarihler buna göre hesaplanır, o yüzden doğru verin.
@@ -37,16 +40,22 @@ Sohbet API'lerinin kullandığı sözlük biçimini doğrudan verebilirsiniz:
 
 ```python
 roller = Archive.open(config="nano")
-roller.add_session("2023-05-08", [
-    {"role": "user", "content": "My favourite colour is green."},
-    {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]},
-    {"role": "user", "name": "Ada", "content": "I also like blue."},
-    {"role": "assistant", "content": None, "tool_calls": []},
-    {"role": "user", "content": [
-        {"type": "text", "text": "This is my green bike."},
-        {"type": "image_url", "image_url": {"url": "bike.png"}},
-    ]},
-])
+roller.add_session(
+    "2023-05-08",
+    [
+        {"role": "user", "content": "My favourite colour is green."},
+        {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]},
+        {"role": "user", "name": "Ada", "content": "I also like blue."},
+        {"role": "assistant", "content": None, "tool_calls": []},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "This is my green bike."},
+                {"type": "image_url", "image_url": {"url": "bike.png"}},
+            ],
+        },
+    ],
+)
 print(roller.recall("favourite colour"))
 ```
 

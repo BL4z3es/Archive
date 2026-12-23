@@ -28,14 +28,13 @@ import hmac
 import json
 import os
 import secrets
-import shutil
 import sqlite3
 import threading
 import time
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +45,8 @@ from archive.casefold import fold, tokens
 
 def fold_words(text: str) -> list[str]:
     return [fold(w) for w in text.split()]
+
+
 from archive.errors import FileError, FileLimitError
 
 SCHEMA = (
@@ -68,8 +69,10 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS file_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 ORPHAN_AGE_S = 60.0  # an unreferenced original or temp file older than this is swept on open
-COLS = ("fid, user, name, kind, date, sid, after_num, size, sha, keep, blob, src, note, speaker, procs, info, "
-        "added, rev")
+COLS = (
+    "fid, user, name, kind, date, sid, after_num, size, sha, keep, blob, src, note, speaker, procs, info, "
+    "added, rev"
+)
 TEXT_PROCS = ("text", "ocr", "audio", "music", "ref")  # processors whose segments are text chunks
 
 
@@ -96,8 +99,26 @@ class FileRec:
 
     @staticmethod
     def from_row(r: tuple) -> FileRec:
-        return FileRec(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13],
-                       json.loads(r[14]), json.loads(r[15]), r[16], r[17])
+        return FileRec(
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            r[4],
+            r[5],
+            r[6],
+            r[7],
+            r[8],
+            r[9],
+            r[10],
+            r[11],
+            r[12],
+            r[13],
+            json.loads(r[14]),
+            json.loads(r[15]),
+            r[16],
+            r[17],
+        )
 
     def status(self) -> str:
         states = list(self.procs.values())
@@ -183,7 +204,12 @@ class FileStore:
 
     # ------------------------------------------------------------ schema
     def has_tables(self) -> bool:
-        return self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone() is not None
+        return (
+            self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'"
+            ).fetchone()
+            is not None
+        )
 
     def ensure_schema(self) -> None:
         """Create the tables (and, in the memory file, write schema_version 3) in the caller's
@@ -193,13 +219,19 @@ class FileStore:
         with self.tx() as db:
             for stmt in SCHEMA:
                 db.execute(stmt)
-            db.execute("INSERT OR IGNORE INTO file_meta VALUES ('secret', ?)", (secrets.token_hex(32),))
+            db.execute(
+                "INSERT OR IGNORE INTO file_meta VALUES ('secret', ?)", (secrets.token_hex(32),)
+            )
             db.execute("INSERT OR IGNORE INTO file_meta VALUES ('gen', '0')")
             if self.in_file:
-                db.execute("UPDATE meta SET value = '3' WHERE key = 'schema_version' AND CAST(value AS INTEGER) < 3")
+                db.execute(
+                    "UPDATE meta SET value = '3' WHERE key = 'schema_version' AND CAST(value AS INTEGER) < 3"
+                )
 
     def bump(self) -> None:
-        self.db.execute("UPDATE file_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'gen'")
+        self.db.execute(
+            "UPDATE file_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'gen'"
+        )
 
     def gen(self) -> str:
         r = self.db.execute("SELECT value FROM file_meta WHERE key = 'gen'").fetchone()
@@ -244,7 +276,9 @@ class FileStore:
         if h is not None:
             h(name)
 
-    def stage_copy(self, src: str | Path, max_bytes: int, copy: bool = True) -> tuple[Path | None, str, int]:
+    def stage_copy(
+        self, src: str | Path, max_bytes: int, copy: bool = True
+    ) -> tuple[Path | None, str, int]:
         """Read `src` once: SHA-256 and size, and (when a directory exists) a private temp copy.
         Returns (temp path or None, sha256 hex, size). Refuses a file that grows past the limit while
         it is read. Nothing but the temp file is written."""
@@ -262,7 +296,9 @@ class FileStore:
                 while chunk := f.read(1 << 20):
                     total += len(chunk)
                     if total > max_bytes:
-                        raise FileLimitError(f"file is larger than the limit of {max_bytes} bytes (files_max_mb)")
+                        raise FileLimitError(
+                            f"file is larger than the limit of {max_bytes} bytes (files_max_mb)"
+                        )
                     h.update(chunk)
                     if out is not None:
                         out.write(chunk)
@@ -297,7 +333,9 @@ class FileStore:
             zero_and_unlink(tmp)
 
     def referenced_blobs(self) -> set[str]:
-        return {r[0] for r in self.db.execute("SELECT DISTINCT blob FROM files WHERE blob IS NOT NULL")}
+        return {
+            r[0] for r in self.db.execute("SELECT DISTINCT blob FROM files WHERE blob IS NOT NULL")
+        }
 
     def sweep(self) -> dict[str, int]:
         """On open: finish interrupted deletions (file_trash) and remove unreferenced originals
@@ -341,15 +379,21 @@ class FileStore:
 
     # --------------------------------------------------------------- rows
     def get(self, user: str, fid: str) -> FileRec | None:
-        r = self.db.execute(f"SELECT {COLS} FROM files WHERE user = ? AND fid = ?", (user, fid)).fetchone()
+        r = self.db.execute(
+            f"SELECT {COLS} FROM files WHERE user = ? AND fid = ?", (user, fid)
+        ).fetchone()
         return None if r is None else FileRec.from_row(r)
 
     def list(self, user: str) -> list[FileRec]:
-        cur = self.db.execute(f"SELECT {COLS} FROM files WHERE user = ? ORDER BY added, fid", (user,))
+        cur = self.db.execute(
+            f"SELECT {COLS} FROM files WHERE user = ? ORDER BY added, fid", (user,)
+        )
         return [FileRec.from_row(r) for r in cur.fetchall()]
 
     def of_session(self, user: str, sid: str) -> list[FileRec]:
-        cur = self.db.execute(f"SELECT {COLS} FROM files WHERE user = ? AND sid = ? ORDER BY added, fid", (user, sid))
+        cur = self.db.execute(
+            f"SELECT {COLS} FROM files WHERE user = ? AND sid = ? ORDER BY added, fid", (user, sid)
+        )
         return [FileRec.from_row(r) for r in cur.fetchall()]
 
     def new_id(self, user: str) -> str:
@@ -361,23 +405,51 @@ class FileStore:
     def insert(self, rec: FileRec) -> None:
         self.db.execute(
             f"INSERT INTO files ({COLS}) VALUES ({','.join('?' * 18)})",
-            (rec.fid, rec.user, rec.name, rec.kind, rec.date, rec.sid, rec.after_num, rec.size, rec.sha, rec.keep,
-             rec.blob, rec.src, rec.note, rec.speaker, json.dumps(rec.procs, ensure_ascii=False),
-             json.dumps(rec.info, ensure_ascii=False), rec.added, rec.rev),
+            (
+                rec.fid,
+                rec.user,
+                rec.name,
+                rec.kind,
+                rec.date,
+                rec.sid,
+                rec.after_num,
+                rec.size,
+                rec.sha,
+                rec.keep,
+                rec.blob,
+                rec.src,
+                rec.note,
+                rec.speaker,
+                json.dumps(rec.procs, ensure_ascii=False),
+                json.dumps(rec.info, ensure_ascii=False),
+                rec.added,
+                rec.rev,
+            ),
         )
         self.bump()
 
     def update(self, rec: FileRec) -> None:
         self.db.execute(
             "UPDATE files SET kind=?, procs=?, info=?, blob=?, src=?, keep=?, rev=rev+1 WHERE user=? AND fid=?",
-            (rec.kind, json.dumps(rec.procs, ensure_ascii=False), json.dumps(rec.info, ensure_ascii=False),
-             rec.blob, rec.src, rec.keep, rec.user, rec.fid),
+            (
+                rec.kind,
+                json.dumps(rec.procs, ensure_ascii=False),
+                json.dumps(rec.info, ensure_ascii=False),
+                rec.blob,
+                rec.src,
+                rec.keep,
+                rec.user,
+                rec.fid,
+            ),
         )
         self.bump()
 
     def sibling(self, user: str, sha: str, exclude: str = "") -> FileRec | None:
         """Another file of this user with the same content (its extracted results can be reused)."""
-        for r in self.db.execute(f"SELECT {COLS} FROM files WHERE user = ? AND sha = ? AND fid != ? ORDER BY added", (user, sha, exclude)):
+        for r in self.db.execute(
+            f"SELECT {COLS} FROM files WHERE user = ? AND sha = ? AND fid != ? ORDER BY added",
+            (user, sha, exclude),
+        ):
             return FileRec.from_row(r)
         return None
 
@@ -385,27 +457,52 @@ class FileStore:
     def chunks(self, user: str, fid: str) -> list[tuple[int, str, str, str, bytes | None]]:
         return self.db.execute(
             "SELECT ord, proc, locator, text, vec FROM file_chunks WHERE user = ? AND fid = ? ORDER BY ord",
-            (user, fid)).fetchall()
+            (user, fid),
+        ).fetchall()
 
-    def replace_chunks(self, user: str, fid: str, procs: Iterable[str], items: list[tuple[str, str, str, np.ndarray | None]]) -> None:
+    def replace_chunks(
+        self,
+        user: str,
+        fid: str,
+        procs: Iterable[str],
+        items: list[tuple[str, str, str, np.ndarray | None]],
+    ) -> None:
         """Replace the chunks of the given processors with `items` = (proc, locator, text, vector).
         New chunks are appended in `ord` order after the kept ones."""
         procs = list(procs)
-        self.db.execute(f"DELETE FROM file_chunks WHERE user = ? AND fid = ? AND proc IN ({','.join('?' * len(procs))})",
-                        (user, fid, *procs))
-        nxt = self.db.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM file_chunks WHERE user = ? AND fid = ?",
-                              (user, fid)).fetchone()[0]
+        self.db.execute(
+            f"DELETE FROM file_chunks WHERE user = ? AND fid = ? AND proc IN ({','.join('?' * len(procs))})",
+            (user, fid, *procs),
+        )
+        nxt = self.db.execute(
+            "SELECT COALESCE(MAX(ord), -1) + 1 FROM file_chunks WHERE user = ? AND fid = ?",
+            (user, fid),
+        ).fetchone()[0]
         rows = []
         for k, (proc, loc, text, vec) in enumerate(items):
-            rows.append((user, fid, nxt + k, proc, loc, text,
-                         None if vec is None else np.asarray(vec, np.float32).tobytes()))
+            rows.append(
+                (
+                    user,
+                    fid,
+                    nxt + k,
+                    proc,
+                    loc,
+                    text,
+                    None if vec is None else np.asarray(vec, np.float32).tobytes(),
+                )
+            )
         self.db.executemany(
-            "INSERT INTO file_chunks (user, fid, ord, proc, locator, text, vec) VALUES (?,?,?,?,?,?,?)", rows)
+            "INSERT INTO file_chunks (user, fid, ord, proc, locator, text, vec) VALUES (?,?,?,?,?,?,?)",
+            rows,
+        )
         self.bump()
 
     def set_image_vector(self, user: str, fid: str, model: str, vec: np.ndarray) -> None:
         v = np.asarray(vec, np.float32)
-        self.db.execute("INSERT OR REPLACE INTO file_images VALUES (?,?,?,?,?)", (user, fid, model, len(v), v.tobytes()))
+        self.db.execute(
+            "INSERT OR REPLACE INTO file_images VALUES (?,?,?,?,?)",
+            (user, fid, model, len(v), v.tobytes()),
+        )
         self.bump()
 
     def copy_results(self, user: str, src_fid: str, dst_fid: str, procs: Iterable[str]) -> int:
@@ -414,16 +511,21 @@ class FileStore:
         procs = list(procs)
         rows = self.db.execute(
             f"SELECT proc, locator, text, vec FROM file_chunks WHERE user = ? AND fid = ? AND proc IN ({','.join('?' * len(procs))}) ORDER BY ord",
-            (user, src_fid, *procs)).fetchall()
-        nxt = self.db.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM file_chunks WHERE user = ? AND fid = ?",
-                              (user, dst_fid)).fetchone()[0]
+            (user, src_fid, *procs),
+        ).fetchall()
+        nxt = self.db.execute(
+            "SELECT COALESCE(MAX(ord), -1) + 1 FROM file_chunks WHERE user = ? AND fid = ?",
+            (user, dst_fid),
+        ).fetchone()[0]
         self.db.executemany(
             "INSERT INTO file_chunks (user, fid, ord, proc, locator, text, vec) VALUES (?,?,?,?,?,?,?)",
-            [(user, dst_fid, nxt + k, *r) for k, r in enumerate(rows)])
+            [(user, dst_fid, nxt + k, *r) for k, r in enumerate(rows)],
+        )
         if "photo" in procs:
             self.db.execute(
                 "INSERT OR REPLACE INTO file_images SELECT user, ?, model, dim, vec FROM file_images WHERE user = ? AND fid = ?",
-                (dst_fid, user, src_fid))
+                (dst_fid, user, src_fid),
+            )
         self.bump()
         return len(rows)
 
@@ -439,11 +541,20 @@ class FileStore:
         for k in range(0, len(fids), 400):
             part = fids[k : k + 400]
             q = ",".join("?" * len(part))
-            for (b,) in self.db.execute(f"SELECT blob FROM files WHERE user = ? AND fid IN ({q}) AND blob IS NOT NULL", (user, *part)):
+            for (b,) in self.db.execute(
+                f"SELECT blob FROM files WHERE user = ? AND fid IN ({q}) AND blob IS NOT NULL",
+                (user, *part),
+            ):
                 blobs.add(b)
-            out["file_chunks"] += self.db.execute(f"DELETE FROM file_chunks WHERE user = ? AND fid IN ({q})", (user, *part)).rowcount
-            out["file_images"] += self.db.execute(f"DELETE FROM file_images WHERE user = ? AND fid IN ({q})", (user, *part)).rowcount
-            out["files"] += self.db.execute(f"DELETE FROM files WHERE user = ? AND fid IN ({q})", (user, *part)).rowcount
+            out["file_chunks"] += self.db.execute(
+                f"DELETE FROM file_chunks WHERE user = ? AND fid IN ({q})", (user, *part)
+            ).rowcount
+            out["file_images"] += self.db.execute(
+                f"DELETE FROM file_images WHERE user = ? AND fid IN ({q})", (user, *part)
+            ).rowcount
+            out["files"] += self.db.execute(
+                f"DELETE FROM files WHERE user = ? AND fid IN ({q})", (user, *part)
+            ).rowcount
         left = self.referenced_blobs()
         for b in sorted(blobs - left):
             self.db.execute("INSERT OR IGNORE INTO file_trash VALUES (?)", (b,))
@@ -503,7 +614,9 @@ class FileStore:
         hit = self._cache.get((user, "img"))
         if hit is not None and hit[0] == gen:
             return hit[1]
-        rows = self.db.execute("SELECT fid, vec, model FROM file_images WHERE user = ? ORDER BY fid", (user,)).fetchall()
+        rows = self.db.execute(
+            "SELECT fid, vec, model FROM file_images WHERE user = ? ORDER BY fid", (user,)
+        ).fetchall()
         fids = [r[0] for r in rows]
         mat = np.stack([np.frombuffer(r[1], np.float32) for r in rows]) if rows else None
         val = (fids, mat, rows[0][2] if rows else "")
@@ -511,7 +624,13 @@ class FileStore:
         return val
 
     def has_images(self, user: str) -> bool:
-        return self.has_tables() and self.db.execute("SELECT 1 FROM file_images WHERE user = ? LIMIT 1", (user,)).fetchone() is not None
+        return (
+            self.has_tables()
+            and self.db.execute(
+                "SELECT 1 FROM file_images WHERE user = ? LIMIT 1", (user,)
+            ).fetchone()
+            is not None
+        )
 
 
 class _TextIndex:
@@ -519,12 +638,15 @@ class _TextIndex:
 
     K1, B = 1.2, 0.75
     PRIOR_N = 50  # idf is computed as if the corpus had at least this many chunks (tiny corpora)
-    STOP = frozenset(fold_words(
-        "the a an is are was were be been am do does did of in on at to for from by with and or but not no what which who whom "
-        "whose when where why how it its this that these those my me i you your we our they their he she his her about say said "
-        "tell show find me please there here as if then than so can could would should will shall have has had "
-        "bir ve bu şu o ne de da mi mı mu mü için ile ama veya gibi çok daha en var yok ben sen biz siz onlar benim senin "
-        "hangi kim nasıl neden nerede ne zaman diyordu söylüyordu yazıyordu"))
+    STOP = frozenset(
+        fold_words(
+            "the a an is are was were be been am do does did of in on at to for from by with and or but not no what which who whom "
+            "whose when where why how it its this that these those my me i you your we our they their he she his her about say said "
+            "tell show find me please there here as if then than so can could would should will shall have has had "
+            "bir ve bu şu o ne de da mi mı mu mü için ile ama veya gibi çok daha en var yok ben sen biz siz onlar benim senin "
+            "hangi kim nasıl neden nerede ne zaman diyordu söylüyordu yazıyordu"
+        )
+    )
 
     def __init__(self) -> None:
         self.cids: list[int] = []
@@ -543,7 +665,8 @@ class _TextIndex:
         ix = cls()
         rows = db.execute(
             "SELECT cid, fid, ord, proc, locator, text, vec FROM file_chunks WHERE user = ? ORDER BY fid, ord",
-            (user,)).fetchall()
+            (user,),
+        ).fetchall()
         vecs: list[np.ndarray | None] = []
         dl = []
         for i, (cid, fid, od, proc, loc, text, vec) in enumerate(rows):
@@ -564,7 +687,9 @@ class _TextIndex:
         ix.dl = np.array(dl, np.float32)
         dim = next((len(v) for v in vecs if v is not None), 0)
         if dim:
-            ix.matrix = np.stack([v if v is not None and len(v) == dim else np.zeros(dim, np.float32) for v in vecs])
+            ix.matrix = np.stack(
+                [v if v is not None and len(v) == dim else np.zeros(dim, np.float32) for v in vecs]
+            )
             ix.has_vec = np.array([v is not None and len(v) == dim for v in vecs])
         else:
             ix.has_vec = np.zeros(len(rows), bool)
@@ -586,5 +711,10 @@ class _TextIndex:
                 continue
             idf = float(np.log(1.0 + (n_eff - len(plist) + 0.5) / (len(plist) + 0.5)))
             for i, tf in plist:
-                out[i] += idf * tf * (self.K1 + 1) / (tf + self.K1 * (1 - self.B + self.B * self.dl[i] / avg))
+                out[i] += (
+                    idf
+                    * tf
+                    * (self.K1 + 1)
+                    / (tf + self.K1 * (1 - self.B + self.B * self.dl[i] / avg))
+                )
         return out

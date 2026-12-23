@@ -16,7 +16,9 @@ def pil():
     try:
         from PIL import Image
     except ImportError as exc:
-        raise ProcessorUnavailable("picture reading needs Pillow: pip install 'archive[files]' (or: pip install Pillow)") from exc
+        raise ProcessorUnavailable(
+            "picture reading needs Pillow: pip install 'archive[files]' (or: pip install Pillow)"
+        ) from exc
     return Image
 
 
@@ -29,7 +31,9 @@ def to_rgb_array(im, lim: Limits = DEFAULT) -> np.ndarray:
     except Exception:
         pass
     if im.width * im.height > lim.max_pixels:
-        raise FileLimitError(f"the picture has {im.width * im.height} pixels; the limit is {lim.max_pixels}")
+        raise FileLimitError(
+            f"the picture has {im.width * im.height} pixels; the limit is {lim.max_pixels}"
+        )
     if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
         im = im.convert("RGBA")
         bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
@@ -66,7 +70,9 @@ def resize_rgb(arr: np.ndarray, width: int, height: int, resample: str = "biline
     try:
         from PIL import Image
 
-        mode = {"bilinear": Image.Resampling.BILINEAR, "bicubic": Image.Resampling.BICUBIC}[resample]
+        mode = {"bilinear": Image.Resampling.BILINEAR, "bicubic": Image.Resampling.BICUBIC}[
+            resample
+        ]
         return np.asarray(Image.fromarray(arr).resize((width, height), mode))
     except ImportError:
         h, w = arr.shape[:2]
@@ -92,7 +98,9 @@ def warp_quad(arr: np.ndarray, quad: np.ndarray, width: int, height: int) -> np.
 
         q = quad.astype(float)
         data = (q[0, 0], q[0, 1], q[3, 0], q[3, 1], q[2, 0], q[2, 1], q[1, 0], q[1, 1])
-        im = Image.fromarray(arr).transform((width, height), Image.Transform.QUAD, data, Image.Resampling.BICUBIC)
+        im = Image.fromarray(arr).transform(
+            (width, height), Image.Transform.QUAD, data, Image.Resampling.BICUBIC
+        )
         return np.asarray(im)
     except ImportError:
         x0, y0 = np.floor(quad.min(axis=0)).astype(int)

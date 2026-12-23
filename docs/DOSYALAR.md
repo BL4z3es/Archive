@@ -61,7 +61,7 @@ Soruda hem dosyadan ("ödev", "PDF", "photo", "kayıt" gibi) hem tarihten ("3 ay
 for d in mem.files():
     print(d["name"], d["date"], d["status"])
 asil = mem.file_path(dosya)
-print(mem.forget(file=dosya, dry_run=True))   # yalnız sayar, silmez
+print(mem.forget(file=dosya, dry_run=True))  # yalnız sayar, silmez
 mem.forget(file=dosya)
 ```
 

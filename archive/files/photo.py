@@ -25,7 +25,9 @@ MODEL_ID = "clip-vit-base-patch32-quantized"
 PHOTO_MIN_COS = 0.25  # not calibrated
 PHOTO_MIN_COS_ASKED = 0.24  # when the question itself says photo / picture
 PHOTO_MIN_COS_PLAIN = 0.28  # a question that is neither about a file nor about a photo
-PHOTO_MARGIN = 0.01  # and this far above the median cosine of the user's pictures (3 or more pictures)
+PHOTO_MARGIN = (
+    0.01  # and this far above the median cosine of the user's pictures (3 or more pictures)
+)
 MAX_TOKENS = 77
 _NORM = lambda v: v / max(float(np.linalg.norm(v)), 1e-9)  # noqa: E731
 
@@ -47,7 +49,9 @@ class Clip:
         try:
             from tokenizers import Tokenizer
         except ImportError as exc:
-            raise ProcessorUnavailable("photo search needs the tokenizers package: pip install tokenizers") from exc
+            raise ProcessorUnavailable(
+                "photo search needs the tokenizers package: pip install tokenizers"
+            ) from exc
         base = runtime.model_dir("clip") if base is None else base
         self.vis = runtime.session(base / "onnx/vision_model_quantized.onnx")
         self.txt = runtime.session(base / "onnx/text_model_quantized.onnx")
@@ -66,7 +70,11 @@ class Clip:
         return _NORM(v.astype(np.float32))
 
     def text(self, text: str) -> np.ndarray:
-        ids = [i for i in self.tok.encode(text.lower(), add_special_tokens=False).ids if i not in (self.bos, self.eos)]
+        ids = [
+            i
+            for i in self.tok.encode(text.lower(), add_special_tokens=False).ids
+            if i not in (self.bos, self.eos)
+        ]
         ids = [self.bos, *ids[: MAX_TOKENS - 2], self.eos]
         with self.lock:
             v = self.txt.run(None, {self.txt.get_inputs()[0].name: np.array([ids], np.int64)})[0][0]
@@ -85,7 +93,9 @@ def clip() -> Clip:
         return _C
 
 
-def embed_image_file(path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None) -> np.ndarray:
+def embed_image_file(
+    path: str | Path, lim: Limits = DEFAULT, deadline: Deadline | None = None
+) -> np.ndarray:
     return clip().image(imaging.load_rgb(path, lim))
 
 

@@ -19,24 +19,26 @@ from archive.casefold import tokens
 from archive.limbo import qexpand
 
 FEATURES = (
-    "sim",        # max weighted cosine to the queries
-    "sim_rank",   # 1 / (1 + rank by sim inside the pool)
-    "bm25",       # BM25 score / best BM25 score of the search (0 if not retrieved)
+    "sim",  # max weighted cosine to the queries
+    "sim_rank",  # 1 / (1 + rank by sim inside the pool)
+    "bm25",  # BM25 score / best BM25 score of the search (0 if not retrieved)
     "bm25_rank",  # 1 / (1 + BM25 rank), 0 if not retrieved
-    "act",        # spreading activation (seed score / graph)
-    "hops",       # graph distance from the nearest seed (capped at 3)
-    "rank",       # 1 / (1 + original rank in the pool)
-    "scored",     # 1 if it was a scored candidate, 0 if backfill
-    "loglen",     # log(1 + words in the node text)
-    "cover",      # share of the query's content terms found in label + text
-    "speaker",    # +1 the speaker the query names, -1 another speaker, 0 none/ambiguous
-    "adjacent",   # 1 if a graph neighbour is among the 5 best candidates
+    "act",  # spreading activation (seed score / graph)
+    "hops",  # graph distance from the nearest seed (capped at 3)
+    "rank",  # 1 / (1 + original rank in the pool)
+    "scored",  # 1 if it was a scored candidate, 0 if backfill
+    "loglen",  # log(1 + words in the node text)
+    "cover",  # share of the query's content terms found in label + text
+    "speaker",  # +1 the speaker the query names, -1 another speaker, 0 none/ambiguous
+    "adjacent",  # 1 if a graph neighbour is among the 5 best candidates
 )
 TOP_NEIGHBOUR = 5
 
 
 def load_model(path: str) -> dict:
-    return _load(path, Path(path).stat().st_mtime_ns)  # cache key includes mtime: retraining takes effect
+    return _load(
+        path, Path(path).stat().st_mtime_ns
+    )  # cache key includes mtime: retraining takes effect
 
 
 @lru_cache(maxsize=8)

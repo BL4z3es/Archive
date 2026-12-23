@@ -1,4 +1,5 @@
 """vB4.1 item 2: threads and processes."""
+
 import os
 import sqlite3
 import subprocess
@@ -8,8 +9,9 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(__file__))
-import vb41_util as U  # noqa: E402
-from archive.errors import LockTimeout  # noqa: E402
+import vb41_util as U
+
+from archive.errors import LockTimeout
 
 CFG = {"embedder": "hashing", "context_index": "prev"}
 
@@ -31,9 +33,13 @@ def test_eight_threads_read_write():
         def writer(k):
             try:
                 for i in range(12):
-                    m.add_session("2023-05-02", [("Ada", f"writer{k} marker{k}x{i} fresh words"), ("Can", "ok")], sid=f"w{k}-{i}")
+                    m.add_session(
+                        "2023-05-02",
+                        [("Ada", f"writer{k} marker{k}x{i} fresh words"), ("Can", "ok")],
+                        sid=f"w{k}-{i}",
+                    )
                     m.add_turns(f"w{k}-{i}", [("Ada", f"extra{k}x{i}")])
-            except BaseException as e:  # noqa: BLE001
+            except BaseException as e:
                 errors.append(e)
 
         def reader(k):
@@ -44,10 +50,12 @@ def test_eight_threads_read_write():
                     assert isinstance(r, str) and r
                     outs.append((q, r))
                     assert m.recall(f"marker{k}x0") is not None
-            except BaseException as e:  # noqa: BLE001
+            except BaseException as e:
                 errors.append(e)
 
-        ts = [threading.Thread(target=writer, args=(k,)) for k in range(4)] + [threading.Thread(target=reader, args=(k,)) for k in range(4)]
+        ts = [threading.Thread(target=writer, args=(k,)) for k in range(4)] + [
+            threading.Thread(target=reader, args=(k,)) for k in range(4)
+        ]
         [t.start() for t in ts]
         [t.join() for t in ts]
         assert not errors, errors[:2]
@@ -57,7 +65,10 @@ def test_eight_threads_read_write():
         # after the writes, concurrent identical questions all give the single-thread answer
         solo = {q: m.recall(q) for q in qs}
         res = []
-        ts = [threading.Thread(target=lambda: res.extend((q, m.recall(q)) for q in qs)) for _ in range(8)]
+        ts = [
+            threading.Thread(target=lambda: res.extend((q, m.recall(q)) for q in qs))
+            for _ in range(8)
+        ]
         [t.start() for t in ts]
         [t.join() for t in ts]
         assert all(r == solo[q] for q, r in res) and len(res) == 32
@@ -69,7 +80,8 @@ def test_other_thread_can_use_memory():
     m.add_session("2023-05-01", U.turns(4, 1), sid="a")
     out = []
     t = threading.Thread(target=lambda: out.append(m.recall("cat")))
-    t.start(); t.join()
+    t.start()
+    t.join()
     assert out and isinstance(out[0], str)
     m.close()
 
@@ -90,7 +102,10 @@ def test_two_writing_processes_never_share_turn_ids():
     p = d + "/a.db"
     m = U.mk(p, config=CFG)
     m.add_session("2023-05-01", [("Ada", "seed turn")], sid="shared")
-    procs = [subprocess.Popen([sys.executable, "-c", WRITER, p, tag, "30"], env=_env()) for tag in ("pa", "pb")]
+    procs = [
+        subprocess.Popen([sys.executable, "-c", WRITER, p, tag, "30"], env=_env())
+        for tag in ("pa", "pb")
+    ]
     assert [x.wait(timeout=120) for x in procs] == [0, 0]
     m2 = U.mk(p, config=CFG)
     row = m2._row("shared")
@@ -104,7 +119,8 @@ def test_two_writing_processes_never_share_turn_ids():
     for tag in ("pa", "pb"):
         order = [int(t.split()[-1]) for _, t in row["turns"] if t.startswith(tag)]
         assert order == sorted(order) and len(order) == 30
-    m.close(); m2.close()
+    m.close()
+    m2.close()
 
 
 def test_other_process_writes_are_seen_and_reads_do_not_invalidate():
@@ -123,17 +139,21 @@ def test_other_process_writes_are_seen_and_reads_do_not_invalidate():
 
     st._reset_caches = counting
     # another process only reads (recall writes access records): no cache drop here
-    code = ("from archive.vb41 import Archive\n"
-            f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
-            "[m.recall(q) for q in ('cat', 'piano', 'lamp')]\nm.close()\n")
+    code = (
+        "from archive.vb41 import Archive\n"
+        f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
+        "[m.recall(q) for q in ('cat', 'piano', 'lamp')]\nm.close()\n"
+    )
     subprocess.run([sys.executable, "-c", code], check=True, env=_env())
     for q in ("cat", "piano", "lamp", "river"):
         m.recall(q)
     assert resets[0] == 0, resets
     # another process adds a session: seen without reopening, caches dropped once
-    code = ("from archive.vb41 import Archive\n"
-            f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
-            "m.add_session('2023-06-01', [('Ada', 'I play the zxqpiano now')], sid='b')\nm.close()\n")
+    code = (
+        "from archive.vb41 import Archive\n"
+        f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
+        "m.add_session('2023-06-01', [('Ada', 'I play the zxqpiano now')], sid='b')\nm.close()\n"
+    )
     subprocess.run([sys.executable, "-c", code], check=True, env=_env())
     assert "zxqpiano" in m.recall("zxqpiano")
     assert resets[0] == 1
@@ -141,9 +161,11 @@ def test_other_process_writes_are_seen_and_reads_do_not_invalidate():
         m.recall("zxqpiano")
     assert resets[0] == 1
     # a foreign delete is seen too
-    code = ("from archive.vb41 import Archive\n"
-            f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
-            "m.forget(sid='b')\nm.close()\n")
+    code = (
+        "from archive.vb41 import Archive\n"
+        f"m = Archive.open({p!r}, config={{'embedder':'hashing','context_index':'prev'}})\n"
+        "m.forget(sid='b')\nm.close()\n"
+    )
     subprocess.run([sys.executable, "-c", code], check=True, env=_env())
     assert "zxqpiano" not in m.recall("zxqpiano")
     m.close()
@@ -167,24 +189,30 @@ def test_lock_timeout_is_a_clear_error():
     other.execute("ROLLBACK")
     m.add_session("2023-05-02", U.turns(3, 2), sid="b")
     assert [s[0] for s in m.sessions()] == ["a", "b"]
-    m.close(); other.close()
+    m.close()
+    other.close()
 
 
 def test_thread_lock_timeout():
     m = U.mk(config=CFG, lock_timeout=0.3)
-    hold = threading.Event(); go = threading.Event()
+    hold = threading.Event()
+    go = threading.Event()
 
     def holder():
         with m._guard():
-            hold.set(); go.wait(5)
+            hold.set()
+            go.wait(5)
 
-    t = threading.Thread(target=holder); t.start(); hold.wait()
+    t = threading.Thread(target=holder)
+    t.start()
+    hold.wait()
     try:
         m.recall("x")
         raise AssertionError
     except LockTimeout as e:
         assert "another thread" in str(e)
-    go.set(); t.join()
+    go.set()
+    t.join()
 
 
 def test_pragmas():

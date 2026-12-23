@@ -44,14 +44,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from archive.context.budget import profile_for_window
 from archive import aio2
 from archive.casefold import fold
+from archive.context.budget import profile_for_window
 from archive.contracts import Edge, LimboConfig, Node, NodeKind
-from archive.ctxindex import index_plan
 from archive.core import MemorySystem
+from archive.ctxindex import index_plan
 from archive.embed import get_embedder
-from archive.errors import ArchiveError, ConfigError, DuplicateId, EmbedderMismatch, LockTimeout, NotFound, UserError
+from archive.errors import (
+    ConfigError,
+    DuplicateId,
+    EmbedderMismatch,
+    LockTimeout,
+    NotFound,
+    UserError,
+)
 from archive.ltm import InMemoryLTM
 from archive.textsplit import TEXT_CAP, split_text
 from archive.vb3 import V7, VB3Memory
@@ -59,11 +66,19 @@ from archive.vb3 import V7, VB3Memory
 VERSION = "vB3.AIO"  # the class below is also what archive.vb41.Archive builds on
 HERE = Path(__file__).resolve().parent
 TOML_PATH = HERE / "vb3_aio.toml"
-EMBEDDER_NAMES = {"potion": "model2vec", "gemma": "gemma", "hashing": "hashing",
-                  "potion-2m": "potion-2m", "potion-8m": "potion-8m", "potion-32m": "potion-32m"}
+EMBEDDER_NAMES = {
+    "potion": "model2vec",
+    "gemma": "gemma",
+    "hashing": "hashing",
+    "potion-2m": "potion-2m",
+    "potion-8m": "potion-8m",
+    "potion-32m": "potion-32m",
+}
 SMALL_EMBEDDERS = ("potion-2m", "potion-8m", "potion-32m")  # English, no trained learned ranker
 INDEX_KEYS = ("embedder", "context_index", "split_long_turns", "base")
-SECOND_KEY = "second_embedder"  # index-time too, but saved only when on (files of AIO.2 stay readable)
+SECOND_KEY = (
+    "second_embedder"  # index-time too, but saved only when on (files of AIO.2 stay readable)
+)
 SECOND_NAMES = ("gemma",)  # embedders that can be stored beside the first one (autopreset cascade)
 NAME_LISTS = ("autopreset_allow", "autopreset_ban")  # preset names: comma-separated text or a list
 PRF_WEIGHT = 0.3  # value of prf_weight when the `prf` switch is on (phase 3 setting)
@@ -103,15 +118,23 @@ class Switch:
             if (self.lo is not None and v < self.lo) or (self.hi is not None and v > self.hi):
                 raise SettingError(f"{n}: {v} is outside [{self.lo}, {self.hi}]")
             return v
-        if self.kind == "level":  # reranker: "off" | "light" | "heavy"; False = "off"; True = custom model
+        if (
+            self.kind == "level"
+        ):  # reranker: "off" | "light" | "heavy"; False = "off"; True = custom model
             if value is True:
                 return True
             if value is False or value == "off":
                 return "off"
             if value not in aio2.LEVELS:
-                raise SettingError(f"{n}: {value!r} is not one of {list(aio2.LEVELS)} (or true/false)")
+                raise SettingError(
+                    f"{n}: {value!r} is not one of {list(aio2.LEVELS)} (or true/false)"
+                )
             return value
-        if n in NAME_LISTS and isinstance(value, list | tuple) and all(isinstance(x, str) for x in value):
+        if (
+            n in NAME_LISTS
+            and isinstance(value, list | tuple)
+            and all(isinstance(x, str) for x in value)
+        ):
             value = ", ".join(value)  # a TOML/Python list of preset names is fine too
         if not isinstance(value, str):
             raise SettingError(f"{n}: expected text, got {value!r}")
@@ -196,26 +219,44 @@ SWITCHES: dict[str, Switch] = {s.name: s for s in (
 DEFAULTS = {n: s.default for n, s in SWITCHES.items()}
 PRESETS: dict[str, dict[str, Any]] = {
     "potion": {  # the defaults: vB3.potion
-        "embedder": "potion", "context_index": "off", "split_long_turns": True, "learned_ranker": False,
+        "embedder": "potion",
+        "context_index": "off",
+        "split_long_turns": True,
+        "learned_ranker": False,
     },
     # context-enriched index text and the learned ranker on top of potion
     "locomo": {
-        "embedder": "potion", "context_index": "prev", "split_long_turns": True, "learned_ranker": True,
+        "embedder": "potion",
+        "context_index": "prev",
+        "split_long_turns": True,
+        "learned_ranker": True,
     },
     # vB3.AIO.2: potion defaults + compact evidence pack
     "compact": {
-        "embedder": "potion", "context_index": "off", "split_long_turns": True, "compact_pack": True,
+        "embedder": "potion",
+        "context_index": "off",
+        "split_long_turns": True,
+        "compact_pack": True,
     },
     # the same + light reranker (MiniLM needed)
     "precise": {
-        "embedder": "potion", "context_index": "off", "split_long_turns": True,
-        "compact_pack": True, "reranker": "light",
+        "embedder": "potion",
+        "context_index": "off",
+        "split_long_turns": True,
+        "compact_pack": True,
+        "reranker": "light",
     },
     "gemma": {"embedder": "gemma", "context_index": "off", "learned_ranker": False},  # vB3.gemma
     # vB2 as one index: its index text, its ranker (vb2_model.json), no splitting, no dates
     "vb2": {
-        "base": "vB2", "embedder": "potion", "context_index": "prev", "split_long_turns": False,
-        "learned_ranker": True, "cost_packing": False, "resolve_dates": False, "time_order": False,
+        "base": "vB2",
+        "embedder": "potion",
+        "context_index": "prev",
+        "split_long_turns": False,
+        "learned_ranker": True,
+        "cost_packing": False,
+        "resolve_dates": False,
+        "time_order": False,
     },
 }
 
@@ -223,11 +264,26 @@ PRESETS: dict[str, dict[str, Any]] = {
 # Free: graph, neighbour_expand, decompose, prf, relevance_floor, mmr, graph_gate, stale (search
 # knobs that vB2 itself never had; at their defaults the result is vB2's).
 VB2_FIXED: dict[str, Any] = {
-    "embedder": "potion", "context_index": "prev", "split_long_turns": False, "learned_ranker": True,
-    "cost_packing": False, "resolve_dates": False, "time_order": False, "bm25": True,
-    "bm25_k1": 1.2, "bm25_b": 0.75, "speaker_prior": True, "speaker_bonus": 0.2,
-    "speaker_penalty": 0.1, "reranker": "off", "compact_pack": False, "compact_refs": False,
-    "neighbour_turns": 0, "neighbour_top": 5, "second_embedder": "off", "autopreset": "off",
+    "embedder": "potion",
+    "context_index": "prev",
+    "split_long_turns": False,
+    "learned_ranker": True,
+    "cost_packing": False,
+    "resolve_dates": False,
+    "time_order": False,
+    "bm25": True,
+    "bm25_k1": 1.2,
+    "bm25_b": 0.75,
+    "speaker_prior": True,
+    "speaker_bonus": 0.2,
+    "speaker_penalty": 0.1,
+    "reranker": "off",
+    "compact_pack": False,
+    "compact_refs": False,
+    "neighbour_turns": 0,
+    "neighbour_top": 5,
+    "second_embedder": "off",
+    "autopreset": "off",
 }
 
 from archive.aio_presets import PRESET_INFO, PRESET_SETTINGS  # purpose presets: data only
@@ -235,20 +291,41 @@ from archive.aio_presets import PRESET_INFO, PRESET_SETTINGS  # purpose presets:
 PRESETS.update({k: v for k, v in PRESET_SETTINGS.items() if k not in PRESETS})
 # vB4.2: only file switches, everything else stays at the defaults. Never offered to autopreset.
 FILE_PRESETS: dict[str, dict[str, Any]] = {
-    "multimodal": {"files": True, "files_text": True, "files_ocr": True, "files_audio": True,
-                   "files_photo": True, "files_music": True},
+    "multimodal": {
+        "files": True,
+        "files_text": True,
+        "files_ocr": True,
+        "files_audio": True,
+        "files_photo": True,
+        "files_music": True,
+    },
     "documents": {"files": True, "files_text": True},
 }
 PRESETS.update(FILE_PRESETS)
 BASE_INFO = {  # purpose and window of the earlier presets (listed by the `presets` command)
     "potion": dict(amac="Varsayılan (vB3.potion).", pencere="her pencere"),
     "gemma": dict(amac="vB3.gemma.", pencere="4096 / 8192"),
-    "locomo": dict(amac="Günlük sohbet: bağlamlı indeksleme ve öğrenilmiş sıralayıcı, potion ile.", pencere="her pencere"),
-    "compact": dict(amac="Kısa kanıt paketi, reranker yok (vB3.AIO.2). potion için önerilen.", pencere="her pencere"),
-    "vb2": dict(amac="vB2 temeli: vB2'nin indeks metni ve sıralayıcısı; bölme, kesme ve tarih çözümü yok (vB4.1).", pencere="her pencere"),
+    "locomo": dict(
+        amac="Günlük sohbet: bağlamlı indeksleme ve öğrenilmiş sıralayıcı, potion ile.",
+        pencere="her pencere",
+    ),
+    "compact": dict(
+        amac="Kısa kanıt paketi, reranker yok (vB3.AIO.2). potion için önerilen.",
+        pencere="her pencere",
+    ),
+    "vb2": dict(
+        amac="vB2 temeli: vB2'nin indeks metni ve sıralayıcısı; bölme, kesme ve tarih çözümü yok (vB4.1).",
+        pencere="her pencere",
+    ),
     "precise": dict(amac="Kısa kanıt paketi + hafif reranker (vB3.AIO.2).", pencere="her pencere"),
-    "multimodal": dict(amac="Varsayılan indeks + dosyalar ve bütün işleyiciler: yazı, OCR, ses, fotoğraf, müzik (vB4.2).", pencere="her pencere"),
-    "documents": dict(amac="Varsayılan indeks + dosyalar, yalnız yazılı belgeler: PDF, DOCX, TXT, MD (vB4.2).", pencere="her pencere"),
+    "multimodal": dict(
+        amac="Varsayılan indeks + dosyalar ve bütün işleyiciler: yazı, OCR, ses, fotoğraf, müzik (vB4.2).",
+        pencere="her pencere",
+    ),
+    "documents": dict(
+        amac="Varsayılan indeks + dosyalar, yalnız yazılı belgeler: PDF, DOCX, TXT, MD (vB4.2).",
+        pencere="her pencere",
+    ),
 }
 
 
@@ -309,14 +386,36 @@ def resolve(config: Any = None, overrides: dict[str, Any] | None = None):
     return apply_base({**DEFAULTS, **given}, given), set(given)
 
 
-FILE_KEYS = ("files", "files_text", "files_ocr", "files_audio", "files_photo", "files_music", "files_keep",
-             "files_max_mb", "files_audio_language")
+FILE_KEYS = (
+    "files",
+    "files_text",
+    "files_ocr",
+    "files_audio",
+    "files_photo",
+    "files_music",
+    "files_keep",
+    "files_max_mb",
+    "files_audio_language",
+)
 VB43A_KEYS = ("no_match", "date_search")
-_NOT_PRESET_KEYS = (*VB43A_KEYS, "autopreset", "max_ram_mb", "max_latency_ms", "second_embedder", "potion_loader", "reranker_model",
-                    "reranker_light_model", "reranker_heavy_model", "reranker_tiny_model", *FILE_KEYS)
+_NOT_PRESET_KEYS = (
+    *VB43A_KEYS,
+    "autopreset",
+    "max_ram_mb",
+    "max_latency_ms",
+    "second_embedder",
+    "potion_loader",
+    "reranker_model",
+    "reranker_light_model",
+    "reranker_heavy_model",
+    "reranker_tiny_model",
+    *FILE_KEYS,
+)
 
 
-def _pinned_and_base(config: Any, overrides: dict[str, Any], s: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+def _pinned_and_base(
+    config: Any, overrides: dict[str, Any], s: dict[str, Any]
+) -> tuple[dict[str, Any], str | None]:
     """(values the user gave, name of the preset the memory is) for the autopreset router.
     A preset name as config pins nothing of its own; a TOML file or dict pins every key it states.
     The memory is a preset when its resolved settings equal one (no config on an existing file
@@ -362,9 +461,13 @@ def find_cross_encoder(model: str) -> tuple[str, str]:
     else:
         found = sorted({*p.glob("*.onnx"), *p.glob("onnx/*.onnx")})
         if len(found) != 1:
-            raise SettingError(f"reranker_model: need exactly one .onnx file in {p}, found {len(found)}")
+            raise SettingError(
+                f"reranker_model: need exactly one .onnx file in {p}, found {len(found)}"
+            )
         onnx, base = found[0], p
-    tok = next((t for t in (base / "tokenizer.json", base.parent / "tokenizer.json") if t.is_file()), None)
+    tok = next(
+        (t for t in (base / "tokenizer.json", base.parent / "tokenizer.json") if t.is_file()), None
+    )
     if tok is None:
         raise SettingError(f"reranker_model: no tokenizer.json next to {onnx}")
     return str(onnx), str(tok)
@@ -385,12 +488,16 @@ def check_combination(s: dict[str, Any], *, probe_reranker: bool = True) -> None
             raise SettingError(str(exc)) from exc
     if s["updates"] != "off":  # vB4.3 part C: refused combinations (archive/updates.py)
         if s["base"] == "vB2":
-            raise SettingError("updates='mark' is not available with base='vB2' (vB2 keeps its rendering as it is).")
+            raise SettingError(
+                "updates='mark' is not available with base='vB2' (vB2 keeps its rendering as it is)."
+            )
         if s["stale"] != "off":
             raise SettingError("updates='mark' and stale both mark older turns; turn stale off.")
     if s["base"] == "vB2":
         if s["autopreset"] != "off":
-            raise SettingError("base='vB2' is its own index: autopreset cannot be combined with it (turn autopreset off).")
+            raise SettingError(
+                "base='vB2' is its own index: autopreset cannot be combined with it (turn autopreset off)."
+            )
         for k, want in VB2_FIXED.items():
             if s[k] != want:
                 raise SettingError(f"base='vB2' fixes {k} = {want!r}, not {s[k]!r}")
@@ -416,16 +523,26 @@ def check_combination(s: dict[str, Any], *, probe_reranker: bool = True) -> None
     if s["compact_pack"] and s["stale"] != "off":
         raise SettingError("compact_pack has no room for stale markers (stale must be 'off').")
     if s["compact_pack"] and not s["time_order"]:
-        raise SettingError("compact_pack always lists sessions in time order; time_order=false has no effect.")
+        raise SettingError(
+            "compact_pack always lists sessions in time order; time_order=false has no effect."
+        )
     if (s["neighbour_turns"] > 0 or s["compact_refs"]) and not s["compact_pack"]:
-        raise SettingError("neighbour_turns and compact_refs belong to the compact pack: turn compact_pack on.")
+        raise SettingError(
+            "neighbour_turns and compact_refs belong to the compact pack: turn compact_pack on."
+        )
     from archive.autopreset import names as _names  # light import (no models)
 
-    unknown = [n for n in _names(s["autopreset_allow"]) + _names(s["autopreset_ban"]) if n not in PRESETS]
+    unknown = [
+        n for n in _names(s["autopreset_allow"]) + _names(s["autopreset_ban"]) if n not in PRESETS
+    ]
     if unknown:
-        raise SettingError(f"autopreset_allow/autopreset_ban: unknown preset(s) {unknown}; known: {', '.join(PRESETS)}")
+        raise SettingError(
+            f"autopreset_allow/autopreset_ban: unknown preset(s) {unknown}; known: {', '.join(PRESETS)}"
+        )
     if s["second_embedder"] != "off" and s["second_embedder"] == s["embedder"]:
-        raise SettingError("second_embedder must differ from embedder (it is a second index beside the first)")
+        raise SettingError(
+            "second_embedder must differ from embedder (it is a second index beside the first)"
+        )
     if s["learned_ranker"] and s["embedder"] in SMALL_EMBEDDERS:
         raise SettingError(
             f"learned_ranker has no trained model for embedder={s['embedder']!r} (it exists only "
@@ -456,9 +573,14 @@ def build_config(s: dict[str, Any]) -> LimboConfig:
 
         kw = dataclasses.asdict(vb2.CONFIG)
         kw.update(
-            use_graph=s["graph"], use_expand=s["neighbour_expand"], decompose=s["decompose"],
-            prf_weight=PRF_WEIGHT if s["prf"] else 0.0, relevance_floor=s["relevance_floor"],
-            mmr_lambda=s["mmr"], graph_gate=s["graph_gate"], stale_mode=s["stale"],
+            use_graph=s["graph"],
+            use_expand=s["neighbour_expand"],
+            decompose=s["decompose"],
+            prf_weight=PRF_WEIGHT if s["prf"] else 0.0,
+            relevance_floor=s["relevance_floor"],
+            mmr_lambda=s["mmr"],
+            graph_gate=s["graph_gate"],
+            stale_mode=s["stale"],
         )
         return LimboConfig(**kw)
     if s["speaker_prior"]:
@@ -537,7 +659,9 @@ def _undo_new_files(path: str | None) -> Iterator[None]:
 
 def read_index_meta(path: str) -> dict[str, Any] | None:
     """The index-time settings saved in a memory file; None if it is not an AIO file."""
-    db = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)  # quoted: "#", "?", "%"
+    db = sqlite3.connect(
+        Path(path).absolute().as_uri() + "?mode=ro", uri=True
+    )  # quoted: "#", "?", "%"
     try:
         row = db.execute("SELECT value FROM meta WHERE key = 'aio_index'").fetchone()
     except sqlite3.DatabaseError:
@@ -592,8 +716,10 @@ def _turn_pair(turn: Any) -> tuple[Any, Any]:
             pass
         else:
             return who, text
-    raise ValueError('a turn is (speaker, text) or {"role": ..., "content": text, parts or None}, '
-                     f"got {turn!r:.80}")
+    raise ValueError(
+        'a turn is (speaker, text) or {"role": ..., "content": text, parts or None}, '
+        f"got {turn!r:.80}"
+    )
 
 
 def check_user(user: Any) -> str:
@@ -601,7 +727,9 @@ def check_user(user: Any) -> str:
     if user is None:
         return ""
     if not isinstance(user, str) or "\x00" in user or len(user) > 256:
-        raise UserError(f"user must be text of at most 256 characters without NUL, got {user!r:.60}")
+        raise UserError(
+            f"user must be text of at most 256 characters without NUL, got {user!r:.60}"
+        )
     return user
 
 
@@ -615,14 +743,18 @@ _SESSIONS_DDL = (
     " rev INTEGER NOT NULL DEFAULT 0, UNIQUE (user, sid))"
 )
 _SESSION_COLS = {
-    "user": "TEXT NOT NULL DEFAULT ''", "nums": "TEXT", "next_i": "INTEGER NOT NULL DEFAULT 0",
+    "user": "TEXT NOT NULL DEFAULT ''",
+    "nums": "TEXT",
+    "next_i": "INTEGER NOT NULL DEFAULT 0",
     "rev": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
 def _sessions_current(db: sqlite3.Connection) -> bool:
     cols = {r[1] for r in db.execute("PRAGMA table_info(aio_sessions)")}
-    row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='aio_sessions'").fetchone()
+    row = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='aio_sessions'"
+    ).fetchone()
     return set(_SESSION_COLS) <= cols and row is not None and "sid TEXT UNIQUE" not in row[0]
 
 
@@ -634,16 +766,25 @@ def _sessions_migrate(db: sqlite3.Connection) -> None:
     for name, ddl in _SESSION_COLS.items():
         if name not in cols:
             db.execute(f"ALTER TABLE aio_sessions ADD COLUMN {name} {ddl}")
-    legacy = "sid TEXT UNIQUE" in db.execute("SELECT sql FROM sqlite_master WHERE name='aio_sessions'").fetchone()[0]
-    for seq, turns in db.execute("SELECT seq, turns FROM aio_sessions WHERE nums IS NULL").fetchall():
+    legacy = (
+        "sid TEXT UNIQUE"
+        in db.execute("SELECT sql FROM sqlite_master WHERE name='aio_sessions'").fetchone()[0]
+    )
+    for seq, turns in db.execute(
+        "SELECT seq, turns FROM aio_sessions WHERE nums IS NULL"
+    ).fetchall():
         n = len(json.loads(turns))
-        db.execute("UPDATE aio_sessions SET nums = ?, next_i = ? WHERE seq = ?",
-                   (json.dumps(list(range(n))), n, seq))
+        db.execute(
+            "UPDATE aio_sessions SET nums = ?, next_i = ? WHERE seq = ?",
+            (json.dumps(list(range(n))), n, seq),
+        )
     if legacy:  # session ids were unique over the whole file: now over (user, sid)
         db.execute("ALTER TABLE aio_sessions RENAME TO aio_sessions_old")
         db.execute(_SESSIONS_DDL)
-        db.execute("INSERT INTO aio_sessions (seq, sid, date, turns, user, nums, next_i, rev) "
-                   "SELECT seq, sid, date, turns, user, nums, next_i, rev FROM aio_sessions_old")
+        db.execute(
+            "INSERT INTO aio_sessions (seq, sid, date, turns, user, nums, next_i, rev) "
+            "SELECT seq, sid, date, turns, user, nums, next_i, rev FROM aio_sessions_old"
+        )
         db.execute("DROP TABLE aio_sessions_old")
     db.execute("CREATE INDEX IF NOT EXISTS aio_sessions_user ON aio_sessions(user)")
 
@@ -675,8 +816,16 @@ ID_RE = re.compile(r"^(?P<sid>.+):(?P<num>\d{5,})(?:#p(?P<part>\d+))?$")
 class AIOMemory(VB3Memory):
     """VB3Memory whose settings come from `SWITCHES` (see the module doc)."""
 
-    def __init__(self, system: MemorySystem, settings: dict[str, Any], window: int, path: str | None,
-                 *, user: str = "", family: _Family | None = None):
+    def __init__(
+        self,
+        system: MemorySystem,
+        settings: dict[str, Any],
+        window: int,
+        path: str | None,
+        *,
+        user: str = "",
+        family: _Family | None = None,
+    ):
         super().__init__(system)
         self._s = dict(settings)
         self.window = window
@@ -694,14 +843,20 @@ class AIOMemory(VB3Memory):
         self.split_long_turns = settings["split_long_turns"]
         self._xr: dict[str, Any] = family.xr
         self._rows: dict[str, dict[str, Any]] = {}  # in-memory sessions (path None)
-        self._pinned: dict[str, Any] = {}  # values the user gave (open overrides, set): they win over a routed preset
+        self._pinned: dict[
+            str, Any
+        ] = {}  # values the user gave (open overrides, set): they win over a routed preset
         self._base_name: str | None = None  # preset the memory was opened with
         self._second: AIOMemory | None = None  # second index (second_embedder), autopreset cascade
         self._router = None  # archive.autopreset.Router when autopreset != "off"
         self._active = None  # Limbo that answered the last question when it was not the main one
         self.picked: tuple[str, str, dict[str, str]] | None = None
-        self._speakers: set[str] | None = set() if path is None or not _file_has_content(path) else None
-        self._speakers_key: Any = self.system.store.content_key() if self._speakers is not None else None
+        self._speakers: set[str] | None = (
+            set() if path is None or not _file_has_content(path) else None
+        )
+        self._speakers_key: Any = (
+            self.system.store.content_key() if self._speakers is not None else None
+        )
         system.long_task_floor = True
         self._lock_tools()
         self._attach_cross_encoder()
@@ -722,8 +877,14 @@ class AIOMemory(VB3Memory):
     # ----------------------------------------------------------------- open
     @classmethod
     def open(
-        cls, path: str | None = None, *, window: int = 8192, config: Any = None,
-        user: str | None = "", lock_timeout: float = 10.0, **overrides: Any
+        cls,
+        path: str | None = None,
+        *,
+        window: int = 8192,
+        config: Any = None,
+        user: str | None = "",
+        lock_timeout: float = 10.0,
+        **overrides: Any,
     ) -> AIOMemory:
         """`config`: preset name ("potion", "gemma"), path of a .toml file, or a dict of
         switches; `overrides` (keyword switches) win over it. For an existing file the
@@ -768,26 +929,44 @@ class AIOMemory(VB3Memory):
             from archive.ltm.sqlite_store import SQLiteLTM
 
             try:
-                store = SQLiteLTM(path, emb.embedder_id, **opts, user="", lock_timeout=lock_timeout,
-                                  hooks=(_sessions_current, _sessions_migrate))
+                store = SQLiteLTM(
+                    path,
+                    emb.embedder_id,
+                    **opts,
+                    user="",
+                    lock_timeout=lock_timeout,
+                    hooks=(_sessions_current, _sessions_migrate),
+                )
             except EmbedderMismatch as exc:
-                raise IndexMismatch(f"{exc}; use reindex to build a file for another embedder") from exc
-            if user != "":  # this memory is a view of one user; the default view only opened the file
+                raise IndexMismatch(
+                    f"{exc}; use reindex to build a file for another embedder"
+                ) from exc
+            if (
+                user != ""
+            ):  # this memory is a view of one user; the default view only opened the file
                 base, store = store, store.view_for(user)
                 base.close()
             meta = {k: s[k] for k in INDEX_KEYS if not (k == "base" and s[k] == "vB3")}
             if s[SECOND_KEY] != "off":
                 meta[SECOND_KEY] = s[SECOND_KEY]
             with store.tx() as db:
-                db.execute("INSERT OR IGNORE INTO meta VALUES ('aio_index', ?)", (json.dumps(meta),))
+                db.execute(
+                    "INSERT OR IGNORE INTO meta VALUES ('aio_index', ?)", (json.dumps(meta),)
+                )
         system = MemorySystem(
-            store, emb, profile_for_window(window), limbo_config=build_config(s), archive_tasks=False
+            store,
+            emb,
+            profile_for_window(window),
+            limbo_config=build_config(s),
+            archive_tasks=False,
         )
         system.limbo.compact_cfg = compact_config(s)
         mem = cls(system, s, window, path, user=user)
         mem._family.lock_timeout = lock_timeout
         mem._pinned, mem._base_name = _pinned_and_base(config, overrides, s)
-        mem.picked = picked  # (preset, reason, {rejected: reason}) when the machine decided, else None
+        mem.picked = (
+            picked  # (preset, reason, {rejected: reason}) when the machine decided, else None
+        )
         try:
             mem._open_second(s)
             mem._attach_updates()
@@ -849,8 +1028,13 @@ class AIOMemory(VB3Memory):
             ustore = store.view_for(user)
         else:
             ustore = InMemoryLTM(emb.embedder_id, **store_options(s))
-        system = MemorySystem(ustore, emb, profile_for_window(self.window),
-                              limbo_config=build_config(s), archive_tasks=False)
+        system = MemorySystem(
+            ustore,
+            emb,
+            profile_for_window(self.window),
+            limbo_config=build_config(s),
+            archive_tasks=False,
+        )
         system.limbo.compact_cfg = compact_config(s)
         v = type(self)(system, s, self.window, self.path, user=user, family=self._family)
         v._pinned, v._base_name = dict(self._pinned), self._base_name
@@ -866,9 +1050,16 @@ class AIOMemory(VB3Memory):
         with self._guard():
             if self.path is not None:
                 names = set(self.system.store.users())
-                names |= {r[0] for r in self.system.store.db.execute("SELECT DISTINCT user FROM aio_sessions")}
+                names |= {
+                    r[0]
+                    for r in self.system.store.db.execute("SELECT DISTINCT user FROM aio_sessions")
+                }
             else:
-                names = {u for u, v in self._family.views.items() if v._rows or v.system.store.count_nodes()}
+                names = {
+                    u
+                    for u, v in self._family.views.items()
+                    if v._rows or v.system.store.count_nodes()
+                }
             return sorted(names)
 
     # ------------------------------------------------------- session table
@@ -883,8 +1074,14 @@ class AIOMemory(VB3Memory):
         return None if r is None else self._to_row(sid, r)
 
     def _to_row(self, sid: str, r: tuple) -> dict[str, Any]:
-        return {"sid": sid, "date": r[0], "turns": [tuple(t) for t in json.loads(r[1])],
-                "nums": json.loads(r[2]), "next_i": r[3], "rev": r[4]}
+        return {
+            "sid": sid,
+            "date": r[0],
+            "turns": [tuple(t) for t in json.loads(r[1])],
+            "nums": json.loads(r[2]),
+            "next_i": r[3],
+            "rev": r[4],
+        }
 
     def _all_rows(self) -> list[dict[str, Any]]:
         if self.path is None:
@@ -917,7 +1114,9 @@ class AIOMemory(VB3Memory):
         if self.path is None:
             self._rows.pop(sid, None)
         else:
-            self.system.store.db.execute("DELETE FROM aio_sessions WHERE sid = ? AND user = ?", (sid, self.user))
+            self.system.store.db.execute(
+                "DELETE FROM aio_sessions WHERE sid = ? AND user = ?", (sid, self.user)
+            )
 
     # ------------------------------------------------------ session content
     @property
@@ -945,7 +1144,9 @@ class AIOMemory(VB3Memory):
             out, prev = [], ""
             for (who, text), num in zip(turns, nums, strict=True):
                 emb, extra = vb2.index_text(who, date, text, prev)
-                node = Node(f"{sid}:{num:05d}", NodeKind.MEMORY, f"{who} @ {date}", text, attrs={"at": date})
+                node = Node(
+                    f"{sid}:{num:05d}", NodeKind.MEMORY, f"{who} @ {date}", text, attrs={"at": date}
+                )
                 out.append(_Spec(node, num, emb, extra))
                 prev = text
             return out
@@ -965,7 +1166,9 @@ class AIOMemory(VB3Memory):
         texts = [n.embed_text() for n in nodes]
         extras = [""] * len(nodes)
         if self.ctx_index != "off":  # same rule as the benchmark harness (archive/ctxindex.py)
-            nxt = [Edge("", a.id, b.id, "next", 0.5) for a, b in zip(nodes, nodes[1:], strict=False)]
+            nxt = [
+                Edge("", a.id, b.id, "next", 0.5) for a, b in zip(nodes, nodes[1:], strict=False)
+            ]
             plan = index_plan(SimpleNamespace(nodes=nodes, edges=nxt), self.ctx_index)
             texts = [plan[n.id][0] for n in nodes]
             extras = [plan[n.id][1] for n in nodes]
@@ -979,8 +1182,15 @@ class AIOMemory(VB3Memory):
             return turns  # vB2 keeps every turn as given
         return [(who, text) for who, text in turns if text and text.strip()]
 
-    def _plan(self, sid: str, row: dict[str, Any] | None, date: str, remove: set[int],
-              insert: list[tuple[int, str, str]], create: bool) -> SimpleNamespace:
+    def _plan(
+        self,
+        sid: str,
+        row: dict[str, Any] | None,
+        date: str,
+        remove: set[int],
+        insert: list[tuple[int, str, str]],
+        create: bool,
+    ) -> SimpleNamespace:
         """What a change does, without touching anything (pure: reads only the given row)."""
         if create:
             old_turns, old_nums = [], []
@@ -993,20 +1203,49 @@ class AIOMemory(VB3Memory):
         old = {sp.node.id: sp for sp in self._specs(sid, date, old_turns, old_nums)}
         new_specs = self._specs(sid, date, new_turns, new_nums)
         new = {sp.node.id: sp for sp in new_specs}
-        purge = [i for i, sp in old.items()
-                 if i not in new or new[i].node.text != sp.node.text or new[i].node.label != sp.node.label]
+        purge = [
+            i
+            for i, sp in old.items()
+            if i not in new
+            or new[i].node.text != sp.node.text
+            or new[i].node.label != sp.node.label
+        ]
         purge_set = set(purge)
         add_ids = {i for i in new if i not in old or i in purge_set}
-        reidx = [sp for i, sp in new.items()
-                 if i in old and i not in purge_set and (sp.embed != old[i].embed or sp.extra != old[i].extra)]
+        reidx = [
+            sp
+            for i, sp in new.items()
+            if i in old
+            and i not in purge_set
+            and (sp.embed != old[i].embed or sp.extra != old[i].extra)
+        ]
         sess = self._session_node(sid, date) if create else None
-        texts = ([sess.embed_text()] if create else []) + [sp.embed for sp in new_specs if sp.node.id in add_ids]
+        texts = ([sess.embed_text()] if create else []) + [
+            sp.embed for sp in new_specs if sp.node.id in add_ids
+        ]
         texts += [sp.embed for sp in reidx]
-        return SimpleNamespace(old=list(old), new_specs=new_specs, purge=purge, add_ids=add_ids, reidx=reidx,
-                               sess=sess, texts=texts, new_turns=new_turns, new_nums=new_nums, date=date)
+        return SimpleNamespace(
+            old=list(old),
+            new_specs=new_specs,
+            purge=purge,
+            add_ids=add_ids,
+            reidx=reidx,
+            sess=sess,
+            texts=texts,
+            new_turns=new_turns,
+            new_nums=new_nums,
+            date=date,
+        )
 
-    def _preembed(self, sid: str, row: dict[str, Any] | None, date: str, remove: set[int],
-                  insert: list[tuple[int, str, str]], create: bool) -> dict[str, Any]:
+    def _preembed(
+        self,
+        sid: str,
+        row: dict[str, Any] | None,
+        date: str,
+        remove: set[int],
+        insert: list[tuple[int, str, str]],
+        create: bool,
+    ) -> dict[str, Any]:
         """Vectors of a change, computed before the write transaction starts (the file is not
         locked while a slow model runs). The transaction uses them when the session is still as
         it was and embeds the rest itself."""
@@ -1015,9 +1254,19 @@ class AIOMemory(VB3Memory):
             return {}
         return dict(zip(pl.texts, self.system.embedder.embed(pl.texts), strict=True))
 
-    def _apply_change(self, sid: str, *, date: str, remove: set[int], insert: list[tuple[int, str, str]],
-                      create: bool, next_i: int, rev: int, cache: dict[str, Any] | None = None,
-                      counts: dict[str, int] | None = None) -> list[str]:
+    def _apply_change(
+        self,
+        sid: str,
+        *,
+        date: str,
+        remove: set[int],
+        insert: list[tuple[int, str, str]],
+        create: bool,
+        next_i: int,
+        rev: int,
+        cache: dict[str, Any] | None = None,
+        counts: dict[str, int] | None = None,
+    ) -> list[str]:
         """The one write path of a session: remove turns, insert turns (numbers are explicit), keep
         nodes, edges, vectors, text index, date cache and the stored session in step. Runs in the
         caller's transaction. Returns the ids of the nodes it created."""
@@ -1030,7 +1279,9 @@ class AIOMemory(VB3Memory):
         pl = self._plan(sid, row, date, remove, insert, create)
         date = pl.date
         if cache is None:
-            vecs = self.system.embedder.embed(pl.texts) if pl.texts else []  # may fail: nothing written yet
+            vecs = (
+                self.system.embedder.embed(pl.texts) if pl.texts else []
+            )  # may fail: nothing written yet
         else:
             need = [t for t in dict.fromkeys(pl.texts) if t not in cache]
             if need:
@@ -1058,15 +1309,26 @@ class AIOMemory(VB3Memory):
                 if resolve_dates:
                     text = self._dated_text(stored)
                     store.set_dated(stored, None if text == stored.text else text)
-            if prev_id is not None and (nid in pl.add_ids or prev_id in pl.add_ids or old_pred.get(nid) != prev_id):
+            if prev_id is not None and (
+                nid in pl.add_ids or prev_id in pl.add_ids or old_pred.get(nid) != prev_id
+            ):
                 store.add_edge(Edge(f"{nid}>next", prev_id, nid, "next", 0.5))
             prev_id = nid
         base = len(pl.texts) - len(pl.reidx)
         for j, sp in enumerate(pl.reidx):
             store.reindex_node(sp.node.id, vecs[base + j], sp.extra)
         nxt = max(next_i, (max(pl.new_nums) + 1) if pl.new_nums else 0)
-        self._put_row({"sid": sid, "date": date, "turns": pl.new_turns, "nums": pl.new_nums,
-                       "next_i": nxt, "rev": rev}, create=create)
+        self._put_row(
+            {
+                "sid": sid,
+                "date": date,
+                "turns": pl.new_turns,
+                "nums": pl.new_nums,
+                "next_i": nxt,
+                "rev": rev,
+            },
+            create=create,
+        )
         return created
 
     @staticmethod
@@ -1076,7 +1338,9 @@ class AIOMemory(VB3Memory):
         return _dated(node).text
 
     # --------------------------------------------------------------- writing
-    def add_session(self, date: str, turns, *, sid: str | None = None, user: str | None = None) -> list[str]:
+    def add_session(
+        self, date: str, turns, *, sid: str | None = None, user: str | None = None
+    ) -> list[str]:
         """As VB3Memory.add_session; the original turns are kept so `reindex` can rebuild. All of
         it is written in one transaction: an error leaves nothing behind. `user`: write into this
         user's data instead of the memory's own. Returns the ids of the stored nodes."""
@@ -1088,7 +1352,9 @@ class AIOMemory(VB3Memory):
         sid = sid or f"s{uuid.uuid4().hex[:12]}"
         return self._write(sid, create=True, date=date, items=items)
 
-    def add_turns(self, sid: str, turns, date: str | None = None, *, user: str | None = None) -> list[str]:
+    def add_turns(
+        self, sid: str, turns, date: str | None = None, *, user: str | None = None
+    ) -> list[str]:
         """Add turns to the end of session `sid` (it is created when it does not exist; `date` is
         then required). Numbers, timestamps, the "next" edge and (context_index="prev") the previous
         turn's words continue where the session ended, so the result equals a session written at
@@ -1100,14 +1366,22 @@ class AIOMemory(VB3Memory):
             return []
         return self._write(sid, create=None, date=date, items=items)
 
-    def _decide(self, sid: str, row: dict[str, Any] | None, create: bool | None, date: str | None,
-                items: list[tuple[str, str]]):
+    def _decide(
+        self,
+        sid: str,
+        row: dict[str, Any] | None,
+        create: bool | None,
+        date: str | None,
+        items: list[tuple[str, str]],
+    ):
         """(create now?, session date, first turn number, revision, turns to insert) from the
         session as the file has it."""
         if create is None:  # add_turns
             create_now = row is None
             if create_now and date is None:
-                raise SettingError(f"add_turns: session {sid!r} does not exist; give date to create it")
+                raise SettingError(
+                    f"add_turns: session {sid!r} does not exist; give date to create it"
+                )
             if not create_now and date is not None and not self._same_day(row["date"], date):
                 raise SettingError(
                     f"add_turns: date {date!r} differs from the date of session {sid!r} "
@@ -1123,7 +1397,9 @@ class AIOMemory(VB3Memory):
         ins = [(start + j, who, text) for j, (who, text) in enumerate(items)]
         return create_now, d, start, rev, ins
 
-    def _write(self, sid: str, *, create: bool | None, date: str | None, items: list[tuple[str, str]]) -> list[str]:
+    def _write(
+        self, sid: str, *, create: bool | None, date: str | None, items: list[tuple[str, str]]
+    ) -> list[str]:
         with self._guard():
             pre_key = self.system.store.content_key()
             row0 = self._row(sid)
@@ -1131,16 +1407,37 @@ class AIOMemory(VB3Memory):
             cache = self._preembed(sid, row0, d, set(), ins, create_now)  # no file lock yet
             cache2 = None
             if self._second is not None:
-                cache2 = self._second._preembed(sid, self._second._row(sid), d, set(), ins, create_now)
+                cache2 = self._second._preembed(
+                    sid, self._second._row(sid), d, set(), ins, create_now
+                )
             try:
                 with self._tx():
                     row = self._row(sid)  # the file's word counts: another process may have written
-                    if (row is None) != (row0 is None) or (row is not None and row["rev"] != row0["rev"]):
+                    if (row is None) != (row0 is None) or (
+                        row is not None and row["rev"] != row0["rev"]
+                    ):
                         create_now, d, start, rev, ins = self._decide(sid, row, create, date, items)
-                    ids = self._apply_change(sid, date=d, remove=set(), insert=ins, create=create_now,
-                                             next_i=start + len(ins), rev=rev, cache=cache)
-                    self._mirror(sid, d, set(), ins, create_now, start + len(ins), rev,
-                                 None if create_now else rev - 1, cache2)
+                    ids = self._apply_change(
+                        sid,
+                        date=d,
+                        remove=set(),
+                        insert=ins,
+                        create=create_now,
+                        next_i=start + len(ins),
+                        rev=rev,
+                        cache=cache,
+                    )
+                    self._mirror(
+                        sid,
+                        d,
+                        set(),
+                        ins,
+                        create_now,
+                        start + len(ins),
+                        rev,
+                        None if create_now else rev - 1,
+                        cache2,
+                    )
             except BaseException:
                 self._speakers = None
                 raise
@@ -1156,7 +1453,9 @@ class AIOMemory(VB3Memory):
     def _same_day(a: str, b: str) -> bool:
         return a == b or a[:10] == b[:10]
 
-    def _mirror(self, sid, date, remove, insert, create, next_i, rev, check_rev, cache=None) -> None:
+    def _mirror(
+        self, sid, date, remove, insert, create, next_i, rev, check_rev, cache=None
+    ) -> None:
         """The same change in the second index (its own embedder); a session it does not have in
         the expected state is rebuilt from this index's stored session."""
         sec = self._second
@@ -1165,8 +1464,16 @@ class AIOMemory(VB3Memory):
         row = sec._row(sid)
         ok = (row is None) if create else (row is not None and row["rev"] == check_rev)
         if ok:
-            sec._apply_change(sid, date=date, remove=remove, insert=insert, create=create,
-                              next_i=next_i, rev=rev, cache=cache)
+            sec._apply_change(
+                sid,
+                date=date,
+                remove=remove,
+                insert=insert,
+                create=create,
+                next_i=next_i,
+                rev=rev,
+                cache=cache,
+            )
         else:
             sec._rebuild_from(self._row(sid))
 
@@ -1177,9 +1484,15 @@ class AIOMemory(VB3Memory):
         sid = row["sid"]
         if self._row(sid) is not None or self.system.store.get_node(sid) is not None:
             self._drop_session(sid)
-        self._apply_change(sid, date=row["date"], remove=set(),
-                           insert=[(n, w, t) for n, (w, t) in zip(row["nums"], row["turns"], strict=True)],
-                           create=True, next_i=row["next_i"], rev=row["rev"])
+        self._apply_change(
+            sid,
+            date=row["date"],
+            remove=set(),
+            insert=[(n, w, t) for n, (w, t) in zip(row["nums"], row["turns"], strict=True)],
+            create=True,
+            next_i=row["next_i"],
+            rev=row["rev"],
+        )
 
     def _drop_session(self, sid: str) -> dict[str, int]:
         """Remove a whole session from this index: its nodes, the session node and the stored row."""
@@ -1239,9 +1552,14 @@ class AIOMemory(VB3Memory):
                 Router.precheck(self, merged, {**self._pinned, **new})
             views = list(self._family.views.values())
             new_emb = None
-            if "potion_loader" in new and new["potion_loader"] != self._s["potion_loader"] \
-                    and self._s["embedder"] not in ("hashing", "gemma"):
-                new_emb = get_embedder(EMBEDDER_NAMES[self._s["embedder"]], **_embedder_kwargs(merged))
+            if (
+                "potion_loader" in new
+                and new["potion_loader"] != self._s["potion_loader"]
+                and self._s["embedder"] not in ("hashing", "gemma")
+            ):
+                new_emb = get_embedder(
+                    EMBEDDER_NAMES[self._s["embedder"]], **_embedder_kwargs(merged)
+                )
                 if new_emb.embedder_id != self.system.embedder.embedder_id:
                     raise SettingError("potion_loader: the other loader gives another embedder id")
             plan = []
@@ -1293,10 +1611,22 @@ class AIOMemory(VB3Memory):
                 f"(download with: python -m archive.models download {s[SECOND_KEY]})"
             )
         second_path = None if self.path is None else f"{self.path}.second.sqlite3"
-        cfg = {**DEFAULTS, "embedder": s[SECOND_KEY], "context_index": s["context_index"],
-               "split_long_turns": s["split_long_turns"], "bm25": s["bm25"], "bm25_k1": s["bm25_k1"], "bm25_b": s["bm25_b"]}
-        self._second = AIOMemory.open(second_path, window=self.window, config=cfg, user=self.user,
-                                      lock_timeout=self._family.lock_timeout)
+        cfg = {
+            **DEFAULTS,
+            "embedder": s[SECOND_KEY],
+            "context_index": s["context_index"],
+            "split_long_turns": s["split_long_turns"],
+            "bm25": s["bm25"],
+            "bm25_k1": s["bm25_k1"],
+            "bm25_b": s["bm25_b"],
+        }
+        self._second = AIOMemory.open(
+            second_path,
+            window=self.window,
+            config=cfg,
+            user=self.user,
+            lock_timeout=self._family.lock_timeout,
+        )
 
     def _repair_second(self) -> None:
         """The two files cannot commit together. Compare the revision of every session (all
@@ -1304,10 +1634,18 @@ class AIOMemory(VB3Memory):
         sec = self._second
         if sec is None or self.path is None:
             return
-        mine = {(u, sid): rev for u, sid, rev in self.system.store.db.execute(
-            "SELECT user, sid, rev FROM aio_sessions")}
-        theirs = {(u, sid): rev for u, sid, rev in sec.system.store.db.execute(
-            "SELECT user, sid, rev FROM aio_sessions")}
+        mine = {
+            (u, sid): rev
+            for u, sid, rev in self.system.store.db.execute(
+                "SELECT user, sid, rev FROM aio_sessions"
+            )
+        }
+        theirs = {
+            (u, sid): rev
+            for u, sid, rev in sec.system.store.db.execute(
+                "SELECT user, sid, rev FROM aio_sessions"
+            )
+        }
         if mine == theirs:
             return
         with self._guard():
@@ -1316,7 +1654,7 @@ class AIOMemory(VB3Memory):
                     row = self.for_user(u)._row(sid)
                     with sec.for_user(u)._tx_only():
                         sec.for_user(u)._rebuild_from(row)
-            for (u, sid) in sorted(set(theirs) - set(mine)):
+            for u, sid in sorted(set(theirs) - set(mine)):
                 with sec.for_user(u)._tx_only():
                     sec.for_user(u)._drop_session(sid)
             sec._finish_hard()
@@ -1409,8 +1747,15 @@ class AIOMemory(VB3Memory):
                 self._end43(ctx)
                 self._last_period, self._last_match = last
 
-    def recall(self, question: str, *, user: str | None = None, now: Any = None, since: Any = None,
-               until: Any = None) -> str:
+    def recall(
+        self,
+        question: str,
+        *,
+        user: str | None = None,
+        now: Any = None,
+        since: Any = None,
+        until: Any = None,
+    ) -> str:
         """The memory block for a question. Safe from several threads: each call returns its own
         text. `user`: recall from this user's data. `now`, `since`, `until`: see date_search
         (vB4.3); with date_search off they are refused (since/until) or unused (now)."""
@@ -1442,8 +1787,15 @@ class AIOMemory(VB3Memory):
         from archive import datesearch as DS
         from archive import nomatch as NM
 
-        ctx = SimpleNamespace(question=question, query=question, period=None, scope=None, undo=[], match=None,
-                              empty=False)
+        ctx = SimpleNamespace(
+            question=question,
+            query=question,
+            period=None,
+            scope=None,
+            undo=[],
+            match=None,
+            empty=False,
+        )
         try:
             if s["date_search"] != "off":
                 period = DS.resolve(question, now, since, until, s["date_search"])
@@ -1453,11 +1805,17 @@ class AIOMemory(VB3Memory):
                         self._days_cache = (key, DS.day_index(self.system.store))
                     ctx.period, ctx.query = period, period.query
                     ctx.scope = DS.Scope(period, self._days_cache[1])
-                    limbos = [self.system.limbo] + ([self._second.system.limbo] if self._second is not None else [])
+                    limbos = [self.system.limbo] + (
+                        [self._second.system.limbo] if self._second is not None else []
+                    )
                     ctx.undo = ctx.scope.install(limbos)
             if s["no_match"] != "off":
-                ctx.match = NM.judge(self.system.limbo, ctx.query, s,
-                                     None if ctx.scope is None else ctx.scope.memory_count(self.system.store))
+                ctx.match = NM.judge(
+                    self.system.limbo,
+                    ctx.query,
+                    s,
+                    None if ctx.scope is None else ctx.scope.memory_count(self.system.store),
+                )
         except BaseException:
             self._end43(ctx)
             raise
@@ -1500,17 +1858,32 @@ class AIOMemory(VB3Memory):
         from archive import datesearch as DS
         from archive import nomatch as NM
 
-        if ctx.scope is not None and ctx.period.mode == "filter" and not text.strip() and not has_files:
+        if (
+            ctx.scope is not None
+            and ctx.period.mode == "filter"
+            and not text.strip()
+            and not has_files
+        ):
             ctx.empty = True
-            text = DS.empty_note(ctx.question, ctx.period, ctx.scope.memory_count(self.system.store))
+            text = DS.empty_note(
+                ctx.question, ctx.period, ctx.scope.memory_count(self.system.store)
+            )
         m = ctx.match
         if m is None:
             self._last_match = None
             return text
         if m.decision == "no_match" and has_files:
-            m = NM.Match(m.score, m.threshold, "match", "the memory has file evidence for the question", m.mode)
+            m = NM.Match(
+                m.score,
+                m.threshold,
+                "match",
+                "the memory has file evidence for the question",
+                m.mode,
+            )
         elif m.decision == "no_match" and ctx.empty:
-            m = NM.Match(m.score, m.threshold, "unknown", "no messages in the requested period", m.mode)
+            m = NM.Match(
+                m.score, m.threshold, "unknown", "no messages in the requested period", m.mode
+            )
         self._last_match = m
         if m.decision != "no_match":
             return text
@@ -1525,8 +1898,13 @@ class AIOMemory(VB3Memory):
         m = self._last_match
         if m is None:
             why = "no_match is off" if self._s["no_match"] == "off" else "no question asked yet"
-            return {"score": None, "threshold": None, "decision": "unknown", "reason": why,
-                    "mode": self._s["no_match"]}
+            return {
+                "score": None,
+                "threshold": None,
+                "decision": "unknown",
+                "reason": why,
+                "mode": self._s["no_match"],
+            }
         return m.as_dict()
 
     def last_period(self) -> dict[str, Any] | None:
@@ -1590,8 +1968,13 @@ class AIOMemory(VB3Memory):
         with self._guard():
             s = self._reindex_settings(new_path, overrides)
             with _undo_new_files(new_path):
-                new = AIOMemory.open(new_path, window=self.window, config=s, user=self.user,
-                                     lock_timeout=self._family.lock_timeout)
+                new = AIOMemory.open(
+                    new_path,
+                    window=self.window,
+                    config=s,
+                    user=self.user,
+                    lock_timeout=self._family.lock_timeout,
+                )
                 try:
                     users = self.users()
                     for u in users:
@@ -1610,7 +1993,11 @@ class AIOMemory(VB3Memory):
         s = {**self._s, **given}
         if new_path is not None and _file_has_content(new_path):
             raise SettingError(f"reindex: {new_path} already exists; give a new file name")
-        if self.path is not None and new_path is not None and Path(new_path).resolve() == Path(self.path).resolve():
+        if (
+            self.path is not None
+            and new_path is not None
+            and Path(new_path).resolve() == Path(self.path).resolve()
+        ):
             raise SettingError("reindex: the new file must differ from the current one")
         if self._vb2 and s["base"] != "vB2" and "split_long_turns" not in given:
             s["split_long_turns"] = DEFAULTS["split_long_turns"]  # vB2's "off" would cut long turns
@@ -1622,9 +2009,18 @@ class AIOMemory(VB3Memory):
         with self._guard():
             items = [(n, w, t) for n, (w, t) in zip(row["nums"], row["turns"], strict=True)]
             with self._tx():
-                self._apply_change(row["sid"], date=row["date"], remove=set(), insert=items, create=True,
-                                   next_i=row["next_i"], rev=row["rev"])
-                self._mirror(row["sid"], row["date"], set(), items, True, row["next_i"], row["rev"], None)
+                self._apply_change(
+                    row["sid"],
+                    date=row["date"],
+                    remove=set(),
+                    insert=items,
+                    create=True,
+                    next_i=row["next_i"],
+                    rev=row["rev"],
+                )
+                self._mirror(
+                    row["sid"], row["date"], set(), items, True, row["next_i"], row["rev"], None
+                )
             self._speakers = None
 
     # ----------------------------------------------------- forget and edit
@@ -1665,9 +2061,16 @@ class AIOMemory(VB3Memory):
                         out.append(f"{row['sid']}:{num:05d}")
         return out
 
-    def forget(self, *, sid: str | None = None, ids: Iterable[str] | None = None,
-               text_match: str | None = None, user: str | None = None, dry_run: bool = False,
-               vacuum: bool = False) -> dict[str, Any]:
+    def forget(
+        self,
+        *,
+        sid: str | None = None,
+        ids: Iterable[str] | None = None,
+        text_match: str | None = None,
+        user: str | None = None,
+        dry_run: bool = False,
+        vacuum: bool = False,
+    ) -> dict[str, Any]:
         """Delete for good. Selectors (at least one; an empty call raises):
           sid          a whole session (all its turns and the session node);
           ids          turn ids ("s1:00003"; a part id "...#p2" deletes the whole turn), session
@@ -1692,8 +2095,14 @@ class AIOMemory(VB3Memory):
         who = self.user if user is None else check_user(user)
         if who != self.user:
             whole = sid is None and ids is None and text_match is None
-            return self.for_user(who).forget(sid=sid, ids=ids, text_match=text_match, dry_run=dry_run,
-                                             vacuum=vacuum, user=who if whole else None)
+            return self.for_user(who).forget(
+                sid=sid,
+                ids=ids,
+                text_match=text_match,
+                dry_run=dry_run,
+                vacuum=vacuum,
+                user=who if whole else None,
+            )
         with self._guard():
             if text_match is not None:
                 matches = self.find_text(text_match)
@@ -1705,8 +2114,21 @@ class AIOMemory(VB3Memory):
                 raise ValueError("dry_run is for text_match; give text_match to preview a deletion")
             whole_user = sid is None and ids is None and text_match is None
             want = list(matches) + ([sid] if sid is not None else []) + list(ids or [])
-            out = dict.fromkeys(("turns", "sessions", "nodes", "versions", "vectors", "edges", "access",
-                                 "episodes", "dates", "unknown"), 0)
+            out = dict.fromkeys(
+                (
+                    "turns",
+                    "sessions",
+                    "nodes",
+                    "versions",
+                    "vectors",
+                    "edges",
+                    "access",
+                    "episodes",
+                    "dates",
+                    "unknown",
+                ),
+                0,
+            )
             try:
                 with self._tx():
                     if whole_user:
@@ -1739,9 +2161,13 @@ class AIOMemory(VB3Memory):
             if self._second.path is None:
                 self._second._rows.clear()
             else:
-                self._second.system.store.db.execute("DELETE FROM aio_sessions WHERE user = ?", (self.user,))
+                self._second.system.store.db.execute(
+                    "DELETE FROM aio_sessions WHERE user = ?", (self.user,)
+                )
 
-    def _forget_plan(self, sessions: dict[str, set[int] | None], others: list[str], out: dict[str, int]) -> None:
+    def _forget_plan(
+        self, sessions: dict[str, set[int] | None], others: list[str], out: dict[str, int]
+    ) -> None:
         store = self.system.store
         for sid, nums in sorted(sessions.items()):
             row = self._row(sid)
@@ -1756,8 +2182,16 @@ class AIOMemory(VB3Memory):
                 continue
             out["turns"] += len(nums)
             rev = row["rev"] + 1
-            self._apply_change(sid, date=row["date"], remove=set(nums), insert=[], create=False,
-                               next_i=row["next_i"], rev=rev, counts=out)
+            self._apply_change(
+                sid,
+                date=row["date"],
+                remove=set(nums),
+                insert=[],
+                create=False,
+                next_i=row["next_i"],
+                rev=rev,
+                counts=out,
+            )
             self._mirror(sid, row["date"], set(nums), [], False, row["next_i"], rev, rev - 1)
         if others:
             self._add(out, store.purge_nodes(others))
@@ -1777,7 +2211,9 @@ class AIOMemory(VB3Memory):
         with self._guard():
             m = ID_RE.match(id)
             if m and m["part"] is not None and self._row(m["sid"]) is not None:
-                raise ValueError(f"edit: {id!r} is one part of a long turn; edit the turn {m['sid']}:{m['num']}")
+                raise ValueError(
+                    f"edit: {id!r} is one part of a long turn; edit the turn {m['sid']}:{m['num']}"
+                )
             row = self._row(m["sid"]) if m else None
             try:
                 with self._tx():
@@ -1786,13 +2222,32 @@ class AIOMemory(VB3Memory):
                         who = row["turns"][row["nums"].index(num)][0]
                         rev = row["rev"] + 1
                         self._apply_change(
-                            row["sid"], date=row["date"], remove={num}, insert=[(num, who, text)],
-                            create=False, next_i=row["next_i"], rev=rev)
-                        self._mirror(row["sid"], row["date"], {num}, [(num, who, text)], False,
-                                     row["next_i"], rev, rev - 1)
+                            row["sid"],
+                            date=row["date"],
+                            remove={num},
+                            insert=[(num, who, text)],
+                            create=False,
+                            next_i=row["next_i"],
+                            rev=rev,
+                        )
+                        self._mirror(
+                            row["sid"],
+                            row["date"],
+                            {num},
+                            [(num, who, text)],
+                            False,
+                            row["next_i"],
+                            rev,
+                            rev - 1,
+                        )
                         new = self._row(row["sid"])
-                        ids_out = [sp.node.id for sp in self._specs(new["sid"], new["date"], new["turns"], new["nums"])
-                                   if sp.num == num]
+                        ids_out = [
+                            sp.node.id
+                            for sp in self._specs(
+                                new["sid"], new["date"], new["turns"], new["nums"]
+                            )
+                            if sp.num == num
+                        ]
                     else:
                         node = self.system.store.get_node(id)
                         if node is None:
@@ -1800,7 +2255,10 @@ class AIOMemory(VB3Memory):
                         probe = Node(node.id, node.kind, node.label, text)
                         vec = self.system.embedder.embed([probe.embed_text()])[0]
                         self.system.store.rewrite_node(id, text=text, vector=vec)
-                        if self._second is not None and self._second.system.store.get_node(id) is not None:
+                        if (
+                            self._second is not None
+                            and self._second.system.store.get_node(id) is not None
+                        ):
                             v2 = self._second.system.embedder.embed([probe.embed_text()])[0]
                             self._second.system.store.rewrite_node(id, text=text, vector=v2)
                         ids_out = [id]
@@ -1819,8 +2277,10 @@ class AIOMemory(VB3Memory):
             if v._second is not None:
                 v._second._wipe_working_state()
         ok = True
-        stores = {id(v.system.store.core if hasattr(v.system.store, "core") else v): v.system.store
-                  for v in [self] + ([self._second] if self._second is not None else [])}
+        stores = {
+            id(v.system.store.core if hasattr(v.system.store, "core") else v): v.system.store
+            for v in [self] + ([self._second] if self._second is not None else [])
+        }
         for st in stores.values():
             if hasattr(st, "checkpoint"):
                 ok = st.checkpoint() and ok
@@ -1844,7 +2304,13 @@ def render_toml(preset: str = "potion") -> str:
     """The packaged, commented settings file with the preset's values filled in."""
     text = TOML_PATH.read_text(encoding="utf-8")
     for k, v in _layer(preset).items():
-        lit = json.dumps(v) if isinstance(v, str) else str(v).lower() if isinstance(v, bool) else repr(v)
+        lit = (
+            json.dumps(v)
+            if isinstance(v, str)
+            else str(v).lower()
+            if isinstance(v, bool)
+            else repr(v)
+        )
         text, n = re.subn(rf"(?m)^{k} = .*$", f"{k} = {lit}", text)
         if n != 1:
             raise SettingError(f"toml template lacks a line for {k}")
@@ -1870,14 +2336,18 @@ def _forget_cli(args) -> None:
     if not (args.sid or args.ids or args.text_match or args.user is not None or files):
         raise SettingError("forget needs a selector: --sid, --id, --text-match, --user or --file")
     if files and CLI_CLASS is None:
-        raise SettingError("--file needs archive.vb42 (python -m archive.vb42 forget ... --file ID)")
+        raise SettingError(
+            "--file needs archive.vb42 (python -m archive.vb42 forget ... --file ID)"
+        )
     mem = (CLI_CLASS or AIOMemory).open(args.db, user=args.user or "", window=8192)
     try:
         who = mem.user
         shown: list[str] = []
         if args.text_match:
             shown += mem.find_text(args.text_match)
-        shown += list(args.ids or []) + ([args.sid] if args.sid else []) + [f"file {f}" for f in files]
+        shown += (
+            list(args.ids or []) + ([args.sid] if args.sid else []) + [f"file {f}" for f in files]
+        )
         if shown:
             print(f"user {who!r}: {len(shown)} selected id(s):")
             for i in shown[:50]:
@@ -1887,20 +2357,33 @@ def _forget_cli(args) -> None:
         else:
             rows = mem._all_rows()
             nfiles = len(mem.files()) if hasattr(mem, "files") else 0
-            print(f"user {who!r}: ALL data ({len(rows)} sessions, {sum(len(r['nums']) for r in rows)} turns"
-                  + (f", {nfiles} files" if nfiles else "") + ")")
+            print(
+                f"user {who!r}: ALL data ({len(rows)} sessions, {sum(len(r['nums']) for r in rows)} turns"
+                + (f", {nfiles} files" if nfiles else "")
+                + ")"
+            )
         if args.dry_run:
             print("dry run: nothing deleted")
             return
         if not args.yes:
             if not sys.stdin.isatty():
-                raise SettingError("forget asks for confirmation; run it in a terminal or pass --yes")
-            if input("Delete for good (this cannot be undone)? [y/N] ").strip().lower() not in ("y", "yes"):
+                raise SettingError(
+                    "forget asks for confirmation; run it in a terminal or pass --yes"
+                )
+            if input("Delete for good (this cannot be undone)? [y/N] ").strip().lower() not in (
+                "y",
+                "yes",
+            ):
                 print("cancelled")
                 return
         extra = {"file": files} if files else {}
-        res = mem.forget(sid=args.sid, ids=args.ids or None, text_match=args.text_match,
-                         user=None if (args.sid or args.ids or args.text_match or files) else who, **extra)
+        res = mem.forget(
+            sid=args.sid,
+            ids=args.ids or None,
+            text_match=args.text_match,
+            user=None if (args.sid or args.ids or args.text_match or files) else who,
+            **extra,
+        )
         print("deleted: " + ", ".join(f"{k}={v}" for k, v in res.items()))
     finally:
         mem.close()
@@ -1923,19 +2406,30 @@ def main(argv: list[str] | None = None, prog: str = "python -m archive.vb3_aio")
     c = sub.add_parser("reindex", help="build a new memory file with other settings")
     c.add_argument("old")
     c.add_argument("new")
-    c.add_argument("--config", help="preset name or .toml file (instead of the old file's settings)")
+    c.add_argument(
+        "--config", help="preset name or .toml file (instead of the old file's settings)"
+    )
     c.add_argument("--set", dest="sets", action="append", default=[], metavar="name=value")
     c.add_argument("--window", type=int, default=8192)
-    u = sub.add_parser("users", help="list the users of a memory file with their session and turn counts")
+    u = sub.add_parser(
+        "users", help="list the users of a memory file with their session and turn counts"
+    )
     u.add_argument("db")
     f = sub.add_parser("forget", help="delete turns, a session or a user's data for good")
     f.add_argument("db")
-    f.add_argument("--user", help="the user whose data is meant (alone: ALL of that user's data; '' = default user)")
+    f.add_argument(
+        "--user",
+        help="the user whose data is meant (alone: ALL of that user's data; '' = default user)",
+    )
     f.add_argument("--sid", help="a whole session")
     f.add_argument("--id", dest="ids", action="append", metavar="ID", help="a turn id (repeatable)")
     f.add_argument("--text-match", help="every turn that contains this text (case-folded)")
-    f.add_argument("--file", dest="files", action="append", metavar="ID", help="a file id (vB4.2; repeatable)")
-    f.add_argument("--dry-run", action="store_true", help="list what would be deleted, delete nothing")
+    f.add_argument(
+        "--file", dest="files", action="append", metavar="ID", help="a file id (vB4.2; repeatable)"
+    )
+    f.add_argument(
+        "--dry-run", action="store_true", help="list what would be deleted, delete nothing"
+    )
     f.add_argument("--yes", action="store_true", help="do not ask")
     args = p.parse_args(argv)
     try:
@@ -1957,7 +2451,9 @@ def main(argv: list[str] | None = None, prog: str = "python -m archive.vb3_aio")
             try:
                 for name in mem.users():
                     rows = mem.for_user(name)._all_rows()
-                    print(f"{name!r}: {len(rows)} sessions, {sum(len(r['nums']) for r in rows)} turns")
+                    print(
+                        f"{name!r}: {len(rows)} sessions, {sum(len(r['nums']) for r in rows)} turns"
+                    )
             finally:
                 mem.close()
         elif args.cmd == "forget":
