@@ -7,7 +7,9 @@ score(d, q) = sum over distinct query terms t in d of
 `tf` counts the term in the document (label twice + text, as indexed), `dl` is the
 document length in tokens, `avgdl` and `N` are taken over the same set of nodes the
 search is restricted to (kind filter), `df` is the number of those documents that
-contain the term. The default scoring stays the older length-normalised tf-idf.
+contain the term. The default scoring of InMemoryLTM stays the older length-normalised
+tf-idf. SQLiteLTM's default is "fts5": the ranking of SQLite's own index, which every AMB run
+and the MCP service use (ADR-0023: replacing it by tf-idf lost 7 points of recall at 4k).
 """
 
 from __future__ import annotations
@@ -19,9 +21,9 @@ DEFAULT_K1 = 1.2
 DEFAULT_B = 0.75
 
 
-def check_text_rank(mode: str, k1: float, b: float) -> None:
-    if mode not in TEXT_RANKS:
-        raise ValueError(f"text_rank must be one of {TEXT_RANKS}, not {mode!r}")
+def check_text_rank(mode: str, k1: float, b: float, allowed: tuple[str, ...] = TEXT_RANKS) -> None:
+    if mode not in allowed:
+        raise ValueError(f"text_rank must be one of {allowed}, not {mode!r}")
     if k1 < 0 or not 0.0 <= b <= 1.0:
         raise ValueError("bm25 needs k1 >= 0 and 0 <= b <= 1")
 

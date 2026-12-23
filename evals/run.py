@@ -82,11 +82,11 @@ def build_store(
     embedder,
     vectors,
     kind: str = "memory",
-    text_rank=("tfidf", 1.2, 0.75),
+    text_rank=("default", 1.2, 0.75),
     extras: dict | None = None,
 ):
     mode, k1, b = text_rank
-    opts = {"text_rank": mode, "bm25_k1": k1, "bm25_b": b}
+    opts = {} if mode == "default" else {"text_rank": mode, "bm25_k1": k1, "bm25_b": b}
     if kind == "sqlite":
         from archive.ltm.sqlite_store import SQLiteLTM
 
@@ -111,7 +111,7 @@ def run_world(
     embedder_name: str,
     store_kind: str = "memory",
     rerank_name: str = "",
-    text_rank: tuple = ("tfidf", 1.2, 0.75),
+    text_rank: tuple = ("default", 1.2, 0.75),
     counter_spec: str = "char",
     audit_spec: str = "",
     xr_spec: str = "",
@@ -231,9 +231,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--system", default="limbo", help="condition the paired tables compare")
     p.add_argument(
         "--text-rank",
-        choices=["tfidf", "bm25"],
-        default="tfidf",
-        help="text_search scoring of every store in the run (default: old tf-idf)",
+        choices=["default", "tfidf", "bm25"],
+        default="default",
+        help="text_search scoring of every store in the run (default: each store's own)",
     )
     p.add_argument("--bm25-k1", type=float, default=1.2)
     p.add_argument("--bm25-b", type=float, default=0.75)

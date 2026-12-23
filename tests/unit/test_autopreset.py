@@ -743,6 +743,7 @@ def test_banned_own_preset_is_not_used_as_the_fallback():
 
 
 def test_default_loaders_never_fetch_from_the_network_when_nothing_is_cached():
+    pytest.importorskip("onnxruntime")  # without the embed extra the error names the extra
     empty = tempfile.mkdtemp()
     with (
         no_network() as n,

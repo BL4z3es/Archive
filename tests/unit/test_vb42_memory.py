@@ -624,6 +624,7 @@ def test_cli_forget_and_files_commands():
 
 
 def test_damaged_pdf_does_not_stay_pending(tmp_path):
+    pytest.importorskip("pypdf")  # without the files extra it waits for the package
     from archive.vb42 import Archive
 
     f = tmp_path / "bad.pdf"

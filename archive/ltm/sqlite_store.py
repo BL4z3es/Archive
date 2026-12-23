@@ -351,7 +351,7 @@ class SQLiteLTM:
         embedder_id: str,
         clock: Clock = utcnow,
         *,
-        text_rank: str = "tfidf",
+        text_rank: str = "fts5",
         bm25_k1: float = textrank.DEFAULT_K1,
         bm25_b: float = textrank.DEFAULT_B,
         user: str = "",
@@ -363,7 +363,7 @@ class SQLiteLTM:
         `lock_timeout`: seconds to wait for the file lock or the in-process lock before
         LockTimeout. `hooks`: (is_current(db) -> bool, migrate(db)) of a layer that keeps its own
         tables in the file; migrate runs in the same transaction as the schema upgrade."""
-        textrank.check_text_rank(text_rank, bm25_k1, bm25_b)
+        textrank.check_text_rank(text_rank, bm25_k1, bm25_b, ("fts5", *textrank.TEXT_RANKS))
         self.text_rank, self.bm25_k1, self.bm25_b = text_rank, bm25_k1, bm25_b
         self._clock = clock
         self.user = user
@@ -871,10 +871,21 @@ class SQLiteLTM:
     def _kind_key(kinds: Iterable[NodeKind] | None) -> frozenset[str] | None:
         return None if kinds is None else frozenset(NodeKind(k).value for k in kinds)
 
+    def _fts(self, table: str, match: str) -> list[ScoredId]:
+        """All rows that match, by SQLite's bm25(), best first."""
+        rows = self._db.execute(
+            f"SELECT id, -bm25({table}) FROM {table} WHERE {table} MATCH ?", (match,)
+        ).fetchall()
+        hits = [ScoredId(i, float(s)) for i, s in rows if s > 0]
+        hits.sort(key=lambda h: (-h.score, h.id))
+        return hits
+
     def text_search(
         self, query: str, k: int, kinds: Iterable[NodeKind] | None = None
     ) -> list[ScoredId]:
-        """Ranks like InMemoryLTM: tf-idf or Okapi BM25 (archive.ltm.textrank). FTS5 only
+        """`text_rank` "fts5" (default): SQLite's own bm25(); its statistics cover the whole
+        file, so a file with several users should use one of the others, as archive.vb5 does.
+        "tfidf", "bm25": ranks like InMemoryLTM (archive.ltm.textrank). FTS5 only
         selects the candidate rows; term counts come from re-tokenising their stored body with
         archive.casefold.tokens, so the numbers match the in-memory store whenever FTS5 and that
         tokenizer agree on word boundaries (plain words; `_` and similar differ). Only this
@@ -886,6 +897,12 @@ class SQLiteLTM:
             if k <= 0 or not q or match is None:
                 return []
             kind_of = self._kinds()
+            if self.text_rank == "fts5":
+                return [
+                    h
+                    for h in self._fts("nodes_fts", match)
+                    if (kd := kind_of.get(h.id)) is not None and (key is None or kd in key)
+                ][:k]
             docs: dict[str, tuple[Counter[str], int]] = {}
             for nid, body in self._db.execute(
                 "SELECT id, body FROM nodes_fts WHERE nodes_fts MATCH ?", (match,)
@@ -1039,6 +1056,8 @@ class SQLiteLTM:
                 r[0]
                 for r in self._db.execute("SELECT id FROM episodes WHERE user = ?", (self.user,))
             }
+            if self.text_rank == "fts5":
+                return [h for h in self._fts("episodes_fts", match) if h.id in owned][:k]
             docs: dict[str, tuple[Counter[str], int]] = {}
             for eid, body in self._db.execute(
                 "SELECT id, body FROM episodes_fts WHERE episodes_fts MATCH ?", (match,)

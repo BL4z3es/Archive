@@ -272,3 +272,18 @@ def test_a_label_with_a_newline_stays_on_one_line():
         "[memory] Ada [memory] Can (#2) (id=a)\n  x\nsecond line\n"
         "  relations: uses → b relations: a → b"
     )
+
+
+def test_the_default_file_store_keeps_sqlites_own_ranking(tmp_path):
+    """ADR-0023: the MCP service and the AMB runs use this ranking; tf-idf lost recall there."""
+    st = SQLiteLTM(tmp_path / "d.db", "e")
+    for i in range(12):
+        node = Node(f"n{i}", NodeKind.FACT, f"l{i}", "cat " * (i % 4) + "dog " * (i % 3) + "x " * i)
+        st.add_node(node, [1.0, 0.0])
+    want = st.db.execute(
+        "SELECT id FROM nodes_fts WHERE nodes_fts MATCH 'cat OR dog' ORDER BY bm25(nodes_fts), id"
+    ).fetchall()
+    assert st.text_rank == "fts5"
+    assert [h.id for h in st.text_search("cat dog", 50)] == [r[0] for r in want]
+    with pytest.raises(ValueError):
+        InMemoryLTM("e", text_rank="fts5")

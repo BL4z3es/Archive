@@ -1,12 +1,13 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "archive-memory"
 version = "0.5.0"
 description = "Three-tier memory for LLM agents: short-term, Limbo (task-scoped swap) and a long-term graph with embeddings."
-license = { file = "LICENSE" }
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
 classifiers = ["Private :: Do Not Upload"]
 authors = [{ name = "BL4z3es" }, { name = "Yiğit Yanık (bnBurned)" }]
 requires-python = ">=3.11"
