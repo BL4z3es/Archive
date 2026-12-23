@@ -81,7 +81,38 @@ See [`plugin/README.md`](plugin/README.md).
 
 Any other MCP host (Cursor, Codex, ...): a Streamable HTTP server with that URL and header. A host that cannot send headers can use `https://.../archive/mcp/<ARCHIVE_TOKEN>` (the token then shows in proxy logs).
 
-**Run the service**: `archive serve` under systemd with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN`, behind an HTTPS proxy that forwards `/archive/mcp` to `/mcp`. `deploy/` holds the easy-deploy setup for the VPS. Memory lives in `ARCHIVE_HOME` (default `~/.archive`). Archive never deletes: do not store secrets. `code_index` reads paths on the server; `code_index_files` takes files from a client. API: [`context/API.md`](context/API.md) §7.
+**Run the service**: `archive serve` under systemd with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN`, behind an HTTPS proxy that forwards `/archive/mcp` to `/mcp`. `deploy/` holds the easy-deploy setup for the VPS. Memory lives in `ARCHIVE_HOME` (default `~/.archive`). The service never deletes (agents correct memory, old versions stay): do not store secrets. `code_index` reads paths on the server; `code_index_files` takes files from a client. API: [`context/API.md`](context/API.md) §7.
+
+## Use it as a Python library (vB5)
+
+`archive.vb5.Archive` is the conversation memory in one import: save sessions, ask, get the evidence text for your model. No language model is called when it saves or searches. Built by bnBurned (Yiğit Yanık) on this repo; the full guide is in Turkish.
+
+```bash
+env/bin/python ornek.py                          # needs no model file
+env/bin/python -m archive.models download potion # default model, about 530 MB; nothing is downloaded silently
+```
+
+```python
+from archive.vb5 import Archive
+
+mem = Archive.open("memory.sqlite3", window=8192)
+mem.add_session("2023-05-08", [("Ada", "I finally adopted a cat yesterday!"),
+                               ("Can", "That's great, what is the name?")])
+print(mem.recall("What pet did Ada adopt?"))
+mem.close()
+```
+
+| Feature | Default |
+|---|---|
+| Atomic writes, threads and processes, one memory per user in one file | on |
+| Correct (`edit`) and permanently delete (`forget`), library and command line only (ADR-0024) | on request |
+| Files: PDF, Word, text, OCR, speech, photos, music (extra `files`; some need model files) | off |
+| `no_match` (warn when the answer may be missing), `date_search`, `updates` (mark replaced facts) | off |
+| Automatic preset choice | off, experimental |
+
+The hosted MCP service does **not** offer these yet: it uses the same store and Limbo, not `archive.vb5`.
+
+Guide (Turkish): [installation](docs/KURULUM.md), [usage](docs/KULLANIM.md), [how it works](docs/NASIL-CALISIR.md), [settings](docs/AYARLAR.md), [presets](docs/HAZIR-AYARLAR.md), [files](docs/DOSYALAR.md), [automatic choice](docs/OTOMATIK-SECIM.md), [troubleshooting](docs/SORUN-GIDERME.md), [developer guide](docs/GELISTIRICI.md), [changes since vB4.3](docs/DEGISIKLIKLER.md).
 
 ## Read order
 
@@ -91,4 +122,8 @@ Any other MCP host (Cursor, Codex, ...): a Streamable HTTP server with that URL 
 4. [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md): modules and the exact Limbo algorithm
 5. [`context/API.md`](context/API.md), [`context/DATA_MODEL.md`](context/DATA_MODEL.md): contracts
 6. [`evals/README.md`](evals/README.md): how the claim is measured
-7. [`tasks/BOARD.md`](tasks/BOARD.md): status 
+7. [`tasks/BOARD.md`](tasks/BOARD.md): status
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE): free to use, change and share for any noncommercial purpose; commercial use needs written permission. Models that Archive downloads keep their own licenses ([list](docs/KURULUM.md)).

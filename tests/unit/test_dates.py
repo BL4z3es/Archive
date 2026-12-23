@@ -66,3 +66,13 @@ def test_weeks_are_relative_to_when_said_not_calendar_weeks():
     )
     assert annotate("three weeks ago", sunday) == "three weeks ago [~2023-06-18]"
     assert annotate("next week", sunday) == "next week [the week after 2023-07-09]"
+
+
+def test_text_with_a_dotted_capital_i_is_resolved():
+    import datetime as _dt
+
+    from archive.dates import annotate, find
+
+    when = _dt.datetime(2023, 5, 8, tzinfo=_dt.UTC)
+    assert annotate("İzmir'e dün taşındım.", when) == "İzmir'e dün [2023-05-07] taşındım."
+    assert find("İstanbul'a GEÇEN HAFTA gittim", when)

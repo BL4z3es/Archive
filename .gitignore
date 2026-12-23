@@ -13,3 +13,4 @@ evals/data/
 # BL4z3es/installer, downloaded at setup (see README Quick start)
 installer.py
 .easy-deploy/
+gemma-cache.sqlite3*

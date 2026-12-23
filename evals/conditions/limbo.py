@@ -201,3 +201,10 @@ def _mmr(lam: float):
 # T-117 research: v5 + maximal marginal relevance ordering before packing.
 for _lam in (0.1, 0.2, 0.4):
     register(f"limbo_mmr{int(_lam * 100)}")(_mmr(_lam))
+
+
+@register("limbo_v4_no_expand")
+def _v4_no_expand(**kw):
+    """Change C: limbo_v4 with embedding expansion switched off (use_expand=False)."""
+    cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+    return LimboCondition("limbo_v4_no_expand", **{**cfg, "use_expand": False, **kw})
