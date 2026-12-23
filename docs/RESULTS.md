@@ -179,7 +179,7 @@ Limits: one conversation (n = 152), one model judging its own answers, not a lea
 
 The preload hot path was profiled and rebuilt (search indexes and read caches; `tasks/T-110-recall-latency.md`). Limbo preload on an idle 4-core VM, model2vec, LongMemEval dev: per-question haystacks 3.1x to 5.8x faster; one merged 22,748-node store 4.4x to 9.3x faster (SQLite v1: 436 to 62 ms). Loaded ids and rendered text were hash-identical in those runs. The full dev gate (`evals/reports/2026-11-23-68376bb-latency-dev-model2vec.md`) found 17 of 54,272 load rows differing by float32 rounding at one TaskWorld load point, with no recall or full-support change; T-110 records the cause and proof.
 
-## 10. Archive v6 on held-out AMB (T-124, in progress)
+## 10. Archive v6 on held-out AMB (T-124)
 
 Archive v6 (EmbeddingGemma, ADR-0017; locked 2026-12-08) as AMB provider `archive`. Held-out data only: LoCoMo conversations 3-10 (1,307 questions), LongMemEval test split (399 questions, ADR-0015). Answer model Kimi K3.1 Pro, judge Mistral Large 4 (NVIDIA NIM, low reasoning effort); the baselines run with the same models on the same questions. Outputs: `/home/user/amb-runs/outputs` (not committed: they contain benchmark text).
 
@@ -190,7 +190,8 @@ Archive v6 (EmbeddingGemma, ADR-0017; locked 2026-12-08) as AMB provider `archiv
 | Archive v3 | 8k | 0.843 (1,102) | - | 4,999 |
 | Qdrant hybrid (AMB, dense + sparse) | 8k | 0.707 | - | 4,366 |
 | AMB bm25 | 8k | 0.657 (858) | 0.629 | 4,989 / 5,071 |
-| Archive v6 | 8k / 4k | running / queued | queued | - |
+| Archive v6 | 8k | 0.897 (1,173) | 0.895 (357) | 4,501 / 3,851 |
+| Archive v6 | 4k | 0.873 (1,141) | 0.840 (335) | 1,606 / 1,396 |
 
 Doubling the window from 16k to 32k changes nothing (LoCoMo 20 fixed / 18 broken, LongMemEval 5 / 7): accuracy plateaus at about 9-10k tokens of context. Baselines ran at 8k; the equal-window comparison is v6 at 8k (running).
 
@@ -230,3 +231,72 @@ Paired on the same LoCoMo questions: v6 16k vs bm25 8k, 361 only-v6 correct vs 2
 Category names are AMB's. AMB maps LoCoMo's integer categories so that "single-hop" (cat 1) holds the multi-evidence questions and "multi-hop" (cat 3) holds commonsense inference ("Would John be considered a patriotic person?"); read the rows by content, not by name. Temporal reasoning is the clear gap; T-125 works on it on dev only.
 
 Dev check before the held-out runs: LongMemEval dev at 16k, v6 0.921 vs v5 0.911 (same models).
+
+## 11. Judge change, Archive v7 and the answer-model study (ADR-0022, in progress)
+
+NVIDIA retired the judge, Mistral Large 4, on 2026-12-15 (HTTP 410). From then on the judge is Nemotron 3 Ultra
+(low effort); every stored answer is being re-graded with it and both judges are reported (ADR-0022). The
+answer model is unchanged (Kimi K3.1 Pro). Numbers in sections 8 to 10 are Mistral's and stay as reported.
+
+**Judge agreement.** Archive v6 at 8k on held-out LoCoMo, all 1,307 answers: Mistral 0.897, Nemotron 0.890,
+agreement 0.972. Nemotron is stricter only on long or partial answers (multi-evidence 0.833 -> 0.795,
+inference 0.663 -> 0.627); single fact and temporal are unchanged. Comparisons hold under either judge;
+absolute numbers move by about one point.
+
+**Every stored held-out run under both judges** (re-grade complete 2026-12-16; same answers, same questions):
+
+| Run | Window | LoCoMo Mistral / Nemotron (agreement) | LongMemEval Mistral / Nemotron (agreement) |
+|---|---|---|---|
+| Archive v6 | 4k | 0.873 / 0.849 (0.962) | 0.840 / 0.815 (0.970) |
+| Archive v6 | 8k | 0.897 / 0.890 (0.972) | 0.895 / 0.882 (0.982) |
+| Archive v6 | 16k | 0.913 / 0.897 (0.974) | 0.950 / 0.922 (0.972) |
+| Archive v6 | 32k | 0.914 / 0.903 (0.975) | 0.945 / 0.920 (0.975) |
+| Archive v3 | 8k | 0.843 / 0.822 (0.968) | - |
+| Qdrant hybrid | 8k | 0.707 / 0.681 (0.960) | - |
+| BM25 | 8k | 0.656 / 0.635 (0.965) | 0.629 / 0.614 (0.980) |
+
+Nemotron is 0.7 to 2.8 points stricter on every run; the ranking and every gap between systems hold under
+either judge. Runs after 2026-12-15 (Archive v7) have Nemotron verdicts only.
+
+**Archive v7** (frozen in ADR-0022: value-per-token packing, relative dates resolved, slot in time order),
+held-out LongMemEval at 8k, 399 questions: **0.915** (365) vs v6 0.895 (357), 20 fixed / 12 broken, median
+context 3,989 vs 3,851 tokens. Multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, preference 1.000 ->
+0.833. v7 is graded by Nemotron and v6 by Mistral here, so the comparison is conservative (Nemotron is the
+stricter judge); the four lost preference answers are near-identical to v6's and were marked wrong for adding
+details, which Mistral accepted. At 4k, held-out LongMemEval: **0.860** (343) vs v6 0.840 (335), 26 fixed / 18
+broken, median context 1,440 vs 1,396 tokens; multi-session 0.613 -> 0.717, knowledge update 0.935 -> 0.968,
+temporal 0.830 -> 0.840, preference 0.958 -> 0.708 (the same judge pattern as at 8k).
+
+With v6's LongMemEval 8k answers re-graded by Nemotron (0.882; agreement with Mistral 0.983), the
+same-judge comparison at 8k is **v7 0.915 vs v6 0.882**, 21 fixed / 8 broken (sign test p = 0.024):
+multi-session 0.745 -> 0.802, temporal 0.877 -> 0.925, knowledge update 0.968 -> 0.984, preference 0.833 ->
+0.833. The apparent preference drop above was the judge change, not v7. At 4k, same judge: **v7 0.860 vs
+v6 0.815** (v6 re-graded 0.815 vs Mistral 0.840), 30 fixed / 12 broken (p = 0.008): multi-session 0.585 ->
+0.717, knowledge update 0.919 -> 0.968, temporal 0.811 -> 0.840, preference 0.792 -> 0.708. At 16k, same judge: v7 0.937 vs
+v6 0.922 (v6 re-graded; Mistral had 0.950), 15 fixed / 9 broken (p = 0.31, not significant): temporal 0.896
+-> 0.953, knowledge update 0.952 -> 0.984, multi-session 0.887 -> 0.868; median context 9,131 vs 8,803 tokens.
+v7's gain shrinks as the window grows (+4.5 at 4k, +3.3 at 8k, +1.5 at 16k), as expected from value-per-token
+packing, which matters most when the budget is tight. At 32k, same judge: v7 0.917 vs v6 0.920, 10 fixed / 11
+broken (p = 1.0): no difference once the window holds nearly the whole relevant history. LongMemEval summary
+(v7 minus v6, Nemotron): +4.5 at 4k (p = 0.008), +3.3 at 8k (p = 0.024), +1.5 at 16k (n.s.), -0.3 at 32k (n.s.).
+
+On held-out LoCoMo at 8k, with both versions graded by Nemotron, v7 does **not** improve on v6: 0.887 (1,159)
+vs 0.890 (1,163), 30 fixed / 34 broken (sign test p = 0.71), median context 4,532 vs 4,501 tokens. By category:
+single fact 0.955 vs 0.957, temporal 0.872 vs 0.872, multi-evidence 0.799 vs 0.795, inference 0.590 vs 0.627.
+The date resolution and time ordering that were meant to close the temporal gap leave LoCoMo temporal
+unchanged. v7's gains are on LongMemEval (multi-session); report v7 as a LongMemEval improvement, not a
+general one. At LoCoMo 4k, same judge: v7 0.850 (1,111) vs v6 0.849 (1,109), 29 fixed / 27 broken (p = 0.89):
+multi-evidence 0.649 -> 0.674, temporal 0.837 -> 0.849, single fact 0.948 -> 0.941, inference 0.590 -> 0.566.
+Value-per-token packing, which lifts LongMemEval at 4k, does not move LoCoMo even at the tightest budget:
+LoCoMo turns are short and similar in length, so ranking by value per token picks almost the same set as
+ranking by value. LoCoMo 16k and 32k are running.
+
+**Answer-model study** (`context/research/answer-model-study.md`). The same stored Archive v6 contexts,
+answered by Kimi K3.1 Pro (about 2.8T parameters) and by Qwen 4 35B-A3B (about 3B active), both graded by
+Nemotron, on a 10% stratified sample at all four windows (688 paired answers): Kimi 0.882, Qwen 0.895
+(p = 0.20). Qwen is ahead at 4k (LoCoMo 0.878 vs 0.840, LongMemEval 0.829 vs 0.756) and level from 8k up.
+Effort was not matched (Kimi at low reasoning effort, Qwen at its default with reasoning on), so this shows
+that a small reasoning model reads Archive's context as well as a very large model at low effort, not that
+size does not matter. With the small model answering, Archive kept its lead over the baselines on the same
+questions (LoCoMo 8k: Archive 0.917, Qdrant 0.733, BM25 0.667; 2026-12-15 check).
+
