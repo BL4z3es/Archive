@@ -11,11 +11,12 @@ one JSON response per request (the spec allows a server to answer without SSE).
 
 | Route | Auth |
 |---|---|
-| `POST /mcp` | `Authorization: Bearer <token>` |
+| `POST /mcp` | `Authorization: Bearer <token>`: `ARCHIVE_TOKEN` or a client's own (ADR-0026) |
 | `POST /mcp/<token>` | token in the path, for hosts without headers (shows in logs) |
 
 Session routing (one Archive session = one task and Limbo; the graph is shared):
-`mcp:<Mcp-Session-Id>` (the id this server gives at `initialize`), else `mcp:remote`.
+`mcp:<Mcp-Session-Id>` (the id this server gives at `initialize`), else `mcp:remote`;
+for a client other than `owner`: `mcp:<client>:<Mcp-Session-Id>` or `mcp:<client>:remote`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
+from archive.service.clients import OWNER, Client
 from archive.service.guide import GUIDE
 
 DEFAULT_SESSION = "mcp:remote"
@@ -63,14 +65,16 @@ class McpHandler:
     def __init__(
         self,
         specs: Callable[[], list[dict]],
-        call: Callable[[str, str, dict], str],
+        call: Callable[[str, str, dict, Client], str],
         version: str,
     ) -> None:
         self._specs = specs
         self._call = call
         self._version = version
 
-    def handle(self, msg: Any, mcp_session: str | None) -> tuple[dict | None, str | None]:
+    def handle(
+        self, msg: Any, mcp_session: str | None, client: Client = OWNER
+    ) -> tuple[dict | None, str | None]:
         """Return (response or None for a notification, new Mcp-Session-Id or None)."""
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             return _error(None, INVALID_REQUEST, "not a JSON-RPC 2.0 message"), None
@@ -90,12 +94,13 @@ class McpHandler:
                 "protocolVersion": asked if asked in SUPPORTED else LATEST,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "archive", "version": self._version},
-                "instructions": GUIDE,
+                "instructions": "\n".join(x for x in (GUIDE, client.describe()) if x),
             }), new_id  # fmt: skip
         if method == "ping":
             return _result(rid, {}), None
         if method == "tools/list":
-            return _result(rid, {"tools": mcp_tools(self._specs())}), None
+            specs = [s for s in self._specs() if client.offers(s["function"]["name"])]
+            return _result(rid, {"tools": mcp_tools(specs)}), None
         if method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or not name:
@@ -104,7 +109,7 @@ class McpHandler:
             if not isinstance(args, dict):
                 return _error(rid, INVALID_PARAMS, "arguments must be an object"), None
             target = f"mcp:{mcp_session}" if mcp_session else DEFAULT_SESSION
-            text = self._call(target, name, dict(args))
+            text = self._call(client.session(target), name, dict(args), client)
             return _result(rid, {
                 "content": [{"type": "text", "text": text}],
                 "isError": text.startswith("error:"),
@@ -114,16 +119,18 @@ class McpHandler:
             return _result(rid, {key: []}), None
         return _error(rid, METHOD_NOT_FOUND, f"method not found: {method}"), None
 
-    def handle_body(self, body: Any, mcp_session: str | None) -> tuple[Any | None, str | None]:
+    def handle_body(
+        self, body: Any, mcp_session: str | None, client: Client = OWNER
+    ) -> tuple[Any | None, str | None]:
         """One message or a batch (protocol 2025-03-26). None: nothing to send (202)."""
         if isinstance(body, list):
             if not body:
                 return _error(None, INVALID_REQUEST, "empty batch"), None
             out, new_id = [], None
             for m in body:
-                r, nid = self.handle(m, mcp_session)
+                r, nid = self.handle(m, mcp_session, client)
                 new_id = new_id or nid
                 if r is not None:
                     out.append(r)
             return (out or None), new_id
-        return self.handle(body, mcp_session)
+        return self.handle(body, mcp_session, client)

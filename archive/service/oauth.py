@@ -12,8 +12,9 @@ that Claude Code and other clients use. That token keeps working beside this.
 
 Ported from claude-tasks (app/oauth.py), stdlib only.
 
-Who may approve: the consent page asks for the Archive token (ARCHIVE_TOKEN), which
-already gives everything a connector gets. Wrong answers are throttled per client
+Who may approve: the consent page asks for an Archive token: ARCHIVE_TOKEN or the token of a
+client (ADR-0026). The connection then is that client, with its name and rights, and ends when
+the client is removed or its token replaced. Wrong answers are throttled per client
 address (the last X-Forwarded-For entry) and overall.
 
 Where a client may be sent: registration is open, as MCP clients expect, so the gate is
@@ -46,6 +47,8 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
+
+from archive.service.clients import OWNER, Client, ClientRegistry
 
 log = logging.getLogger("archive.oauth")
 
@@ -229,21 +232,30 @@ def _token_error(error: str, description: str, status: int = 400) -> Reply:
 
 
 class OAuth:
-    def __init__(self, path: Path, owner_token: str) -> None:
+    def __init__(self, path: Path, clients: ClientRegistry) -> None:
         self.store = Store(path)
-        self.owner_token = owner_token
+        self.clients = clients
         self.codes: dict[str, dict] = {}
         self.fails: list[tuple[float, str]] = []
 
     # ------------------------------------------------------------ checks
-    def access_ok(self, token: str, resource: str | None) -> bool:
-        """True for a live access token issued for `resource`."""
+    def _grantee(self, row: dict) -> Client | None:
+        """The client a code or token acts as, None once it is removed or has a new token.
+        "" is the owner: grants from before ADR-0026 have no key, and a new ARCHIVE_TOKEN
+        does not end the owner's connections."""
+        key = row.get("client_key", "")
+        return self.clients.by_key(key) if key else OWNER
+
+    def client_of(self, token: str, resource: str | None) -> Client | None:
+        """The client of a live access token issued for `resource`."""
         if not token or not resource:
-            return False
+            return None
         with self.store.lock:
             row = self.store.tokens.get(_sha(token))
-        return bool(row and row["kind"] == "access" and row["expires_at"] > time.time()
-                    and hmac.compare_digest(row["resource"], resource))  # fmt: skip
+        if (not row or row["kind"] != "access" or row["expires_at"] <= time.time()
+                or not hmac.compare_digest(row["resource"], resource)):  # fmt: skip
+            return None
+        return self._grantee(row)
 
     # ------------------------------------------------------------ routing
     def handle(self, method: str, path: str, headers: Any, body: bytes) -> Reply | None:
@@ -385,7 +397,8 @@ class OAuth:
                          for k in AUTH_PARAMS if q.get(k))  # fmt: skip
         body = (
             f"<h1>Connect {name} to Archive?</h1>"
-            "<p>It will be able to read and write your Archive memory.</p>"
+            "<p>It will be able to do what the token you enter allows: with the main Archive "
+            "token, read and write all of your memory.</p>"
             f"<p class=muted>You will be sent back to {where}: <code>"
             f"{html.escape(dest.scheme)}://{html.escape(dest.netloc)}</code>. "
             "Approve only if you just asked to connect.</p>"
@@ -420,12 +433,13 @@ class OAuth:
             return self._consent(headers, client, redirect_uri, q,
                                  "Too many wrong attempts. Try again in 15 minutes.", 429)  # fmt: skip
         answer = form.get("password", "").strip()
-        if not answer or not hmac.compare_digest(answer.encode(), self.owner_token.encode()):
+        grantee = self.clients.by_token(answer)
+        if grantee is None:
             self.fails.append((now, address))
             log.warning("oauth: wrong token on the consent page from %s", address)
             time.sleep(1.0)
             return self._consent(headers, client, redirect_uri, q,
-                                 "That isn't the Archive token.", 401)  # fmt: skip
+                                 "That isn't an Archive token.", 401)  # fmt: skip
         for k in [k for k, v in self.codes.items() if v["expires_at"] < now]:
             del self.codes[k]
         code = secrets.token_urlsafe(32)
@@ -434,8 +448,9 @@ class OAuth:
             "client_id": client_id, "redirect_uri": redirect_uri,
             "redirect_given": bool(q.get("redirect_uri")), "challenge": q["code_challenge"],
             "resource": resource_url(headers), "expires_at": now + CODE_TTL,
+            "client_key": grantee.key,
         }  # fmt: skip
-        log.info("oauth: approved %s from %s", client_id, address)
+        log.info("oauth: approved %s as %s from %s", client_id, grantee.name, address)
         return _back(redirect_uri, {"code": code, **back})
 
     # --------------------------------------------------------------- token
@@ -457,10 +472,12 @@ class OAuth:
             return None
         return str(client_id), client
 
-    def _issue(self, client_id: str, grant_id: str, resource: str, now: float) -> Reply:
+    def _issue(
+        self, client_id: str, grant_id: str, resource: str, client_key: str, now: float
+    ) -> Reply:
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         base = {"grant_id": grant_id, "client_id": client_id, "resource": resource,
-                "created_at": now, "used_at": None}  # fmt: skip
+                "created_at": now, "used_at": None, "client_key": client_key}  # fmt: skip
         self.store.tokens[_sha(access)] = {**base, "kind": "access", "expires_at": now + ACCESS_TTL}
         self.store.tokens[_sha(refresh)] = {**base, "kind": "refresh",
                                             "expires_at": now + REFRESH_TTL}  # fmt: skip
@@ -498,8 +515,11 @@ class OAuth:
                     return _token_error("invalid_grant", "code_verifier does not match.")
                 if code["resource"] != here:
                     return _token_error("invalid_grant", "The code was issued for another address.")
+                if self._grantee(code) is None:
+                    return _token_error("invalid_grant", "The Archive client was removed.")
                 log.info("oauth: tokens for %s", client_id)
-                return self._issue(client_id, secrets.token_urlsafe(16), code["resource"], now)
+                return self._issue(client_id, secrets.token_urlsafe(16), code["resource"],
+                                   code["client_key"], now)  # fmt: skip
             if grant == "refresh_token":
                 h = _sha(form.get("refresh_token", ""))
                 row = self.store.tokens.get(h)
@@ -516,7 +536,10 @@ class OAuth:
                     self.store.save()
                     log.warning("oauth: refresh token of %s used twice; grant ended", client_id)
                     return _token_error("invalid_grant", "The refresh token was already used.")
+                if self._grantee(row) is None:
+                    return _token_error("invalid_grant", "The Archive client was removed.")
                 row["used_at"] = now
-                return self._issue(client_id, row["grant_id"], row["resource"], now)
+                return self._issue(client_id, row["grant_id"], row["resource"],
+                                   row.get("client_key", ""), now)  # fmt: skip
             return _token_error("unsupported_grant_type",
                                 "grant_type must be authorization_code or refresh_token.")  # fmt: skip

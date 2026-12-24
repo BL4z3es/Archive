@@ -188,7 +188,11 @@ class LTMTools:
         lines = [f"history of {node_id}:"]
         for n in versions:
             end = n.valid_to.isoformat() if n.valid_to else "now"
-            lines.append(f"  v{n.version} {n.valid_from.isoformat()} to {end}: {n.label}: {n.text}")
+            who = n.attrs.get("changed_by" if n.version > 1 else "written_by")
+            by = f" by client {who}" if who else ""
+            lines.append(
+                f"  v{n.version}{by} {n.valid_from.isoformat()} to {end}: {n.label}: {n.text}"
+            )
         events = self.store.access_history(node_id)[-20:]
         lines.append(f"reads ({len(events)} most recent):" if events else "reads: none")
         lines.extend(f"  {e.at.isoformat()} {e.reason} task={e.task_id or '-'}" for e in events)

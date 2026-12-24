@@ -1,14 +1,14 @@
 """Where the service keeps its files and how it is configured (ADR-0018, ADR-0019).
 
-Stdlib only.
+Stdlib only. The tokens of other clients are in `clients.json` (`clients`, ADR-0026).
 
 | Env | Default | Meaning |
 |---|---|---|
-| `ARCHIVE_HOME` | `~/.archive` | memory files, daemon.json, lock, log, sessions/ |
+| `ARCHIVE_HOME` | `~/.archive` | memory files, clients.json, daemon.json, lock, log, sessions/ |
 | `ARCHIVE_EMBEDDER` | `gemma` | embedder name for `get_embedder` (R7: fixed per memory file) |
 | `ARCHIVE_PROFILE` | `small-8k` | `PROFILES` name or window size in tokens: Limbo budget |
 | `ARCHIVE_FILES` | `text` | what `file_add` reads: `off`, or some of `text,ocr,audio,photo,music` |
-| `ARCHIVE_TOKEN` | unset (random) | the bearer token every MCP client sends (hosted: fixed) |
+| `ARCHIVE_TOKEN` | unset (random) | token of the client `owner` (all rights; hosted: fixed) |
 | `ARCHIVE_PORT` | `0` (random) | fixed 127.0.0.1 port for the reverse proxy (hosted) |
 """
 
@@ -46,6 +46,10 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.home / "memory.sqlite3"
+
+    @property
+    def clients_path(self) -> Path:
+        return self.home / "clients.json"
 
     @property
     def info_path(self) -> Path:

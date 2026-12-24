@@ -134,7 +134,7 @@ def test_bad_json_batch_and_foreign_origin(daemon):
 def test_handler_session_routing():
     seen = []
 
-    def call(session, tool, args):
+    def call(session, tool, args, client):
         seen.append((session, tool, args))
         return "ok"
 

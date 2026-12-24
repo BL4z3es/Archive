@@ -2,6 +2,7 @@
 
 Status: Accepted (Unal asked for it, 2026-12-23)
 Date: 2026-12-23
+Amended by: ADR-0026 (item 8: a token can be limited to some users)
 Amends: ADR-0019 (tools of the service), ADR-0020 items 4 and 6 (plugin), R2 (one memory file). Keeps ADR-0024.
 
 ## Context

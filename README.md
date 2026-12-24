@@ -79,9 +79,20 @@ claude plugin install archive@archive
 
 See [`plugin/README.md`](plugin/README.md).
 
-**Claude Desktop, claude.ai, mobile** (ADR-0021): add a custom connector with the URL `https://mcp.nebula-studios.net/archive/mcp`; it signs in with OAuth, and the consent page asks for the Archive token.
+**Claude Desktop, claude.ai, mobile** (ADR-0021): add a custom connector with the URL `https://mcp.nebula-studios.net/archive/mcp`; it signs in with OAuth, and the consent page asks for an Archive token.
 
 Any other MCP host (Cursor, Codex, ...): a Streamable HTTP server with that URL and header. A host that cannot send headers can use `https://.../archive/mcp/<ARCHIVE_TOKEN>` (the token then shows in proxy logs).
+
+**One token per client** (ADR-0026): give each client its own name, token and rights. Search results, `ltm_node` and Limbo then show which client wrote or changed a node. On the server, with the service's `ARCHIVE_HOME`:
+
+```bash
+archive client add reader                         # can only read facts; prints the token once
+archive client add laptop --write --all-users     # also writes facts, and uses conversations
+archive client add axiom --write --user axiom     # only this client and owner can use user axiom
+archive client list                                      # also: set, rotate, remove
+```
+
+`ARCHIVE_TOKEN` stays valid, as the client `owner` with all rights.
 
 **Run the service**: `archive serve` under systemd with `ARCHIVE_PORT` (fixed 127.0.0.1 port) and `ARCHIVE_TOKEN`, behind an HTTPS proxy that forwards `/archive/mcp` to `/mcp`. `deploy/` holds the easy-deploy setup for the VPS. Memory lives in `ARCHIVE_HOME` (default `~/.archive`). The service never deletes (agents correct memory, old versions stay): do not store secrets. `code_index` reads paths on the server; `code_index_files` takes files from a client. API: [`context/API.md`](context/API.md) §7.
 

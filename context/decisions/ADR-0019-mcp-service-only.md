@@ -2,6 +2,7 @@
 
 Status: Accepted (Unal, 2026-12-18)
 Date: 2026-12-18
+Amended by: ADR-0026 (item 2: a token per client)
 Supersedes: ADR-0018 items 5 (stdio MCP connector), 8 (Claude Code plugin), the hook events and 15 (Hermes, OpenClaw adapters). Items on agent tools, sessions, code memos and the single worker thread stay.
 
 ## Context

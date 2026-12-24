@@ -33,6 +33,7 @@ Single source of truth for task status. Only the manager edits this file. Status
 | [T-133](T-133-chunked-replies.md) | MCP replies with real chunked framing (Norton on the PC broke Content-Length replies) | manager | T-131 | review |
 | [T-134](T-134-merge-vb5.md) | vB5 joins main: conversation library, files, schema 2, license (ADR-0023, ADR-0024) | manager | T-126 | review |
 | [T-135](T-135-conversations-in-the-service.md) | vB5's conversations and files in the MCP service; plugin 0.3.0 (ADR-0025) | manager | T-134 | review |
+| [T-136](T-136-client-tokens.md) | A token, a name and rights for each client; nodes show who wrote them (ADR-0026) | manager | T-135 | review |
 
 ## Approvals log
 

@@ -2,6 +2,7 @@
 
 Status: Proposed (Unal asked for Claude Desktop support, 2026-12-18)
 Date: 2026-12-18
+Amended by: ADR-0026 (items 2 and 5: any client's token)
 Amends: ADR-0019 item 2 (auth is one fixed bearer token). The fixed token keeps working.
 
 ## Context

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "archive-memory"
-version = "0.6.0"
+version = "0.7.0"
 description = "Three-tier memory for LLM agents: short-term, Limbo (task-scoped swap) and a long-term graph with embeddings."
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]

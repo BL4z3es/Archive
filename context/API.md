@@ -151,24 +151,40 @@ class MemorySystem:
 
 ### 7.1 Files and settings
 
-`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the shared graph), `conversations.sqlite3` (§7.3b, made on first use), `incoming/` (files being read), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_FILES` (default `text`; `off`, or some of `text,ocr,audio,photo,music`), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token; default random, written to `daemon.json`).
+`ARCHIVE_HOME` (default `~/.archive`): `memory.sqlite3` (the shared graph), `conversations.sqlite3` (§7.3b, made on first use), `incoming/` (files being read), `clients.json` (names, token hashes and rights of the clients, §7.1b; mode 600), `daemon.json` (pid, port, token; mode 600), `daemon.lock` (OS lock), `sessions/<hash>.json` (STM snapshots). Env: `ARCHIVE_EMBEDDER` (default `gemma`), `ARCHIVE_PROFILE` (default `small-8k`, or a window size), `ARCHIVE_FILES` (default `text`; `off`, or some of `text,ocr,audio,photo,music`), `ARCHIVE_PORT` (fixed 127.0.0.1 port; default random), `ARCHIVE_TOKEN` (fixed bearer token of the client `owner`; default random, written to `daemon.json`).
 
 First start (ADR-0023): the service downloads its default model if it is absent, and copies an older memory file to `memory.schema1.bak.sqlite3` before the store upgrades it. Both happen before `ready`.
 
 Hosted: `archive serve` runs under a service manager with `ARCHIVE_PORT` and `ARCHIVE_TOKEN`, behind an HTTPS reverse proxy that forwards a public path (e.g. `/archive/mcp`) to `/mcp`. `code_index` paths are read on the server.
 
-Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), else `mcp:remote`.
+Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), else `mcp:remote`. Clients other than `owner` have their own: `mcp:<client>:<Mcp-Session-Id>`, else `mcp:<client>:remote`.
+
+### 7.1b Clients (`archive.service.clients`, ADR-0026)
+
+`archive client add NAME [--no-read] [--write] [--user U ...] [--common] [--all-users]` prints a new token once; without options it can only read facts; `list`, `set NAME` (replaces all rights, same options and default; keeps the token), `rotate NAME`, `remove NAME`. The command works on `ARCHIVE_HOME`; a running service sees the change at its next request.
+
+`clients.json`: `{"clients": {NAME: {"token_sha256", "read", "write", "users", "created_at"}}}`; `users` is `"*"` or a list of names, `""` for the common memory. NAME: 1 to 32 of `a-z 0-9 . _ -`, not `owner`. A file that cannot be read lets nobody but `owner` in.
+
+| Right | Tools |
+|---|---|
+| `read` | `ltm_*`, `limbo_pin`, `task_*`, `step_*` |
+| `write` | `memory_*`, `code_*`; without it a task that ends is not archived as a node |
+| `users` | `chat_*`, `file_*`, for the listed users only |
+
+The user `axiom` is reserved (`RESERVED_USERS`): only the client `axiom` and `owner` can use it, whatever `users` says.
+
+`owner` (`ARCHIVE_TOKEN`) may do everything. A refused call answers `error: not allowed: ...`. Writes go through `archive.service.provenance.StampedStore`, which records the client in the node (`context/DATA_MODEL.md`).
 
 ### 7.2 HTTP routes (127.0.0.1)
 
 | Route | Auth | Body / returns |
 |---|---|---|
-| `POST /mcp` | `Authorization: Bearer <token>` | MCP JSON-RPC (Streamable HTTP, JSON responses, batches allowed); `initialize` sets `Mcp-Session-Id`; notifications get 202 |
+| `POST /mcp` | `Authorization: Bearer <token>` (`ARCHIVE_TOKEN`, a client's token or an OAuth access token) | MCP JSON-RPC (Streamable HTTP, JSON responses, batches allowed); `initialize` sets `Mcp-Session-Id`; notifications get 202 |
 | `POST /mcp/<token>` | token in the path | same, for hosts that cannot send headers |
 | `GET /mcp`, `DELETE /mcp` | as above | 405 (no server stream, sessions need no teardown) |
 | `GET /v1/health` | bearer | `{ok, ready, error, version, embedder, pid, build, sessions}` (deploy check) |
 | `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server` (also `openid-configuration`) | none | OAuth metadata (RFC 9728, RFC 8414), ADR-0021 |
-| `POST /oauth/register`, `GET/POST /oauth/authorize`, `POST /oauth/token` | none | dynamic registration, consent page (asks for the Archive token), code + PKCE S256 and rotating refresh tokens; `/mcp` then accepts the access token |
+| `POST /oauth/register`, `GET/POST /oauth/authorize`, `POST /oauth/token` | none | dynamic registration, consent page (asks for `ARCHIVE_TOKEN` or a client's token; the connection acts as that client), code + PKCE S256 and rotating refresh tokens; `/mcp` then accepts the access token |
 | `GET /connect` | none | the plugin's connect page (`?code=XXXX-XXXX`), ADR-0020 |
 | `POST /connect/new` | none | `{code, secret, expires_in}`: a pairing (15 min, at most 500 open) |
 | `GET /connect/s/<code>` | none | `{state, mode, url, message, code}` for the page (never the token) |
@@ -176,7 +192,7 @@ Session key: `mcp:<Mcp-Session-Id>` (the id the service gives at `initialize`), 
 | `GET /connect/s/<code>/poll` | `X-Connect-Secret` | the state; the first poll after a choice also carries `token` (then dropped) |
 | `POST /connect/s/<code>/result` | `X-Connect-Secret` | `{ok: true | false | null, message, url}`: done, failed (back to waiting) or progress |
 
-MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS` + `CHAT_SPECS`), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). MCP replies to `POST /mcp` use `Transfer-Encoding: chunked` with real framing (T-133); other replies send `Content-Length`. Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
+MCP methods: `initialize` (instructions = `archive.service.guide.GUIDE`, plus the limits of a limited client), `ping`, `tools/list` (`TOOL_SPECS` + `AGENT_SPECS` + `CHAT_SPECS`, only those the client may use), `tools/call` (text result, `isError` when it starts with `error:`; never a protocol error for bad model input), `resources/list` and `prompts/list` (empty). MCP replies to `POST /mcp` use `Transfer-Encoding: chunked` with real framing (T-133); other replies send `Content-Length`. Errors: 401 bad token (with `WWW-Authenticate: Bearer resource_metadata=...`), 400 bad JSON, 403 foreign `Origin` on a non-hosted service, 413 body over 4 MiB.
 
 Every write tool passes `archive.service.redact.redact` first.
 
@@ -208,7 +224,7 @@ Node references accept short Limbo refs (`#3`, ADR-0014). Each session remembers
 | `file_add` | `name`, `text` or `content_base64`, `note`, `date`, `session_id`, `user` | The text of the file becomes searchable; small files are read before the answer, others in the background |
 | `file_list` | `user` | Files, what was read, and why not |
 
-They use `conversations.sqlite3` only; the tools of 7.3 use `memory.sqlite3` only. `user` separates memories and protects nothing. There is no delete tool: `python -m archive.vb5 forget ARCHIVE_HOME/conversations.sqlite3 ...` on the server (ADR-0024).
+They use `conversations.sqlite3` only; the tools of 7.3 use `memory.sqlite3` only. `user` separates memories; a client's `users` right limits which it may name (§7.1b). There is no delete tool: `python -m archive.vb5 forget ARCHIVE_HOME/conversations.sqlite3 ...` on the server (ADR-0024).
 
 ### 7.4 Code nodes (`archive.code`)
 
