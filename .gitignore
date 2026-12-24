@@ -9,3 +9,7 @@ __pycache__/
 *.sqlite3-*
 evals/data/
 .env
+gemma-cache.sqlite3*
+/models/
+/rust/target/
+/archive/bin/

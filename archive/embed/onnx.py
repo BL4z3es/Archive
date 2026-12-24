@@ -2,7 +2,7 @@
 
 get_embedder("fastembed:<model id>"), e.g.
 "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2".
-Multilingual models only for Archive memory (Turkish + English, R10).
+Multilingual models only for Archive memory (R10).
 
 Model cards specify query/passage prefixes. The model string can include them:
   "fastembed:model@query_prefix|passage_prefix"

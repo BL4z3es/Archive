@@ -27,3 +27,23 @@ class NoActiveTask(ArchiveError):
 
 class ConfigError(ArchiveError):
     """Invalid configuration or missing optional dependency."""
+
+
+class LockTimeout(ArchiveError):
+    """The memory file (or another thread's operation) stayed locked longer than the timeout."""
+
+
+class UserError(ArchiveError, ValueError):
+    """A user name or user-scoped operation that is not allowed."""
+
+
+class FileError(ArchiveError):
+    """A file Archive cannot take: unreadable, unknown id, wrong kind (vB4.2)."""
+
+
+class FileLimitError(FileError):
+    """A file over a limit: size, pages, pixels, duration, expansion ratio or time (vB4.2)."""
+
+
+class ProcessorUnavailable(ConfigError):
+    """A file processor lacks a library, a model or a converter; the message names the command."""

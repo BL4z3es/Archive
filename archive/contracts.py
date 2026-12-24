@@ -53,9 +53,9 @@ class Node:
 
     id: str
     kind: NodeKind
-    label: str  # short name, e.g. "pytest" or "Ayşe Yılmaz"
+    label: str  # short name, e.g. "pytest" or "Ada Lovelace"
     text: str = ""  # meaning / description / procedure; embedded with label
-    lang: str = "und"  # "tr" | "en" | "mixed" | "und"
+    lang: str = "und"  # a language code, "mixed" or "und"
     attrs: dict[str, Any] = field(default_factory=dict)  # JSON-serialisable
     version: int = 1
     valid_from: datetime | None = None  # set by the store on write
@@ -73,7 +73,7 @@ class Edge:
     id: str
     src: str
     dst: str
-    relation: str  # a word or short phrase: "uses", "part of", "kullanır"
+    relation: str  # a word or short phrase: "uses", "part of", "needs"
     weight: float = 1.0  # 0 < weight <= 1, used by spreading activation
     attrs: dict[str, Any] = field(default_factory=dict)
     valid_from: datetime | None = None
@@ -314,6 +314,36 @@ class LimboConfig:
     # chronological order (packing is unchanged; undated nodes first).
     resolve_dates: bool = False
     order: str = "score"
+    # Phase 2 (E): cross-encoder reranking of the packing order. xr_pool > 0 re-orders the
+    # first xr_pool unpinned candidates (scored, then backfill) with Limbo.cross_encoder
+    # (archive.rerank.CrossEncoder); the rest follow in their old order. xr_mode "pure"
+    # sorts by cross-encoder score, "rrf" fuses it with the old rank. xr_cut (logit) drops
+    # pool members scoring below it and, when set, everything after the pool.
+    xr_pool: int = 0
+    xr_mode: str = "pure"
+    xr_cut: float | None = None
+    # Phase 4 (S): speaker prior. When the task title names exactly one speaker of the
+    # store (full or first name), that speaker's turns get + speaker_bonus in the total
+    # score and every other speaker's turns - speaker_penalty. 0/0 = off (old behaviour).
+    speaker_bonus: float = 0.0
+    speaker_penalty: float = 0.0
+    # Phase 2 (F): stale facts, no LLM. Among loaded nodes with an attrs["at"] date, a pair
+    # whose vectors have cosine >= stale_sim is a "near-duplicate in topic"; the older one
+    # is stale. "order": the older node is rendered after the newer one. "mark": also adds
+    # a line "(older; newer version: #k)" to the older block when the budget has room.
+    # Nothing is ever dropped. "off" = old behaviour.
+    stale_mode: str = "off"
+    stale_sim: float = 0.7
+    # Phase 3 (B), no LLM, opt-in. decompose: the question is also split into sub-queries
+    # (clauses on and/or/commas/wh-words, plus one query per named entity when there are
+    # several); each is seeded by kNN and word search and fused with the main query by max.
+    # prf_weight > 0: pseudo-relevance second hop: high-idf terms of the top `prf_docs`
+    # seeds that are not in the query feed one extra text search, whose hits join the
+    # seeds with that weight. Both off = old behaviour.
+    decompose: bool = False
+    prf_weight: float = 0.0
+    prf_docs: int = 3
+    prf_terms: int = 8
 
 
 @dataclass(frozen=True, slots=True)

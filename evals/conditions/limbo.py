@@ -19,13 +19,13 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from archive.contracts import Embedder, LimboConfig, LongTermStore, Step, Task, TokenCounter
-from archive.limbo import Limbo
+from archive.contracts import Embedder, LongTermStore, Step, Task, TokenCounter
 from archive.stm import ShortTermMemory
 from evals.bench.world import BenchTask, World
 from evals.conditions import register
 from evals.conditions.base import LoadResult
 from evals.conditions.packing import pack
+from evals.ltr import LtrConfig, LtrLimbo
 
 FROZEN_PATH = Path(__file__).resolve().parent.parent / "configs" / "frozen.json"
 
@@ -58,14 +58,14 @@ class LimboCondition:
         self.name = name
         self.clear = clear
         self.refocus = refocus
-        self.config = LimboConfig(**{**frozen_config(), **config})
+        self.config = LtrConfig(**{**frozen_config(), **config})
 
     def setup(
         self, world: World, store: LongTermStore, embedder: Embedder, counter: TokenCounter
     ) -> None:
         self.store = store
         self.counter = counter
-        self.limbo = Limbo(store, embedder, counter, self.config)
+        self.limbo = LtrLimbo(store, embedder, counter, self.config)
         self.stm = ShortTermMemory()
         self.carry: dict[str, float] = {}  # no_clear: previous load, id -> score
         self.task_rank: list[str] = []  # no_refocus: task-level ranking
@@ -201,3 +201,10 @@ def _mmr(lam: float):
 # T-117 research: v5 + maximal marginal relevance ordering before packing.
 for _lam in (0.1, 0.2, 0.4):
     register(f"limbo_mmr{int(_lam * 100)}")(_mmr(_lam))
+
+
+@register("limbo_v4_no_expand")
+def _v4_no_expand(**kw):
+    """Change C: limbo_v4 with embedding expansion switched off (use_expand=False)."""
+    cfg = {**frozen_config("limbo_v2_config"), "relations": "auto", "ids": "short"}
+    return LimboCondition("limbo_v4_no_expand", **{**cfg, "use_expand": False, **kw})

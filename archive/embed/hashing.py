@@ -1,17 +1,19 @@
 """HashingEmbedder: deterministic, dependency-free lexical embedder.
 
 Signed feature hashing of folded word tokens and character n-grams. It has
-no semantic knowledge (synonyms and translations do not match), which makes
-it the right embedder for unit tests and the "lexical" control condition in
-evals. Real runs use the model2vec embedder (archive.embed.model2vec).
+no semantic knowledge (synonyms and translations do not match): it is for tests only
+(and the "lexical" control condition of the evals), never for a real memory.
 """
 
+import re
 from collections.abc import Sequence
 from hashlib import blake2b
 
 import numpy as np
 
-from archive.casefold import fold, tokens
+from archive.casefold import fold
+
+_WORD = re.compile(r"\w+")  # not casefold.tokens: stored vectors depend on this rule
 
 
 def _h(feature: str) -> int:
@@ -25,8 +27,8 @@ class HashingEmbedder:
         self.embedder_id = f"hashing@v1:{dim}"
 
     def _features(self, text: str) -> list[str]:
-        feats = [f"w:{t}" for t in tokens(text)]
         folded = f" {fold(text)} "
+        feats = [f"w:{t}" for t in _WORD.findall(fold(text))]
         lo, hi = self.ngram
         for n in range(lo, hi + 1):
             feats.extend(f"c{n}:{folded[i : i + n]}" for i in range(len(folded) - n + 1))

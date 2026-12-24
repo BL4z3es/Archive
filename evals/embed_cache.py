@@ -15,7 +15,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from archive.embed import get_embedder
+from evals.embedders import get_embedder
 
 
 class CachedEmbedder:

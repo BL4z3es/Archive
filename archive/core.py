@@ -7,7 +7,7 @@
     ms.tools.call("ltm_search", {"query": "flaky test"})
 
 Embedder: `embedder` (default "gemma") writes and searches. Optional two-stage mode,
-off by default: `open(..., embedder="model2vec", rerank="gemma")` writes cheap vectors
+off by default: `open(..., embedder="hashing", rerank="gemma")` writes cheap vectors
 and lets the reranker re-order Limbo's candidate pool (ADR-0017).
 
 Lifecycle and budget rules: context/ARCHITECTURE.md §5, RULES R4 and R5.
@@ -16,6 +16,7 @@ Lifecycle and budget rules: context/ARCHITECTURE.md §5, RULES R4 and R5.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from collections.abc import Sequence
 from typing import Any
 
@@ -42,7 +43,7 @@ from archive.contracts import (
     utcnow,
 )
 from archive.embed import DEFAULT_EMBEDDER, get_embedder
-from archive.errors import NoActiveTask
+from archive.errors import BudgetExceeded, NoActiveTask
 from archive.limbo import Limbo
 from archive.ltm import InMemoryLTM
 from archive.stm import ShortTermMemory
@@ -77,6 +78,9 @@ class MemorySystem:
         self.limbo = Limbo(store, embedder, counter, limbo_config, reranker=reranker)
         self.tools = LTMTools(store, embedder, counter, limbo=self.limbo, task_id=self._task_id)
         self._budget: ContextBudget | None = None
+        self.limbo_cut = 0  # vB4.2: tokens of Limbo's budget that file evidence takes (0 = untouched)
+        self.repack_budget: int | None = None  # set: Limbo's budget for the next preload, used as it is
+        self.long_task_floor = False  # True: a task too long for the window still gets some evidence
 
     @classmethod
     def open(
@@ -171,7 +175,27 @@ class MemorySystem:
 
     def _rebudget(self) -> ContextBudget:
         self._budget = compute_budget(self.profile, frame_tokens(self.stm.render(), self.counter))
+        if self.limbo_cut:
+            self._budget = replace(self._budget, limbo_tokens=max(0, self._budget.limbo_tokens - self.limbo_cut))
         return self._budget
+
+    def _preload(self) -> PreloadReport:
+        """Preload Limbo for the current task. With `long_task_floor`, a task so long that nothing
+        would load (or that does not fit at all) gets a third of an empty task's share."""
+        if self.repack_budget is not None:
+            return self.limbo.preload(self.stm, self.repack_budget)
+        if not self.long_task_floor:
+            return self.limbo.preload(self.stm, self._rebudget().limbo_tokens)
+        share = compute_budget(self.profile, 0).limbo_tokens // 3
+        floor = max(0, share - self.limbo_cut)
+        try:
+            budget = self._rebudget().limbo_tokens
+        except BudgetExceeded:
+            return self.limbo.preload(self.stm, floor)
+        report = self.limbo.preload(self.stm, budget)
+        if not report.loaded and not self.limbo_cut and budget < floor:  # (files: already an answer)
+            report = self.limbo.preload(self.stm, floor)
+        return report
 
     def _archive_current(self) -> None:
         task = self.stm.task
@@ -198,7 +222,7 @@ class MemorySystem:
         built = [s if isinstance(s, Step) else Step(f"s{i + 1}", s) for i, s in enumerate(steps)]
         self.stm.start(task, built)
         self.limbo.clear()
-        return self.limbo.preload(self.stm, self._rebudget().limbo_tokens)
+        return self._preload()
 
     def add_step(self, text: str, *, refs: Sequence[str] = (), position: int | None = None) -> Step:
         self._require_task()

@@ -1,4 +1,4 @@
-"""python -m archive demo [--embedder hashing|model2vec] [--profile small-8k]
+"""python -m archive demo [--embedder gemma|hashing] [--profile small-8k]
 
 Walks a small bilingual scenario through the three tiers and prints what the
 model would see at each point: two tasks, a step refocus, a long-term search
@@ -16,25 +16,25 @@ from archive.core import MemorySystem
 def build(ms: MemorySystem) -> None:
     r = ms.remember
     r(
-        "Orion projesi",
-        "Okul robotik takımının otonom rover projesi.",
+        "Orion project",
+        "Autonomous rover project of the school robotics team.",
         NodeKind.ENTITY,
         node_id="orion",
-        lang="tr",
+        lang="en",
     )
     r(
-        "Lidar kalibrasyonu",
-        "Rover'ı düz zemine koy, lidar_cal.py çalıştır, ofseti kaydet.",
+        "Lidar calibration",
+        "Put the rover on level ground, run lidar_cal.py, save the offset.",
         NodeKind.SKILL,
         node_id="lidar_cal",
-        lang="tr",
+        lang="en",
     )
     r(
         "lidar_cal.py",
-        "Kalibrasyon betiği; ROS 2 Humble gerektirir.",
+        "Calibration script; needs ROS 2 Humble.",
         NodeKind.ENTITY,
         node_id="lidar_script",
-        lang="tr",
+        lang="en",
     )
     r(
         "ROS 2 Humble",
@@ -43,7 +43,7 @@ def build(ms: MemorySystem) -> None:
         node_id="ros2",
         lang="en",
     )
-    r("Elif", "Orion yazılım sorumlusu.", NodeKind.ENTITY, node_id="elif", lang="tr")
+    r("Elif", "Software lead of Orion.", NodeKind.ENTITY, node_id="elif", lang="en")
     r(
         "Science fair poster",
         "A1 poster for the regional science fair, due in May.",
@@ -66,15 +66,15 @@ def build(ms: MemorySystem) -> None:
         lang="en",
     )
     for src, rel, dst in [
-        ("orion", "gerektirir", "lidar_cal"),
-        ("lidar_cal", "kullanır", "lidar_script"),
+        ("orion", "requires", "lidar_cal"),
+        ("lidar_cal", "uses", "lidar_script"),
         ("lidar_script", "requires", "ros2"),
         ("elif", "works on", "orion"),
         ("poster", "follows", "poster_layout"),
         ("poster_layout", "made with", "canva"),
     ]:
         ms.relate(src, rel, dst)
-    ms.log("user", "Elif dedi ki lidar her açılışta kayıyor.", mentions=("elif", "lidar_cal"))
+    ms.log("user", "Elif said the lidar drifts at every start.", mentions=("elif", "lidar_cal"))
 
 
 def show(title: str, ms: MemorySystem) -> None:
@@ -91,16 +91,16 @@ def show(title: str, ms: MemorySystem) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m archive")
     p.add_argument("command", choices=["demo"])
-    p.add_argument("--embedder", default="hashing")
+    p.add_argument("--embedder", default="gemma", help="hashing: no model (tests only)")
     p.add_argument("--profile", default="small-8k")
     a = p.parse_args(argv)
 
     ms = MemorySystem.open(None, embedder=a.embedder, profile=a.profile)
     build(ms)
     ms.start_task(
-        "Orion rover lidar kayması",
-        "Lidar her açılışta kayıyor; düzelt.",
-        steps=["Kalibrasyonu tekrar yap", "ROS sürümünü kontrol et"],
+        "Orion rover lidar drift",
+        "The lidar drifts at every start; fix it.",
+        steps=["Redo the calibration", "Check the ROS version"],
     )
     show("Task 1 started (Limbo preloaded)", ms)
     ms.focus("s2")
