@@ -1,6 +1,6 @@
 """Archive plugin for Claude Code: a thin client of an Archive MCP server (T-131, ADR-0020).
 
-Stdlib only, Python 3.9+, macOS / Linux / Windows. Run through `bin/archive`.
+Stdlib only, Python 3.9+, macOS / Linux / Windows. Run through `scripts/archive`.
 
     archive connect start [--server URL]   pairing code + link to the connect page
     archive connect wait [--timeout S]     finish the pairing chosen on the page
@@ -42,7 +42,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DEFAULT_SERVER = "https://mcp.nebula-studios.net/archive"
 PACKAGE = (
     "archive-memory[embed,files] @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
@@ -50,7 +50,7 @@ PACKAGE = (
 PACKAGE_PLAIN = "archive-memory @ https://github.com/BL4z3es/Archive/archive/refs/heads/main.zip"
 MCP_NAME = "archive"
 UA = f"archive-plugin/{VERSION}"
-TOOL_RE = re.compile(r"^mcp__.*archive.*__(?P<tool>[a-z_]+)$")
+TOOL_RE = re.compile(r"^mcp__.*archive.*__(?P<tool>[a-z_]+)$", re.IGNORECASE)
 WRITE_TOOLS = {"memory_remember", "memory_revise", "memory_relate", "code_memo", "task_note",
                "task_end", "code_index", "code_index_files", "chat_save", "chat_revise",
                "file_add"}  # fmt: skip
@@ -88,7 +88,13 @@ def _write_json(path: Path, data: Any, private: bool = False) -> None:
 
 def load_config() -> dict[str, Any]:
     cfg = _read_json(config_path(), {}) or {}
-    return cfg if isinstance(cfg, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    url = os.environ.get("ARCHIVE_CLIENT_URL")
+    if url and not cfg.get("url"):  # cloud sessions have no client.json
+        # Without a token variable, a network secret on the host adds the real header.
+        token = os.environ.get("ARCHIVE_CLIENT_TOKEN") or "network-secret"
+        cfg = {**cfg, "url": url, "token": token}
+    return cfg
 
 
 def connected(cfg: dict[str, Any] | None = None) -> bool:
@@ -786,8 +792,18 @@ def update_notice(now: float | None = None) -> str:
     return ""
 
 
+CLOUD_PRIMER = (
+    "Archive is this user's long-term memory. If Archive tools (ltm_search, memory_remember) "
+    "are available, search them before you assume anything about the user or project, and save "
+    "durable decisions and facts there. If they are not available, say so once."
+)
+
+
 def hook_session_start(data: dict[str, Any], cfg: dict[str, Any]) -> None:
     notice = update_notice()
+    if not connected(cfg) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        _hook_out("SessionStart", CLOUD_PRIMER, notice)
+        return
     if not connected(cfg):
         msg = "Archive memory is installed but not connected: run /archive:connect"
         _hook_out("SessionStart", NOT_CONNECTED, "\n".join(x for x in (msg, notice) if x))

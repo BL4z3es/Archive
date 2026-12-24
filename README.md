@@ -77,7 +77,7 @@ claude plugin install archive@archive
 # then, in Claude Code: /archive:connect   (opens the connect page: "Connect" or "Install locally")
 ```
 
-See [`plugin/README.md`](plugin/README.md).
+See [`plugin/README.md`](plugin/README.md). Add the plugin on your claude.ai account to have it in chat, on the phone and in cloud sessions too (ADR-0027).
 
 **Claude Desktop, claude.ai, mobile** (ADR-0021): add a custom connector with the URL `https://mcp.nebula-studios.net/archive/mcp`; it signs in with OAuth, and the consent page asks for an Archive token.
 
