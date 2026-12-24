@@ -29,7 +29,8 @@ def plugin(tmp_path, monkeypatch):
     monkeypatch.setenv("ARCHIVE_CLIENT_HOME", str(tmp_path / "client"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
-    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    for name in ("SSH_CONNECTION", "CLAUDE_CODE_REMOTE", "ARCHIVE_CLIENT_URL"):
+        monkeypatch.delenv(name, raising=False)
     registered = []
     monkeypatch.setattr(
         mod, "register_mcp", lambda url, token: registered.append(url) or (True, "ok")
@@ -228,6 +229,23 @@ def test_hooks(plugin, daemon, monkeypatch, capsys, tmp_path):
     )
     tr.write_text("\n".join(json.dumps(x) for x in lines))
     assert _hook(plugin, monkeypatch, capsys, "Stop", {"transcript_path": str(tr)}) is None
+
+
+def test_cloud_session_without_client_config(plugin, monkeypatch, capsys):
+    monkeypatch.setattr(plugin, "update_notice", lambda: "")
+    monkeypatch.delenv("ARCHIVE_CLIENT_URL", raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    out = _hook(plugin, monkeypatch, capsys, "SessionStart", {})
+    assert "/archive:connect" not in json.dumps(out)
+    monkeypatch.setenv("ARCHIVE_CLIENT_URL", "https://example.test/mcp")
+    assert plugin.load_config()["url"] == "https://example.test/mcp"
+    assert plugin.connected()
+
+
+def test_plugin_is_accepted_by_claude_ai():
+    assert not (ROOT / "plugin/bin").exists()
+    mcp = json.loads((ROOT / "plugin/.mcp.json").read_text())
+    assert "headers" not in mcp["mcpServers"]["archive"]
 
 
 def test_hook_never_fails_on_bad_input(plugin, monkeypatch, capsys):

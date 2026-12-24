@@ -3,16 +3,16 @@ name: import
 description: Import everything this environment knows into Archive - local memory files, CLAUDE.md files, past Claude Code sessions, repositories, and optionally a claude.ai data export - as compact, deduplicated memory. Use when the user runs /archive:import, just connected a new machine or Claude account, or asks to move their memory into Archive.
 argument-hint: "[path to claude.ai export (zip or conversations.json)] [--roots DIR ...]"
 allowed-tools:
-  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/archive" *)
+  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive" *)
 ---
 
 # Import into Archive
 
-Turn what this environment knows into Archive memory that is **dense, deduplicated and durable**: enough to work without the originals, never a copy of them. Launcher: `sh "${CLAUDE_PLUGIN_ROOT}/bin/archive"` (below `ARCHIVE`).
+Turn what this environment knows into Archive memory that is **dense, deduplicated and durable**: enough to work without the originals, never a copy of them. Launcher: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive"` (below `ARCHIVE`).
 
 ## 0. Check
 
-`ARCHIVE status` must say connected and the `mcp__archive__*` tools must be available in this session. If not, run `/archive:connect` first (a new session is needed after connecting).
+`ARCHIVE status` must say connected and the Archive tools must be available in this session. If not, run `/archive:connect` first (a new session is needed after connecting).
 
 ## 1. Scan (seconds, no model calls)
 
@@ -45,7 +45,7 @@ Kinds: `fact` (decisions, preferences, rules, states), `skill` (procedures), `en
 
 1. **memory** digest files: read them yourself (they are small). Each local memory file usually maps to one node (kind from its `type`: user/feedback -> `fact`, project -> `fact` or `entity`, reference -> `concept` or `entity`). Merge duplicates across files. Skip `MEMORY.md` index files (they only list the others).
 2. **repos**: for each new repo, write or revise its `<Name> (repository)` entity node from the digest. For each Python repo listed by the scan, run `ARCHIVE index <path>` (you can run several in the background).
-3. **sessions** and **chats**: digest files are about 40 KB each. With more than 3 files, hand them to subagents (Agent tool, general-purpose), up to 4 in parallel, each with 1 to 3 files. Give each subagent: the file paths, section 2 of this skill verbatim, the list of entity labels you created in steps 1 and 2 (to relate to), and the instruction to `ltm_search` before every write, write directly with the `mcp__archive__*` tools, and return only the labels it created or revised. With 3 files or fewer, do it yourself.
+3. **sessions** and **chats**: digest files are about 40 KB each. With more than 3 files, hand them to subagents (Agent tool, general-purpose), up to 4 in parallel, each with 1 to 3 files. Give each subagent: the file paths, section 2 of this skill verbatim, the list of entity labels you created in steps 1 and 2 (to relate to), and the instruction to `ltm_search` before every write, write directly with the Archive tools, and return only the labels it created or revised. With 3 files or fewer, do it yourself.
 4. After each group (or each subagent) finishes, record it: `ARCHIVE import mark <manifest> --chunks <digest file names>` (no `--chunks` marks everything in the manifest). Then an interrupted import resumes where it stopped.
 
 ## 4. Finish

@@ -3,14 +3,14 @@ name: connect
 description: Connect this Claude Code to an Archive memory server, or install Archive locally. Use when the user runs /archive:connect, asks to set up or reconnect Archive, or when Archive says it is not connected.
 argument-hint: "[--url URL --token TOKEN | --local]"
 allowed-tools:
-  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/archive" *)
+  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive" *)
 ---
 
 # Connect Archive
 
 Goal: the user is connected in under a minute. Keep your messages short.
 
-The launcher is `sh "${CLAUDE_PLUGIN_ROOT}/bin/archive"` (below: `ARCHIVE`).
+The launcher is `sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive"` (below: `ARCHIVE`).
 
 ## If the user gave a URL and token (or asked for a local install) in the arguments
 

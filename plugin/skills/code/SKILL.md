@@ -2,7 +2,7 @@
 name: code
 description: Keep code knowledge in Archive. Use when you start working in a repository (to load and, if needed, index it), after you read or change a function, class or file whose purpose or traps are not obvious, and when the user asks to index a repository.
 allowed-tools:
-  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/archive" index *)
+  - Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive" index *)
 ---
 
 # Code memory
@@ -11,7 +11,7 @@ Archive keeps one node per file, class and function (signature, first docstring 
 
 ## Index a repository
 
-- Python repositories on this machine: `sh "${CLAUDE_PLUGIN_ROOT}/bin/archive" index <repo path>` sends the Python files to the server in batches (`code_index_files`). Unchanged code is skipped, so re-running after big changes is cheap.
+- Python repositories on this machine: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive" index <repo path>` sends the Python files to the server in batches (`code_index_files`). Unchanged code is skipped, so re-running after big changes is cheap.
 - Folders that are on the Archive server itself: `code_index(path)`.
 - Other languages are not parsed: their nodes come from memos (below).
 - Check first: `ltm_search("<repo name> repository")`. If the repo has an `entity` node and code nodes, do not re-index unless the code changed a lot.

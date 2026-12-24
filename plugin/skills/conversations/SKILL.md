@@ -24,7 +24,7 @@ A second memory next to the graph: messages word for word, and the text of files
 
 ## Files
 
-- From this machine: `sh "${CLAUDE_PLUGIN_ROOT}/bin/archive" add <path>... --note "what it is"` sends PDF, Word (DOCX), TXT and MD files up to 3 MB. The file does not pass through you, so do not read it first.
+- From this machine: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/archive" add <path>... --note "what it is"` sends PDF, Word (DOCX), TXT and MD files up to 3 MB. The file does not pass through you, so do not read it first.
 - Send only files the user named. Never send keys, credentials or configuration with secrets.
 - `file_list()` says what was read. "not read" means that only the name, date and note can be found; a good note matters then.
 

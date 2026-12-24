@@ -20,6 +20,21 @@ Without a browser: `/archive:connect --url <URL> --token <TOKEN>` or `/archive:c
 
 Needs Python 3.9+ on the machine (3.11+ for a local install). On Windows, Claude Code runs the plugin through Git Bash, and Python from python.org (the `py` launcher) works.
 
+## Every Claude surface
+
+Install on the account, not on one machine: claude.ai, Customize, Plugins, add the marketplace `BL4z3es/Archive`, add `archive`. Then connect the `archive` server and paste an Archive token on the page that opens. The plugin then syncs to Claude Code (CLI and cloud sessions), Desktop, Cowork, web chat and the phone apps. Remove a copy installed with `claude plugin install` first.
+
+| Surface | Tools and skills | Hooks (automatic recall) |
+|---|---|---|
+| Claude Code on your machine | yes | yes, after `/archive:connect` |
+| Claude Code cloud session | yes | only with the two settings below |
+| Cowork | yes | run, but need the settings below or a local connect |
+| Chat: web, desktop, phone | yes | no, claude.ai ignores hooks in chat |
+
+For hooks in cloud sessions: set the environment variable `ARCHIVE_CLIENT_URL` to your `/mcp` URL, and save the Archive token as a network secret (Bearer) for that host.
+
+The bundled server URL in `.mcp.json` is this project's own server. With another server, connect it with `/archive:connect` and leave the bundled one unconnected.
+
 ## Updating
 
 Claude Code does not refresh third-party marketplaces by itself. The plugin checks once a day and tells you at session start when a new version is out. To update:
@@ -48,6 +63,6 @@ Desktop signs in with OAuth instead of a header: when it asks to connect or reco
 
 `/archive:import` brings existing memory into Archive: local memory files, CLAUDE.md files, past Claude Code sessions, repositories (Python ones are indexed), and a claude.ai data export if you give its path. It is incremental: run it again later and only new material is processed.
 
-**Conversations and files** (0.3.0, needs a server from 2026-12-23 or later): ask Claude to remember a conversation or a document. `sh ~/.claude/plugins/.../bin/archive add report.pdf --note "..."` sends PDF, Word and text files up to 3 MB; their text becomes searchable, the original is not kept.
+**Conversations and files** (0.3.0, needs a server from 2026-12-23 or later): ask Claude to remember a conversation or a document. `sh ~/.claude/plugins/.../scripts/archive add report.pdf --note "..."` sends PDF, Word and text files up to 3 MB; their text becomes searchable, the original is not kept.
 
-Switch a hook off: `sh ~/.claude/plugins/.../bin/archive set recall off` (or ask Claude: "turn off Archive recall"). Keys: `recall`, `block_local_memory`, `stop_nudge`.
+Switch a hook off: `sh ~/.claude/plugins/.../scripts/archive set recall off` (or ask Claude: "turn off Archive recall"). Keys: `recall`, `block_local_memory`, `stop_nudge`.

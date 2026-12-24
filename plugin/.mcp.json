@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "archive": {
+      "type": "http",
+      "url": "https://mcp.nebula-studios.net/archive/mcp"
+    }
+  }
+}

@@ -5,7 +5,7 @@ description: Use Archive as your memory instead of local memory files. Use whene
 
 # Archive is your memory
 
-Archive is a long-term memory server shared by all of this user's sessions, machines and agents (tools `mcp__archive__*`). It replaces the local auto-memory files: **do not create or edit files under `~/.claude/projects/*/memory/`** (the plugin blocks it). `CLAUDE.md` files are project instructions, not memory: leave them to the user.
+Archive is a long-term memory server shared by all of this user's sessions, machines and agents (the Archive tools: `ltm_search`, `memory_remember` and the rest; their prefix depends on how Archive is connected). It replaces the local auto-memory files: **do not create or edit files under `~/.claude/projects/*/memory/`** (the plugin blocks it). `CLAUDE.md` files are project instructions, not memory: leave them to the user.
 
 ## Read before you assume
 
