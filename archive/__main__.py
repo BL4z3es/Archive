@@ -1,8 +1,9 @@
-"""archive <command> (also `python -m archive <command>`)
+r"""archive <command> (also `python -m archive <command>`)
 
 | Command | What it does |
 |---|---|
 | `serve` (also `daemon run`) | The hosted MCP service (ADR-0019); agents connect to `/mcp` by URL |
+| `client add\|list\|set\|rotate\|remove` | Tokens and rights of the service's clients (ADR-0026) |
 | `demo [--embedder hashing] [--profile small-8k]` | Bilingual scenario through the three tiers |
 
 Imports are lazy.
@@ -138,12 +139,19 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve", help="the hosted MCP service")
     dm = sub.add_parser("daemon", help="same as serve (kept for existing unit files)")
     dm.add_argument("action", choices=["run"])
+    from archive.service import clients
+
+    clients.add_parser(sub)
     a = p.parse_args(argv)
 
     if a.command == "demo":
         return demo(a.embedder, a.profile)
     if a.command in ("serve", "daemon"):
         return serve()
+    if a.command == "client":
+        from archive.service.config import Settings
+
+        return clients.run(a, Settings.from_env())
     return 2
 
 

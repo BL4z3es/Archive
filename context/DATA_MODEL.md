@@ -90,6 +90,15 @@ CREATE VIRTUAL TABLE episodes_fts USING fts5(id UNINDEXED, body, tokenize = 'uni
 --   body = fold(content)
 ```
 
+## Reserved `attrs` keys
+
+| Key | Set by | Meaning |
+|---|---|---|
+| `written_by` | the service (ADR-0026) | client that created the node; the same in every version; absent if unknown |
+| `changed_by` | the service (ADR-0026) | client that wrote this version; from version 2 on |
+
+`archive.context.render` shows them as `written by client X; changed by client Y` (the second part from version 2 on). Writers outside the service do not set them.
+
 ## Behaviour notes
 
 | Operation | SQLite behaviour |

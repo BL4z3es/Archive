@@ -244,7 +244,8 @@ def client(timeout: float = 30.0) -> Mcp:
 def verify(url: str, token: str) -> int:
     """Number of tools the server offers; raises ArchiveError if it is not Archive."""
     names = Mcp(url, token, timeout=20).tools()
-    if "memory_remember" not in names:
+    # a client sees only the tools its token allows (ADR-0026): any one of these will do
+    if not {"memory_remember", "ltm_search", "chat_recall"} & set(names):
         raise ArchiveError(f"{url} answered, but it is not an Archive server")
     return len(names)
 

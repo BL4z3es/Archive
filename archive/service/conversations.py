@@ -53,7 +53,7 @@ SWITCHES: dict[str, Any] = {"no_match": "flag", "date_search": "boost", "updates
 _USER = {
     "type": "string",
     "description": "Keep and search a separate memory under this name (one per person of a bot). "
-    "Leave out for the common one. It separates, it does not protect.",
+    "Leave out for the common one. A client may be limited to some names.",
 }
 _DATE = {"type": "string", "description": "YYYY-MM-DD or ISO time; default now (UTC)."}
 

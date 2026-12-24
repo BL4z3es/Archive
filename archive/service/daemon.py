@@ -5,9 +5,10 @@
 Listens on 127.0.0.1 and speaks MCP over Streamable HTTP (`mcp_http`); a reverse
 proxy (Caddy) serves it publicly. Every request needs `Authorization: Bearer
 <token>` (or the token as the last path part of `/mcp/<token>`, for hosts that
-cannot send headers). Hosted: `ARCHIVE_PORT` and `ARCHIVE_TOKEN` fix the port and
-token. Without them (tests, a quick local run) the port and token are random and
-written to `daemon.json` in `ARCHIVE_HOME`.
+cannot send headers): `ARCHIVE_TOKEN`, which may do everything, or the token of a
+client with its own name and rights (`clients`, ADR-0026). Hosted: `ARCHIVE_PORT`
+and `ARCHIVE_TOKEN` fix the port and token. Without them (tests, a quick local run) the
+port and token are random and written to `daemon.json` in `ARCHIVE_HOME`.
 All store and embedder work runs on one worker thread: the SQLite connection
 is bound to the thread that made it, and one writer keeps results
 deterministic (R6). The model loads on that thread while the HTTP server
@@ -26,7 +27,6 @@ already answers `/v1/health` (with `ready: false`).
 
 from __future__ import annotations
 
-import hmac
 import json
 import logging
 import os
@@ -45,12 +45,14 @@ from typing import Any, TypeVar
 from archive.context.tools import TOOL_SPECS
 from archive.contracts import Clock, Embedder, LongTermStore, utcnow
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
+from archive.service.clients import OWNER, Client, ClientRegistry
 from archive.service.config import Settings, build_id
 from archive.service.connect import PairingStore
 from archive.service.connect import handle as connect_handle
 from archive.service.conversations import CHAT_SPECS, CHAT_TOOLS, ConversationTools
 from archive.service.mcp_http import McpHandler
 from archive.service.oauth import OAuth, metadata_url, resource_url
+from archive.service.provenance import StampedStore
 from archive.service.sessions import SessionRegistry
 
 log = logging.getLogger("archive.daemon")
@@ -133,6 +135,7 @@ class Engine:
         self.error: str | None = None
         self.embedder_id: str | None = None
         self.registry: SessionRegistry | None = None
+        self.store: StampedStore | None = None  # every write through it names its client
         self.conversations: ConversationTools | None = None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archive-worker")
         self._pool.submit(self._load, store, embedder, clock, persist)
@@ -149,7 +152,8 @@ class Engine:
 
                 backup_before_upgrade(self.settings.db_path)
                 store = SQLiteLTM(self.settings.db_path, emb.embedder_id, clock=clock)
-            self.registry = SessionRegistry(store, emb, self.settings, clock=clock,
+            self.store = StampedStore(store)
+            self.registry = SessionRegistry(self.store, emb, self.settings, clock=clock,
                                             persist=persist)  # fmt: skip
             self.conversations = ConversationTools(self.settings, emb, clock)
             self.embedder_id = emb.embedder_id
@@ -167,12 +171,25 @@ class Engine:
     def specs() -> list[dict]:
         return list(TOOL_SPECS) + list(AGENT_SPECS) + list(CHAT_SPECS)
 
-    def _tools(self, session: str) -> AgentTools:
+    def _run_as(self, client: Client, fn: Callable[[], T]) -> T:
+        """`run`, with the nodes it writes recorded as this client's (ADR-0026)."""
+
+        def job() -> T:
+            if self.store is None:  # the load failed; `fn` says so
+                return fn()
+            with self.store.written_by(client.name):
+                return fn()
+
+        return self.run(job)
+
+    def _tools(self, session: str, client: Client) -> AgentTools:
         assert self.registry is not None
         reg = self.registry
-        return AgentTools(reg.get(session), on_change=reg.save)
+        sess = reg.get(session)
+        sess.ms.archive_tasks = client.write  # a task that ends becomes a node
+        return AgentTools(sess, on_change=reg.save)
 
-    def _guarded(self, what: str, fn: Callable[[], str]) -> str:
+    def _guarded(self, what: str, client: Client, fn: Callable[[], str]) -> str:
         def job() -> str:
             if self.error is not None or self.registry is None:
                 return f"error: Archive daemon could not start: {self.error}"
@@ -182,20 +199,25 @@ class Engine:
                 log.error("%s failed:\n%s", what, traceback.format_exc())
                 return f"error: internal {type(exc).__name__}: {exc}"
 
-        return self.run(job)
+        return self._run_as(client, job)
 
-    def call(self, session: str, tool: str, args: dict | str | None) -> str:
+    def call(self, session: str, tool: str, args: dict | str | None, client: Client = OWNER) -> str:
+        refused = client.refusal(tool, args)
+        if refused:
+            return refused
         if tool in ("code_index", "code_index_files"):
-            return self._index(tool, args)
+            return self._index(tool, args, client)
         if tool in CHAT_TOOLS:
-            return self._guarded(f"call {tool}", lambda: self._chat(tool, args))
-        return self._guarded(f"call {tool}", lambda: self._tools(session).call(tool, args))
+            return self._guarded(f"call {tool}", client, lambda: self._chat(tool, args))
+        return self._guarded(
+            f"call {tool}", client, lambda: self._tools(session, client).call(tool, args)
+        )
 
     def _chat(self, tool: str, args: dict | str | None) -> str:
         assert self.conversations is not None
         return self.conversations.call(tool, args)
 
-    def _index(self, tool: str, args: dict | str | None) -> str:
+    def _index(self, tool: str, args: dict | str | None, client: Client) -> str:
         """code_index / code_index_files off the worker: parsing here, store steps queued
         one by one, so other agents' calls run between them."""
         from archive.code import index_path, index_sources, parse_index_files
@@ -205,6 +227,10 @@ class Engine:
         if self.error is not None or self.registry is None:
             return f"error: Archive daemon could not start: {self.error}"
         reg = self.registry
+
+        def run(step: Callable[[], None]) -> None:
+            self._run_as(client, step)
+
         try:
             data = json.loads(args) if isinstance(args, str) else (args or {})
             if tool == "code_index":
@@ -217,9 +243,9 @@ class Engine:
             return f"error: bad arguments for {tool}: give {usage} ({exc})"
         try:
             if tool == "code_index":
-                rep = index_path(reg.store, reg.embedder, path, run=self.run)
+                rep = index_path(reg.store, reg.embedder, path, run=run)
             else:
-                rep = index_sources(reg.store, reg.embedder, repo, sources, run=self.run)
+                rep = index_sources(reg.store, reg.embedder, repo, sources, run=run)
         except (OSError, ValueError) as exc:
             return f"error: {type(exc).__name__}: {exc}"
         except Exception as exc:
@@ -251,6 +277,7 @@ class _Server(ThreadingHTTPServer):
     hosted: bool = False
     mcp: McpHandler
     pairings: PairingStore
+    clients: ClientRegistry
     oauth: OAuth
 
 
@@ -287,19 +314,21 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self) -> bool:
+    def _authorized(self) -> Client | None:
+        """The client that sent the request; None: 401 sent."""
         got = self.headers.get("Authorization", "")
-        if hmac.compare_digest(got.encode(), f"Bearer {self.server.token}".encode()):
-            return True
         bearer = got[7:].strip() if got[:7].lower() == "bearer " else ""
-        if bearer and self.server.oauth.access_ok(bearer, resource_url(self.headers)):
-            return True
+        client = self.server.clients.by_token(bearer) or self.server.oauth.client_of(
+            bearer, resource_url(self.headers)
+        )
+        if client is not None:
+            return client
         challenge = 'Bearer realm="archive"'
         meta = metadata_url(self.headers)
         if meta:
             challenge += f', resource_metadata="{meta}"'
         self._send(401, {"error": "unauthorized"}, {"WWW-Authenticate": challenge})
-        return False
+        return None
 
     def _oauth(self, method: str) -> bool:
         """OAuth discovery, registration, consent and token routes (ADR-0021)."""
@@ -331,18 +360,18 @@ class _Handler(BaseHTTPRequestHandler):
         return True
 
     # ----------------------------------------------------------------- MCP
-    def _mcp_route(self) -> bool | None:
-        """None: not an MCP path. Else whether the caller may use it (401 sent if not)."""
+    def _mcp_route(self) -> tuple[bool, Client | None]:
+        """Whether this is an MCP path, and the client that sent it (None: 401 sent)."""
         path = self.path.split("?", 1)[0]
         if path in ("/mcp", "/mcp/"):
-            return self._authorized()
+            return True, self._authorized()
         if path.startswith("/mcp/"):
             got = path.removeprefix("/mcp/").strip("/")
-            if hmac.compare_digest(got.encode(), self.server.token.encode()):
-                return True
-            self._send(401, {"error": "unauthorized"})
-            return False
-        return None
+            client = self.server.clients.by_token(got)
+            if client is None:
+                self._send(401, {"error": "unauthorized"})
+            return True, client
+        return False, None
 
     def _origin_ok(self) -> bool:
         """Local daemon: refuse browser pages from other sites (DNS rebinding)."""
@@ -352,7 +381,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(403, {"error": "origin not allowed"})
         return False
 
-    def _mcp_post(self) -> None:
+    def _mcp_post(self, client: Client) -> None:
         if not self._origin_ok():
             return
         try:
@@ -369,7 +398,7 @@ class _Handler(BaseHTTPRequestHandler):
                              "error": {"code": -32700, "message": "parse error"}})  # fmt: skip
             return
         sid = self.headers.get("Mcp-Session-Id") or None
-        resp, new_sid = self.server.mcp.handle_body(body, sid)
+        resp, new_sid = self.server.mcp.handle_body(body, sid, client)
         if resp is None:
             self.send_response(202)
             self.send_header("Content-Length", "0")
@@ -398,10 +427,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _mcp_no_stream(self) -> None:
         """GET (server stream) and DELETE (end session): nothing to do here."""
-        ok = self._mcp_route()
-        if ok is None:
+        is_mcp, client = self._mcp_route()
+        if not is_mcp:
             self._send(404, {"error": f"no route {self.path}"})
-        elif ok:
+        elif client is not None:
             self.send_response(405)
             self.send_header("Allow", "POST")
             self.send_header("Content-Length", "0")
@@ -472,12 +501,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self._oauth("POST") or self._connect("POST"):
             return
-        mcp = self._mcp_route()
-        if mcp is None:
+        is_mcp, client = self._mcp_route()
+        if not is_mcp:
             if self._authorized():
                 self._send(404, {"error": f"no route {self.path}"})
-        elif mcp:
-            self._mcp_post()
+        elif client is not None:
+            self._mcp_post(client)
 
 
 # --------------------------------------------------------------------- lock
@@ -547,7 +576,8 @@ def serve(
     server.hosted = bool(settings.token)
     server.mcp = McpHandler(engine.specs, engine.call, package_version())
     server.pairings = PairingStore()
-    server.oauth = OAuth(settings.home / "oauth.json", server.token)
+    server.clients = ClientRegistry(settings.clients_path, server.token)
+    server.oauth = OAuth(settings.home / "oauth.json", server.clients)
     info = {
         "pid": os.getpid(),
         "port": server.server_address[1],

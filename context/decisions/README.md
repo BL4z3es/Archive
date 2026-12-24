@@ -21,6 +21,7 @@
 | [0023](ADR-0023-vb5.md) | vB5 joins main: library, schema 2, extra `files`, license | Accepted |
 | [0024](ADR-0024-explicit-delete.md) | Permanent delete only on a user's explicit request, never by an agent | Accepted |
 | [0025](ADR-0025-conversations-in-the-service.md) | vB5's conversations and files in the MCP service, in a second memory file | Accepted |
+| [0026](ADR-0026-client-tokens.md) | A token, a name and rights for each client; nodes record who wrote them | Proposed |
 
 ## Template
 

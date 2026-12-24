@@ -6,7 +6,10 @@ bytes.
 
     [skill] Run the test suite (id=s12)
       Activate the env, then run pytest -q from the repo root.
+      written by client laptop; changed by client axiom
       relations: uses → pytest; ← needed by Release checklist
+
+The `written by` line is there only for nodes that record their client (ADR-0026).
 """
 
 import re
@@ -21,9 +24,11 @@ KINDS = "|".join(k.value for k in NodeKind)
 FRAME = "|".join(map(re.escape, (STM_HEADER, LIMBO_HEADER)))
 BREAKS = re.compile(r"(\r\n|[\n\r\u2028\u2029])")
 _RELATIONS = r"relations: .*[→←]"
-_FIRST = re.compile(_RELATIONS)  # the first text line follows the indent of a relations line
+_CLIENT = r"(?:written|changed) by client "
+# the first text line follows the indent of a relations or client line
+_FIRST = re.compile(rf"{_RELATIONS}|{_CLIENT}")
 _LATER = re.compile(
-    rf" {{0,2}}(?:\[(?:{KINDS})\] .*\((?:#\d+|id=[^)]*)\)\s*$|{_RELATIONS}"
+    rf" {{0,2}}(?:\[(?:{KINDS})\] .*\((?:#\d+|id=[^)]*)\)\s*$|{_RELATIONS}|{_CLIENT}"
     rf"|\(older; newer version: |{FRAME})"
 )
 QUOTE = "> "  # put before a line of user text that looks like a line of the layout
@@ -47,11 +52,22 @@ def one_line(name: str) -> str:
     return BREAKS.sub(" ", name)
 
 
+def client_line(node: Node) -> str:
+    """The clients that wrote the node and changed it last, as far as recorded; else ""."""
+    first, last = node.attrs.get("written_by"), node.attrs.get("changed_by")
+    parts = [f"written by client {one_line(str(first))}"] if first else []
+    if last:
+        parts.append(f"changed by client {one_line(str(last))}")
+    return "; ".join(parts)
+
+
 def render_node(node: Node, relations: Sequence[Relation] = (), ref: str | None = None) -> str:
     """`ref` replaces the node id in the header (Limbo's short ids, ADR-0014)."""
     lines = [f"[{node.kind}] {one_line(node.label)} ({ref or f'id={node.id}'})"]
     if node.text:
         lines.append(f"  {quote_lines(node.text, _LATER.match, _FIRST.match)}")
+    if by := client_line(node):
+        lines.append(f"  {by}")
     if relations:
         parts = [
             f"{rel} → {one_line(other)}" if direction == "out" else f"← {rel} {one_line(other)}"
