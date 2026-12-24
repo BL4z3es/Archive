@@ -183,6 +183,7 @@ The user `axiom` is reserved (`RESERVED_USERS`): only the client `axiom` and `ow
 | `POST /mcp/<token>` | token in the path | same, for hosts that cannot send headers |
 | `GET /mcp`, `DELETE /mcp` | as above | 405 (no server stream, sessions need no teardown) |
 | `GET /v1/health` | bearer | `{ok, ready, error, version, embedder, pid, build, sessions}` (deploy check) |
+| `GET /rm/widgets`, `GET /rm/health` | header `X-RM-App`, and no `X-Forwarded-For` | numbers for Remote Manager on the same machine, never content (ADR-0028); all others get 401 |
 | `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server` (also `openid-configuration`) | none | OAuth metadata (RFC 9728, RFC 8414), ADR-0021 |
 | `POST /oauth/register`, `GET/POST /oauth/authorize`, `POST /oauth/token` | none | dynamic registration, consent page (asks for `ARCHIVE_TOKEN` or a client's token; the connection acts as that client), code + PKCE S256 and rotating refresh tokens; `/mcp` then accepts the access token |
 | `GET /connect` | none | the plugin's connect page (`?code=XXXX-XXXX`), ADR-0020 |

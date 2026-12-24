@@ -1,0 +1,30 @@
+# Archive as an app of Remote Manager (BL4z3es/RM, docs/apps.md). ADR-0028.
+#
+# Install it on the server, checked first, under the name archive.toml:
+#
+#     sudo install -m 0644 /srv/archive/deploy/rm-app.toml /tmp/archive.toml
+#     cd /srv/rm && sudo venv/bin/python -B -m app.main --check-app /tmp/archive.toml -c /etc/remote-manager/config.toml
+#     sudo install -o root -g root -m 0644 /tmp/archive.toml /etc/remote-manager/apps.d/archive.toml
+#
+# RM reads the folder again every few seconds; nothing restarts.
+
+id = "archive"
+name = "Archive"
+description = "Long-term memory of all agents"
+icon = "database"
+order = 30
+upstream = "http://127.0.0.1:8042"
+unit = "archive.service"
+health = { path = "/rm/health" }
+
+[[tabs]]
+id = "overview"
+label = "Overview"
+icon = "chart"
+widgets_url = "/rm/widgets"
+
+[[tabs]]
+id = "ops"
+label = "Ops"
+icon = "service"
+blocks = ["status", "actions", "unit", "logs", "events"]

@@ -19,6 +19,7 @@ already answers `/v1/health` (with `ready: false`).
 | `POST /mcp`, `POST /mcp/<token>` | JSON-RPC | MCP, Streamable HTTP (`mcp_http`) |
 | `GET /v1/health` | - | `{ok, ready, error, version, embedder, pid, sessions}` (deploy check) |
 | `/connect...` (no auth) | JSON | the plugin's connect page and pairing (`connect`, ADR-0020) |
+| `GET /rm/widgets`, `GET /rm/health` | - | numbers for Remote Manager (`dashboard`, ADR-0028) |
 | `/.well-known/oauth-*`, `/oauth/*` | form, JSON | OAuth 2.1 for Desktop, claude.ai (ADR-0021) |
 
 `/mcp` also accepts OAuth access tokens; a 401 there names the resource metadata
@@ -44,6 +45,7 @@ from typing import Any, TypeVar
 
 from archive.context.tools import TOOL_SPECS
 from archive.contracts import Clock, Embedder, LongTermStore, utcnow
+from archive.service import dashboard
 from archive.service.agent_tools import AGENT_SPECS, AgentTools
 from archive.service.clients import OWNER, Client, ClientRegistry
 from archive.service.config import Settings, build_id
@@ -279,6 +281,7 @@ class _Server(ThreadingHTTPServer):
     pairings: PairingStore
     clients: ClientRegistry
     oauth: OAuth
+    started: datetime
 
 
 _PAGE_CSP = (
@@ -472,11 +475,33 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(status, out)
         return True
 
+    # ----------------------------------------------------------- dashboard
+    def _dashboard(self) -> bool:
+        """Numbers for Remote Manager on the same machine (no token, ADR-0028)."""
+        path = self.path.split("?", 1)[0]
+        if path not in ("/rm/widgets", "/rm/health") or not dashboard.asked_by_rm(self.headers):
+            return False
+        eng = self.server.engine
+        state = {"ready": eng.ready.is_set() and eng.error is None, "error": eng.error}
+        if path == "/rm/health":
+            self._send(*dashboard.health(**state))
+            return True
+        doc = dashboard.widgets(
+            eng.settings,
+            **state,
+            version=package_version(),
+            embedder=eng.embedder_id,
+            sessions=eng.sessions(),
+            started=self.server.started,
+        )
+        self._send(200, doc)
+        return True
+
     def do_DELETE(self) -> None:
         self._mcp_no_stream()
 
     def do_GET(self) -> None:
-        if self._oauth("GET") or self._connect("GET"):
+        if self._oauth("GET") or self._connect("GET") or self._dashboard():
             return
         if self.path.split("?", 1)[0].startswith("/mcp"):
             self._mcp_no_stream()
@@ -572,6 +597,7 @@ def serve(
     engine = Engine(settings, **engine_kwargs)
     server = _Server(("127.0.0.1", port or settings.port), _Handler)
     server.engine = engine
+    server.started = datetime.now(UTC)
     server.token = settings.token or secrets.token_urlsafe(32)
     server.hosted = bool(settings.token)
     server.mcp = McpHandler(engine.specs, engine.call, package_version())
@@ -583,7 +609,7 @@ def serve(
         "port": server.server_address[1],
         "token": server.token,
         "version": package_version(),
-        "started_at": datetime.now(UTC).isoformat(),
+        "started_at": server.started.isoformat(),
     }
     _write_info(settings, info)
     if threading.current_thread() is threading.main_thread():
